@@ -14,6 +14,7 @@ from .browser import Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
+from .validate import RETRY, validate_match
 
 log = logging.getLogger(__name__)
 
@@ -119,27 +120,38 @@ def collect_results(
     return list(todo.values())
 
 
+class NotReady(Exception):
+    """The page loaded fine but HLTV has not published all data yet."""
+
+
 @dataclass
 class ScrapeReport:
     scraped: list[int] = field(default_factory=list)
     failed: dict[int, str] = field(default_factory=dict)
+    waiting: dict[int, str] = field(default_factory=dict)
+    issues: dict[int, list] = field(default_factory=dict)
 
 
 def scrape_matches(
     results: Iterable[Result],
     fetcher_factory: Callable[[], Fetcher],
-    on_match: Callable[[Match, str, str], None],
+    on_match: Callable[..., None],
     workers: int = 1,
     retries: int = 3,
     backoff: float = 10.0,
     on_failure: Callable[[int, str], None] | None = None,
+    on_waiting: Callable[[int, str], None] | None = None,
 ) -> ScrapeReport:
-    """Scrape match pages in parallel; each worker thread owns one browser.
+    """Scrape, validate and hand over match pages; each worker thread owns one browser.
 
-    A failed page is retried ``retries`` times with a fresh browser and a
-    growing pause. ``on_match(match, html, url)`` and ``on_failure(match_id,
-    error)`` are called from the calling thread only, so they may use a
-    database connection that is not thread-safe.
+    * a page that fails to load or parse is retried ``retries`` times with a
+      fresh browser and a growing pause, then reported via ``on_failure``;
+    * a page whose statistics are not published yet is reported via
+      ``on_waiting`` (no in-run retry - they take minutes to appear);
+    * otherwise ``on_match(match, html, url, issues)`` stores it.
+
+    All callbacks run in the calling thread, so they may share one database
+    connection.
     """
     results = list(results)
     report = ScrapeReport()
@@ -156,27 +168,35 @@ def scrape_matches(
             fetchers.append(fetcher)
         return fetcher
 
-    def work(result: Result) -> tuple[Match, str]:
+    def drop_fetcher() -> None:
+        with lock:
+            if local.fetcher in fetchers:
+                fetchers.remove(local.fetcher)
+        try:
+            local.fetcher.__exit__(None, None, None)
+        except Exception:
+            pass
+        local.fetcher = None
+
+    def work(result: Result):
         for attempt in range(retries + 1):
             try:
                 if getattr(local, "fetcher", None) is None:
                     local.fetcher = fresh_fetcher()
                 html = local.fetcher.get(result.url, wait_for=".teamsBox")
-                return build_match(html, result), html
+                match = build_match(html, result)
+                break
             except Exception as e:
                 if attempt == retries:
                     raise
                 log.info("%s: %s - retry %d/%d with a fresh browser", result.match_id, e, attempt + 1, retries)
-                with lock:
-                    if local.fetcher in fetchers:
-                        fetchers.remove(local.fetcher)
-                try:
-                    local.fetcher.__exit__(None, None, None)
-                except Exception:
-                    pass
-                local.fetcher = None
+                drop_fetcher()
                 time.sleep(backoff * (attempt + 1))
-        raise AssertionError("unreachable")
+        issues = validate_match(match, today=date.today())
+        not_ready = [i for i in issues if i.severity == RETRY]
+        if not_ready:
+            raise NotReady("; ".join(i.message for i in not_ready))
+        return match, html, issues
 
     try:
         with ThreadPoolExecutor(max_workers=max(1, min(workers, len(results)))) as pool:
@@ -184,10 +204,18 @@ def scrape_matches(
             for i, future in enumerate(as_completed(futures), 1):
                 result = futures[future]
                 try:
-                    match, html = future.result()
-                    on_match(match, html, result.url)
+                    match, html, issues = future.result()
+                    on_match(match, html, result.url, issues)
                     report.scraped.append(result.match_id)
-                    log.info("[%d/%d] %s %s vs %s", i, len(results), match.match_id, match.team1.name, match.team2.name)
+                    if issues:
+                        report.issues[result.match_id] = issues
+                    log.info("[%d/%d] %s %s vs %s%s", i, len(results), match.match_id, match.team1.name,
+                             match.team2.name, f" ({len(issues)} issues)" if issues else "")
+                except NotReady as e:
+                    report.waiting[result.match_id] = str(e)
+                    log.info("[%d/%d] %s not ready: %s", i, len(results), result.match_id, e)
+                    if on_waiting:
+                        on_waiting(result.match_id, str(e))
                 except Exception as e:  # keep going; one broken page must not stop the run
                     error = f"{type(e).__name__}: {e}"
                     report.failed[result.match_id] = error
@@ -203,6 +231,24 @@ def scrape_matches(
     return report
 
 
+def _store(db):
+    def on_match(match, html, url, issues):
+        db.save_match(match, html, url, issues)
+    return on_match
+
+
+def scrape_queue(db, fetcher_factory, workers=2, retries=3, backoff=10.0, max_attempts=5, limit=None,
+                 wait_minutes: float = 10) -> ScrapeReport:
+    """Scrape everything due in the queue: new matches, retries and matches waiting for stats."""
+    todo = db.pending(max_attempts=max_attempts, limit=limit)
+    if todo:
+        log.info("%d matches to scrape (new, retries and waiting for stats)", len(todo))
+    return scrape_matches(
+        todo, fetcher_factory, _store(db), workers, retries=retries, backoff=backoff,
+        on_failure=db.mark_failed, on_waiting=lambda mid, why: db.mark_waiting(mid, why, wait_minutes),
+    )
+
+
 def update(
     db,
     fetcher_factory: Callable[[], Fetcher],
@@ -216,31 +262,47 @@ def update(
     backoff: float = 10.0,
     max_attempts: int = 5,
     limit: int | None = None,
+    upcoming: bool = True,
 ) -> ScrapeReport:
-    """Incremental update: rankings -> results -> queue -> match pages -> database.
+    """One full pass: rankings, upcoming schedule, results -> queue -> match pages.
 
-    New results are queued first, then everything still pending in the queue
-    (including failures and leftovers from interrupted runs, up to
-    ``max_attempts`` runs each) is scraped.
+    New results are queued first, then everything due in the queue (including
+    failures, matches waiting for stats and leftovers from interrupted runs)
+    is scraped. Matches extracted by an older parser are re-extracted from
+    the archive.
     """
+    reparse_outdated(db)
     with fetcher_factory() as fetcher:
         rankings = scrape_rankings(fetcher)
         db.save_rankings(rankings)
         log.info("saved %d ranked teams", len(rankings))
+        if upcoming:
+            refresh_upcoming(db, fetcher)
 
-        team_names = None
-        if top:
-            team_names = {t.name.lower() for t in rankings if t.rank <= top}
+        team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
         known = db.known_match_ids() | db.queued_match_ids()
         found = collect_results(fetcher, team_names, known, max_pages, stop_when_caught_up, start, end)
         log.info("queued %d new matches", db.enqueue(found))
 
-    todo = db.pending(max_attempts=max_attempts, limit=limit)
-    log.info("%d matches to scrape (new + retries)", len(todo))
-    report = scrape_matches(todo, fetcher_factory, db.save_match, workers,
-                            retries=retries, backoff=backoff, on_failure=db.mark_failed)
-    log.info("done: %d scraped, %d failed", len(report.scraped), len(report.failed))
+    report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit)
+    log.info("done: %d scraped, %d waiting for stats, %d failed",
+             len(report.scraped), len(report.waiting), len(report.failed))
     return report
+
+
+def refresh_upcoming(db, fetcher: Fetcher) -> list[UpcomingMatch]:
+    matches = scrape_upcoming(fetcher)
+    db.save_upcoming(matches)
+    log.info("upcoming: %d matches, %d live", len(matches), sum(m.live for m in matches))
+    return matches
+
+
+def reparse_outdated(db) -> ScrapeReport | None:
+    ids = db.outdated_match_ids()
+    if not ids:
+        return None
+    log.info("re-extracting %d matches parsed by an older parser version", len(ids))
+    return reparse(db, ids)
 
 
 def reparse(db, match_ids: list[int] | None = None) -> ScrapeReport:
@@ -249,10 +311,93 @@ def reparse(db, match_ids: list[int] | None = None) -> ScrapeReport:
     for match_id, url, html in db.raw_pages(match_ids):
         result = Result(match_id, "", 0, "", 0, "", url)
         try:
-            db.save_match(build_match(html, result))
+            match = build_match(html, result)
+            db.save_match(match, issues=validate_match(match))
             report.scraped.append(match_id)
         except Exception as e:
             report.failed[match_id] = f"{type(e).__name__}: {e}"
             log.warning("reparse %s failed: %s", match_id, e)
     log.info("reparsed %d pages, %d failed", len(report.scraped), len(report.failed))
     return report
+
+
+def watch(
+    db,
+    fetcher_factory: Callable[[], Fetcher],
+    interval: float = 300,
+    cycles: int | None = None,
+    duration: float | None = None,
+    top: int | None = 100,
+    workers: int = 1,
+    rankings_every: float = 6 * 3600,
+    wait_minutes: float = 5,
+    max_attempts: int = 5,
+    stop: threading.Event | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[int, int]:
+    """Continuously follow HLTV: live/upcoming schedule, finished matches, stats.
+
+    Every ``interval`` seconds:
+      1. refresh hltv.org/matches (upcoming + live) into ``upcoming_matches``;
+      2. queue matches that were live last cycle and are no longer (just finished);
+      3. read the newest results page and queue new relevant results;
+      4. scrape everything due in the queue - finished matches whose stats are
+         not out yet are re-checked every ``wait_minutes``.
+    Rankings refresh every ``rankings_every`` seconds. Returns the number of
+    cycles that ran and how many of them failed.
+    """
+    stop = stop or threading.Event()
+    started = time.monotonic()
+    last_rankings = float("-inf")
+    team_names: set[str] | None = None
+    live_before: dict[int, UpcomingMatch] = {}
+    done = failed = 0
+
+    reparse_outdated(db)
+    while not stop.is_set():
+        cycle_start = time.monotonic()
+        try:
+            with fetcher_factory() as fetcher:
+                if cycle_start - last_rankings >= rankings_every:
+                    rankings = scrape_rankings(fetcher)
+                    db.save_rankings(rankings)
+                    team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
+                    last_rankings = cycle_start
+
+                upcoming = refresh_upcoming(db, fetcher)
+                live_now = {m.match_id: m for m in upcoming if m.live}
+                listed = {m.match_id for m in upcoming}
+                finished = [m for mid, m in live_before.items() if mid not in listed]
+                live_before = live_now
+
+                known = db.known_match_ids() | db.queued_match_ids()
+                just_finished = [
+                    Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
+                    for m in finished
+                    if m.match_id not in known
+                    and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
+                ]
+                if just_finished:
+                    log.info("%d live matches just finished", db.enqueue(just_finished))
+                found = collect_results(fetcher, team_names, known | {r.match_id for r in just_finished},
+                                        max_pages=1)
+                if found:
+                    log.info("queued %d new results", db.enqueue(found))
+
+            scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts, wait_minutes=wait_minutes)
+        except Exception:
+            failed += 1
+            log.exception("watch cycle failed; trying again next cycle")
+        done += 1
+
+        if cycles is not None and done >= cycles:
+            break
+        if duration is not None and time.monotonic() - started + interval > duration:
+            break
+        remaining = interval - (time.monotonic() - cycle_start)
+        if remaining > 0:
+            if sleep is time.sleep:
+                stop.wait(remaining)
+            else:
+                sleep(remaining)
+    return done, failed

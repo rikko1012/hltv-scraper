@@ -1,0 +1,119 @@
+# Scheduled HLTV scan: upcoming/live schedule, finished matches, stats, then a
+# health check. Problems open a "scraper-alert" issue (which emails you) and
+# close it again once healthy.
+#
+# Database:
+#   * repository secret HLTV_DB_DSN set -> that PostgreSQL is used;
+#   * otherwise the database lives in this repository: restored from the
+#     `data` branch, updated, and saved back (plus readable CSVs). The raw page
+#     archive is not kept in this mode, to keep the branch small.
+#
+# Cadence: every 2 hours fits a private repo's free Actions minutes. For
+# minute-level updates run the `watcher` service from docker-compose.yml.
+name: watch
+
+on:
+  schedule:
+    - cron: "7 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill_pages:
+        description: "Also read this many result pages (100 matches each) - use for the first run / backfills"
+        default: "0"
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # data branch
+  issues: write    # alerts
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hltv
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      FLARESOLVERR_URL: http://localhost:8191/v1
+      GH_TOKEN: ${{ github.token }}
+      EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
+      LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+
+      - name: Choose database
+        run: |
+          if [ -n "$EXTERNAL_DSN" ]; then
+            echo "HLTV_DB_DSN=$EXTERNAL_DSN" >> "$GITHUB_ENV"; echo "MODE=external" >> "$GITHUB_ENV"
+          else
+            echo "HLTV_DB_DSN=$LOCAL_DSN" >> "$GITHUB_ENV"; echo "MODE=repo" >> "$GITHUB_ENV"
+          fi
+
+      - name: Restore database from the data branch
+        if: env.MODE == 'repo'
+        run: |
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            git show origin/data:hltv.dump > /tmp/hltv.dump
+            pg_restore --no-owner --clean --if-exists -d "$HLTV_DB_DSN" /tmp/hltv.dump || true
+          else
+            echo "No data branch yet - starting with an empty database."
+          fi
+
+      - name: Wait for FlareSolverr
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+
+      - name: Backfill
+        if: inputs.backfill_pages != '' && inputs.backfill_pages != '0'
+        run: hltv-scraper update --browser flaresolverr --max-pages "${{ inputs.backfill_pages }}" --no-stop
+
+      - name: Scan HLTV
+        id: scan
+        run: hltv-scraper watch --once --browser flaresolverr --workers 2 --stats-wait 30
+
+      - name: Health check
+        id: check
+        if: always() && steps.scan.outcome != 'skipped'
+        run: hltv-scraper check --markdown health.md
+
+      - name: Save database to the data branch
+        if: always() && env.MODE == 'repo' && steps.scan.outcome != 'skipped'
+        run: |
+          mkdir -p /tmp/data && cd /tmp/data
+          pg_dump -Fc --no-owner --exclude-table-data=raw_pages -d "$HLTV_DB_DSN" -f hltv.dump
+          hltv-scraper export -d csv
+          psql "$HLTV_DB_DSN" -c "\copy (SELECT time, live, team1, team2, format, stars, event, url FROM upcoming_matches ORDER BY live DESC, time) TO 'upcoming.csv' CSV HEADER"
+          cp "$GITHUB_WORKSPACE/health.md" . 2>/dev/null || true
+          printf '# HLTV data\n\nUpdated %s by the watch workflow.\n\n- `hltv.dump`: full database (`pg_restore -d <db> hltv.dump`)\n- `upcoming.csv`: live and upcoming matches\n- `csv/`: every table\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
+          git init -q -b data && git add -A
+          git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Data update $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+
+      - name: Alert on scan failure
+        if: failure() && steps.scan.outcome == 'failure'
+        run: |
+          echo "The scheduled scan crashed - most likely Cloudflare blocked FlareSolverr or HLTV changed its layout. See the run log." > body.md
+          scripts/alert.sh open scan "HLTV scraper: scan failed" body.md
+      - name: Alert on data problems
+        if: always() && steps.check.outcome == 'failure'
+        run: |
+          scripts/alert.sh open health "HLTV scraper: data health check failed" health.md
+      - name: Close alerts when healthy
+        if: success()
+        run: |
+          scripts/alert.sh close scan
+          scripts/alert.sh close health

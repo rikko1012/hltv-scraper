@@ -12,6 +12,7 @@ def pages(**extra):
     return {
         pipeline.RANKINGS_URL: load("rankings.html"),
         pipeline.results_url(0): load("results.html"),
+        pipeline.MATCHES_URL: load("upcoming_old.html"),
         MATCH_URL: load("match_tyloo_9z.html"),
         **extra,
     }
@@ -51,6 +52,8 @@ class FakeDb:
         self.matches = []
         self.queue = {}
         self.failures = {}
+        self.waiting = {}
+        self.upcoming = []
 
     def save_rankings(self, teams):
         self.rankings = teams
@@ -74,8 +77,18 @@ class FakeDb:
     def mark_failed(self, match_id, error):
         self.failures[match_id] = self.failures.get(match_id, 0) + 1
 
-    def save_match(self, match, html=None, url=""):
+    def mark_waiting(self, match_id, reason, minutes=10):
+        self.waiting[match_id] = reason
+
+    def save_match(self, match, html=None, url="", issues=()):
         self.matches.append(match)
+        self.waiting.pop(match.match_id, None)
+
+    def outdated_match_ids(self):
+        return []
+
+    def save_upcoming(self, matches):
+        self.upcoming = matches
 
 
 def test_update_end_to_end_records_failures():
@@ -127,3 +140,51 @@ def test_performance_score_weights():
     assert performance_score(df).tolist() == [1.0, 0.0]
     df.loc[1, "winrate"] = 100  # equal winrates -> both get 0.5 of that weight
     assert performance_score(df).tolist() == [0.85, 0.15]
+
+
+def test_update_stores_upcoming_schedule():
+    db = FakeDb()
+    pipeline.update(db, lambda: FakeFetcher(pages()), top=4, retries=0, backoff=0)
+    assert [m.match_id for m in db.upcoming] == [2398900, 2398901, 2398902]
+
+
+def test_match_without_stats_waits_instead_of_failing():
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(load("match_tyloo_9z.html"), "html.parser")
+    for tag in soup.select(".matchstats"):
+        tag.decompose()  # as right after the match: scores are in, stats are not
+    db = FakeDb()
+    report = pipeline.update(db, lambda: FakeFetcher(pages(**{MATCH_URL: str(soup)})), top=4, retries=0, backoff=0)
+    assert 2394892 in report.waiting and 2394892 not in report.failed
+    assert "no player statistics" in db.waiting[2394892]
+    assert db.failures.get(2394892) is None  # waiting does not burn attempts
+
+
+def test_watch_picks_up_finished_live_match():
+    """Cycle 1 sees Spirit vs Vitality live; in cycle 2 it is gone -> scraped right away."""
+    live_page = load("upcoming_old.html")
+    finished_page = live_page.replace("/matches/2398900/", "/matches/9/")  # no longer listed as live
+    finished_page = finished_page.replace('<div class="matchTime matchLive">LIVE</div>', "")
+    spirit_url = "https://www.hltv.org/matches/2398900/spirit-vs-vitality-blast-premier"
+    cycle_pages = [
+        pages(**{pipeline.MATCHES_URL: live_page}),
+        pages(**{pipeline.MATCHES_URL: finished_page, spirit_url: load("match_tyloo_9z.html")}),
+    ]
+    sleeps = []
+
+    def factory():
+        return FakeFetcher(cycle_pages[min(len(sleeps), 1)])  # the page changes after the first pause
+
+    db = FakeDb(known={2394892, 2394890})
+    ran, failed = pipeline.watch(db, factory, interval=60, cycles=2, top=None, sleep=sleeps.append)
+    assert (ran, failed) == (2, 0) and len(sleeps) == 1
+    assert 2398900 in db.queue  # queued the moment it left the live list
+    assert 2398900 in {m.match_id for m in db.matches}
+
+
+def test_watch_reports_failed_cycles():
+    def blocked():
+        raise RuntimeError("Cloudflare")
+
+    assert pipeline.watch(FakeDb(), blocked, cycles=2, interval=0, sleep=lambda s: None) == (2, 2)

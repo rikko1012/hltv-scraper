@@ -175,6 +175,57 @@ def cmd_update(args) -> int:
     return 1 if report.failed and not report.scraped else 0
 
 
+def cmd_watch(args) -> int:
+    import signal
+    import threading
+
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):  # docker stop / Ctrl+C: finish the current cycle
+        signal.signal(sig, lambda *_: (log.info("stopping after this cycle"), stop.set()))
+    with _db(args) as db:
+        db.init_schema()
+        ran, failed = pipeline.watch(
+            db, _fetcher_factory(args), interval=args.interval * 60, cycles=1 if args.once else None,
+            duration=args.duration * 60 if args.duration else None, top=args.top or None,
+            workers=args.workers, rankings_every=args.rankings_every * 3600,
+            wait_minutes=args.stats_wait, stop=stop,
+        )
+        if args.check:
+            return _report_health(db, args) or int(failed == ran)
+    return 1 if ran and failed == ran else 0
+
+
+def _report_health(db, args) -> int:
+    from .validate import ERROR, health_check
+
+    report = health_check(db)
+    problems = [r for r in report if not r["ok"]]
+    for r in report:
+        (log.info if r["ok"] else log.warning if r["severity"] != ERROR else log.error)(
+            "%-5s %-28s %6d  %s", "ok" if r["ok"] else r["severity"], r["check"], r["count"], r["description"])
+    if getattr(args, "markdown", None):
+        lines = ["| | Check | Count | What it means |", "|---|---|---|---|"]
+        lines += [f"| {'❌' if r['severity'] == ERROR else '⚠️'} | `{r['check']}` | {r['count']} | {r['description']} |"
+                  for r in problems]
+        recent = db.frame(
+            "SELECT matchid, severity, code, message FROM data_issues ORDER BY found_at DESC, matchid DESC LIMIT 15")
+        if not recent.empty:
+            lines += ["", "Latest data issues:", "", recent.to_markdown(index=False)]
+        failed = db.frame("SELECT matchid, attempts, last_error FROM scrape_queue WHERE status = 'failed' "
+                          "ORDER BY updated_at DESC LIMIT 10")
+        if not failed.empty:
+            lines += ["", "Latest scrape failures:", "", failed.to_markdown(index=False)]
+        Path(args.markdown).write_text("\n".join(lines) + "\n" if problems else "")
+    fail_on = {"error": {ERROR}, "warn": {ERROR, "warn"}, "never": set()}[getattr(args, "fail_on", "error")]
+    return 1 if any(r["severity"] in fail_on for r in problems) else 0
+
+
+def cmd_check(args) -> int:
+    with _db(args) as db:
+        db.init_schema()
+        return _report_health(db, args)
+
+
 def cmd_reparse(args) -> int:
     with _db(args) as db:
         db.init_schema()
@@ -320,6 +371,29 @@ def build_parser() -> argparse.ArgumentParser:
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("watch", help="follow HLTV continuously: live/upcoming, finished matches, stats as soon as published")
+    p.add_argument("--interval", type=float, default=5, help="minutes between scans (default 5)")
+    p.add_argument("--once", action="store_true", help="run a single scan cycle and exit (for cron / CI)")
+    p.add_argument("--duration", type=float, help="stop after this many minutes")
+    p.add_argument("--top", type=int, default=100, help="scrape stats for matches between the top N teams (0 = all)")
+    p.add_argument("--workers", "-n", type=int, default=1)
+    p.add_argument("--rankings-every", type=float, default=6, help="hours between rankings refreshes")
+    p.add_argument("--stats-wait", type=float, default=5,
+                   help="minutes between re-checks of a finished match whose stats are not published yet")
+    p.add_argument("--check", action="store_true", help="run the health check when done (exit 1 on errors)")
+    p.add_argument("--markdown", help=argparse.SUPPRESS)
+    p.add_argument("--fail-on", default="error", choices=["error", "warn", "never"], help=argparse.SUPPRESS)
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_watch)
+
+    p = sub.add_parser("check", help="scan the database for anything out of place")
+    p.add_argument("--fail-on", default="error", choices=["error", "warn", "never"],
+                   help="exit 1 when a check at this level fails (default: error)")
+    p.add_argument("--markdown", metavar="FILE", help="write a Markdown report of the problems (empty when healthy)")
+    _db_args(p)
+    p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("reparse", help="re-extract all data from archived match pages (no network)")
     p.add_argument("match_ids", nargs="*", type=int, help="only these matches (default: all)")

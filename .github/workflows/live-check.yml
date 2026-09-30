@@ -5,9 +5,13 @@ name: live-check
 on:
   workflow_dispatch:
   schedule:
-    - cron: "41 7 * * 1"  # weekly
+    - cron: "41 7 * * *"  # daily
   push:
     paths: ["hltv_scraper/**", ".github/workflows/live-check.yml"]
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   live:
@@ -75,3 +79,15 @@ jobs:
         with:
           name: live-${{ matrix.backend }}
           path: out/
+      - name: Alert
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf 'The daily live check failed for the **%s** backend. HLTV may have changed its layout or Cloudflare may be blocking this backend - see the run log and the uploaded page artifacts.\n' "${{ matrix.backend }}" > body.md
+          scripts/alert.sh open "live-${{ matrix.backend }}" "HLTV scraper: live check failing (${{ matrix.backend }})" body.md
+      - name: Close alert
+        if: success() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/alert.sh close "live-${{ matrix.backend }}"

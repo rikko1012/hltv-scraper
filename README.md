@@ -64,18 +64,49 @@ per line, one picked at random per browser), `--user-agents ua.json` (list of st
 
 If you get blocked, try another backend, add a residential proxy, or lower `--workers`.
 
-## Recovery: nothing gets lost
+## Always up to date: auto scans, self-repair and alerts
 
-- **Scrape queue**: every match found on the results pages is written to `scrape_queue`
-  before anything is scraped. A match leaves the queue only once its data is stored, so a
-  crash, a Cloudflare block or a killed run just means the next `update` continues where it
-  stopped. Failing matches are retried on up to `--max-attempts` runs (default 5).
-- **Retries within a run**: each match page is retried `--retries` times (default 3) with a
-  fresh browser and a growing pause.
-- **Raw page archive**: the HTML of every match page (scripts and styles stripped, gzipped)
-  is kept in `raw_pages`. If HLTV changes its layout or the parser learns new fields,
-  `hltv-scraper reparse` rebuilds all data from the archive without touching HLTV.
-- **Transactions**: each match is written in one transaction, so there are no half-stored matches.
+`hltv-scraper watch` follows HLTV continuously. Every `--interval` minutes (default 5) it:
+
+1. refreshes the live + upcoming schedule (`upcoming_matches` table);
+2. queues a match **the moment it drops off the live list**, and any new result;
+3. scrapes everything due. HLTV publishes statistics a few minutes after a match ends:
+   a finished match without stats is marked `waiting` and re-checked every `--stats-wait` minutes
+   (no attempts used up) until they appear;
+4. refreshes the rankings every `--rankings-every` hours.
+
+It is self-repairing:
+
+- **Validation on every match**: halves vs. map totals, map winners vs. series score, 5 players per
+  team and side, stats in sane ranges, no missing values. Problems are stored in `data_issues`;
+  incomplete pages are retried rather than stored half-empty.
+- **Re-saves replace a match wholesale**, so HLTV corrections picked up on a re-scrape overwrite old values.
+- **Scrape queue**: nothing found is ever dropped. Crashes, blocks and killed runs resume on the next
+  cycle; failing pages are retried with a fresh browser (`--retries`) and on later runs (`--max-attempts`).
+- **Raw page archive + parser versioning**: every match page is archived (gzipped, scripts stripped).
+  When the parser improves (`PARSER_VERSION` bump), stored matches are re-extracted automatically on
+  the next run; `hltv-scraper reparse` does it on demand, all without touching HLTV.
+
+`hltv-scraper check` scans the whole database for anything out of place: stale results, stale rankings,
+matches without stats or series score, stats still unpublished after 6 hours, outliers, validation
+errors, matches that gave up, outdated parses. It exits 1 on errors (`--fail-on warn` to be stricter).
+
+### Running it
+
+| Where | Cadence | Setup |
+|---|---|---|
+| **docker compose** (any small VPS) | every 5 min, 24/7 | `docker compose up -d` - the `watcher` service restarts itself |
+| **GitHub Actions** (`watch.yml`) | every 2 h (fits a private repo's free minutes) | nothing - uses the `HLTV_DB_DSN` secret if set, otherwise keeps the database on the `data` branch |
+| anywhere else | your choice | `hltv-scraper watch` (or `watch --once` from cron) |
+
+Alerts: the GitHub workflows open an issue labelled **`scraper-alert`** (GitHub emails you) when a
+scan crashes, the health check finds errors, or the daily live check fails for a backend, and close it
+automatically once things are healthy again.
+
+The `data` branch (Actions mode without a database) holds `hltv.dump` (restore with
+`pg_restore -d <db> hltv.dump`), `upcoming.csv`, every table as CSV and the latest `health.md`. The
+raw page archive is left out there to keep the branch small. First run: trigger **watch** manually
+with `backfill_pages` set (e.g. `5`).
 
 ## Database
 
@@ -112,6 +143,8 @@ Schema (`hltv_scraper/schema.sql`):
 | `fantasy_overview`, `fantasies` | fantasy leagues and player prices (in $K) |
 | `scrape_queue` | every match found, with status (`pending`/`failed`/`done`), attempts and last error |
 | `raw_pages` | gzipped HTML of every scraped match page |
+| `data_issues` | validation findings per match (severity, code, message) |
+| `upcoming_matches` | latest snapshot of live and upcoming matches |
 
 ## Usage
 
@@ -121,6 +154,13 @@ hltv-scraper rankings -d data/team_rankings --save
 
 # Latest results between the top 30 teams, 3 pages deep
 hltv-scraper results --top 30 --max-pages 3 -o data/results.csv
+
+# Follow HLTV continuously (Ctrl+C to stop); or once, e.g. from cron
+hltv-scraper watch
+hltv-scraper watch --once --check
+
+# Scan the database for anything out of place
+hltv-scraper check
 
 # Live and upcoming matches (e.g. tomorrow's, in your time zone, top-30 teams only)
 hltv-scraper upcoming --date tomorrow --tz Europe/Berlin --top 30
@@ -169,15 +209,14 @@ db = Database.from_config()
 db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 ```
 
-## Scheduled scraping with GitHub Actions
+## GitHub Actions
 
-`.github/workflows/scrape.yml` runs `update` every 6 hours with a FlareSolverr service.
-Add a repository secret `HLTV_DB_DSN` (e.g. `host=… port=5432 dbname=hltv user=hltv_writer password=… sslmode=require`)
-pointing at a Postgres that GitHub can reach, such as Neon, Supabase or your own VPS.
-
-`.github/workflows/live-check.yml` scrapes live pages with the `flaresolverr`,
-`camoufox` and `scrapling` backends each week (and on demand), so layout or Cloudflare
-changes show up before they break your data.
+- `watch.yml`: scheduled scan + health check + alerts (see above). Optional secret `HLTV_DB_DSN`
+  (e.g. `host=… port=5432 dbname=hltv user=hltv_writer password=… sslmode=require`) to write to your
+  own Postgres (Neon, Supabase, a VPS…).
+- `live-check.yml`: daily live scrape of rankings, results, a match page and the schedule with the
+  `flaresolverr`, `camoufox` and `scrapling` backends, so layout or Cloudflare changes are caught early.
+- `tests.yml`: the test suite (offline fixtures + PostgreSQL) on every push.
 
 ## Development
 

@@ -14,13 +14,14 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .models import FantasyPick, Match, RankedTeam, Result
+from .models import FantasyPick, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
     "matches", "player_stats", "fantasy_overview", "fantasies", "scrape_queue",
+    "data_issues", "upcoming_matches",
 )
 
 
@@ -145,16 +146,19 @@ class Database:
             {"top": top},
         )
 
-    def save_match(self, match: Match, html: str | None = None, url: str = "") -> None:
+    def save_match(self, match: Match, html: str | None = None, url: str = "", issues=()) -> None:
         """Insert one match and everything scraped from its page in a single
-        transaction; archive the raw page and mark it done in the queue."""
+        transaction; archive the raw page, record validation issues and mark
+        it done in the queue."""
         try:
-            self._save_match(match, html, url)
+            self._save_match(match, html, url, issues)
         except Exception:
             self._map_ids = None  # a rolled-back transaction may have registered a map
             raise
 
-    def _save_match(self, match: Match, html: str | None, url: str) -> None:
+    def _save_match(self, match: Match, html: str | None, url: str, issues) -> None:
+        from .parsers import PARSER_VERSION
+
         with self.con, self.con.cursor() as cur:
             if html is not None:
                 cur.execute(
@@ -168,10 +172,20 @@ class Database:
                 (match.match_id,),
             )
             cur.execute(
-                "INSERT INTO match_overview (matchid, event, date) VALUES (%s, %s, %s) "
-                "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date",
-                (match.match_id, match.event, match.date),
+                "INSERT INTO match_overview (matchid, event, date, parser_version) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date, "
+                "parser_version = EXCLUDED.parser_version",
+                (match.match_id, match.event, match.date, PARSER_VERSION),
             )
+            # A re-save (re-scrape, reparse, HLTV correction) replaces the match's rows wholesale.
+            for table in ("data_issues", "player_stats", "matches"):
+                cur.execute(f"DELETE FROM {table} WHERE matchid = %s", (match.match_id,))
+            if issues:
+                execute_values(
+                    cur,
+                    "INSERT INTO data_issues (matchid, severity, code, message) VALUES %s",
+                    [(match.match_id, i.severity, i.code, i.message) for i in issues],
+                )
             teams = {match.team1.team_id: match.team1.name, match.team2.team_id: match.team2.name}
             self._upsert_teams(cur, list(teams.items()))
             if match.players:
@@ -209,7 +223,10 @@ class Database:
                     cur,
                     "INSERT INTO player_stats (matchid, playerid, teamid, mapid, sideid, k, d, ek, ed, "
                     "roundswing, adr, eadr, kast, ekast, rating) VALUES %s "
-                    "ON CONFLICT (matchid, playerid, teamid, mapid, sideid) DO NOTHING",
+                    "ON CONFLICT (matchid, playerid, teamid, mapid, sideid) DO UPDATE SET "
+                    "k = EXCLUDED.k, d = EXCLUDED.d, ek = EXCLUDED.ek, ed = EXCLUDED.ed, "
+                    "roundswing = EXCLUDED.roundswing, adr = EXCLUDED.adr, eadr = EXCLUDED.eadr, "
+                    "kast = EXCLUDED.kast, ekast = EXCLUDED.ekast, rating = EXCLUDED.rating",
                     [(*k, *v) for k, v in stat_rows.items()],
                 )
 
@@ -237,7 +254,8 @@ class Database:
         with self.con.cursor() as cur:
             cur.execute(
                 "SELECT matchid, team1, score1, team2, score2, event, url, format FROM scrape_queue "
-                "WHERE status <> 'done' AND attempts < %s ORDER BY matchid DESC LIMIT %s",
+                "WHERE status <> 'done' AND attempts < %s AND (not_before IS NULL OR not_before <= now()) "
+                "ORDER BY matchid DESC LIMIT %s",
                 (max_attempts, limit),
             )
             return [Result(*row) for row in cur.fetchall()]
@@ -248,6 +266,18 @@ class Database:
                 "UPDATE scrape_queue SET status = 'failed', attempts = attempts + 1, last_error = %s, "
                 "updated_at = now() WHERE matchid = %s",
                 (error[:2000], match_id),
+            )
+
+    def mark_waiting(self, match_id: int, reason: str, minutes: float = 10) -> None:
+        """Data not published yet: check again after ``minutes`` without using an attempt.
+        Gives up (counts attempts) once the match has been waiting for two days."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "UPDATE scrape_queue SET status = 'waiting', last_error = %s, updated_at = now(), "
+                "not_before = now() + make_interval(secs => %s), "
+                "attempts = attempts + CASE WHEN found_at < now() - interval '2 days' THEN 1 ELSE 0 END "
+                "WHERE matchid = %s",
+                (reason[:2000], minutes * 60, match_id),
             )
 
     def queue_summary(self) -> pd.DataFrame:
@@ -279,6 +309,33 @@ class Database:
             self.con.commit()
             for match_id, url, blob in rows:
                 yield match_id, url, gzip.decompress(bytes(blob)).decode("utf-8")
+
+    def outdated_match_ids(self) -> list[int]:
+        """Archived matches extracted by an older parser version."""
+        from .parsers import PARSER_VERSION
+
+        with self.con.cursor() as cur:
+            cur.execute(
+                "SELECT mo.matchid FROM match_overview mo JOIN raw_pages rp USING (matchid) "
+                "WHERE mo.parser_version < %s ORDER BY mo.matchid",
+                (PARSER_VERSION,),
+            )
+            ids = [r[0] for r in cur.fetchall()]
+        self.con.commit()
+        return ids
+
+    def save_upcoming(self, matches: list[UpcomingMatch]) -> None:
+        """Replace the upcoming-matches snapshot."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM upcoming_matches")
+            if matches:
+                execute_values(
+                    cur,
+                    "INSERT INTO upcoming_matches (matchid, time, team1, team2, event, format, stars, live, title, url) "
+                    "VALUES %s",
+                    [(m.match_id, m.time, m.team1, m.team2, m.event, m.format, m.stars, m.live, m.title, m.url)
+                     for m in matches],
+                )
 
     def save_fantasy(self, picks: list[FantasyPick]) -> list[FantasyPick]:
         """Store a fantasy draft. Returns the picks skipped because their team is unknown."""

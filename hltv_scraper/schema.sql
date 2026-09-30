@@ -116,3 +116,36 @@ CREATE TABLE IF NOT EXISTS raw_pages (
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     html_gz    BYTEA NOT NULL
 );
+
+-- Parser version each match was extracted with; older rows are re-extracted
+-- from raw_pages automatically when the parser improves.
+ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS parser_version INT NOT NULL DEFAULT 0;
+
+-- Problems found by validation (see hltv_scraper/validate.py), replaced on every save.
+CREATE TABLE IF NOT EXISTS data_issues (
+    matchid  INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    severity VARCHAR(8) NOT NULL,
+    code     VARCHAR(64) NOT NULL,
+    message  TEXT NOT NULL,
+    found_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS data_issues_match_idx ON data_issues (matchid);
+
+-- Latest snapshot of hltv.org/matches.
+CREATE TABLE IF NOT EXISTS upcoming_matches (
+    matchid    INT PRIMARY KEY,
+    time       TIMESTAMPTZ,
+    team1      VARCHAR(255),
+    team2      VARCHAR(255),
+    event      VARCHAR(255),
+    format     VARCHAR(16),
+    stars      INT,
+    live       BOOLEAN NOT NULL DEFAULT FALSE,
+    title      VARCHAR(255),
+    url        TEXT NOT NULL,
+    scraped_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Matches whose stats are not published yet wait here (status 'waiting')
+-- without using up their attempts.
+ALTER TABLE scrape_queue ADD COLUMN IF NOT EXISTS not_before TIMESTAMPTZ;

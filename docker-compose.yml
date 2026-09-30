@@ -1,8 +1,9 @@
-# Postgres + FlareSolverr + scraper.
-#   cp .env.example .env    # then set passwords
-#   docker compose up -d db flaresolverr
-#   docker compose run --rm scraper                # one incremental update
-#   docker compose run --rm scraper update --max-pages 5 --workers 3
+# Postgres + FlareSolverr + an always-on watcher.
+#   cp .env.example .env                  # then set passwords
+#   docker compose up -d                  # db, flaresolverr and the watcher (scans every 5 minutes)
+#   docker compose logs -f watcher
+#   docker compose run --rm scraper update --max-pages 20 --no-stop   # one-off backfill
+#   docker compose run --rm scraper check                             # health report
 services:
   db:
     image: postgres:16
@@ -28,6 +29,22 @@ services:
     restart: unless-stopped
     environment:
       LOG_LEVEL: info
+
+  watcher:
+    build: .
+    restart: unless-stopped
+    command: ["watch", "--browser", "flaresolverr", "--interval", "5", "--workers", "2"]
+    depends_on:
+      db:
+        condition: service_healthy
+      flaresolverr:
+        condition: service_started
+    environment:
+      DB_HOST: db
+      DB_NAME: hltv
+      DB_USER: hltv_writer
+      DB_PASSWORD: ${HLTV_WRITER_PASSWORD}
+      FLARESOLVERR_URL: http://flaresolverr:8191/v1
 
   scraper:
     build: .

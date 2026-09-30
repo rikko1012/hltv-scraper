@@ -123,3 +123,39 @@ def test_queue_archive_and_reparse(db):
     assert count(db, "player_stats") == 90 and count(db, "matches") == 14
     (_, _, archived), = db.raw_pages()
     assert "<script" not in archived and "stats-content" in archived
+
+
+def test_validation_issues_and_health_check(db):
+    from hltv_scraper.validate import health_check, validate_match
+
+    match = parse_match(load("match_tyloo_9z.html"), 2394892)
+    assert validate_match(match, today=DAY) == []  # the real page is clean
+
+    broken = replace(match, player_stats=[replace(s, rating=9.9) if i == 0 else s
+                                          for i, s in enumerate(match.player_stats)])
+    issues = validate_match(broken, today=DAY)
+    assert [i.code for i in issues] == ["stat_out_of_range"]
+    db.save_match(broken, issues=issues)
+    assert db.table("data_issues")["code"].tolist() == ["stat_out_of_range"]
+
+    report = {r["check"]: r for r in health_check(db)}
+    assert report["rating_outliers"]["count"] == 1 and not report["rating_outliers"]["ok"]
+    assert report["data_errors"]["count"] == 1
+    assert report["matches_without_stats"]["ok"] and report["gave_up"]["ok"]
+
+    db.save_match(match, issues=validate_match(match, today=DAY))  # fixed on re-save
+    report = {r["check"]: r for r in health_check(db)}
+    assert report["rating_outliers"]["ok"] and report["data_errors"]["ok"]
+
+
+def test_waiting_matches_do_not_use_attempts(db):
+    from hltv_scraper.models import Result
+
+    r = Result(1, "A", 0, "B", 0, "E", "https://www.hltv.org/matches/1/a-vs-b", "bo3")
+    db.enqueue([r])
+    db.mark_waiting(1, "no stats yet", minutes=10)
+    assert db.pending() == []  # not due for 10 minutes
+    q = db.table("scrape_queue").iloc[0]
+    assert (q.status, q.attempts) == ("waiting", 0)
+    db.mark_waiting(1, "no stats yet", minutes=0)
+    assert [p.match_id for p in db.pending()] == [1]
