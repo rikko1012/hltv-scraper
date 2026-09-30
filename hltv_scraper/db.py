@@ -252,13 +252,14 @@ class Database:
         if not results:
             return 0
         with self.con, self.con.cursor() as cur:
-            execute_values(
+            inserted = execute_values(
                 cur,
                 "INSERT INTO scrape_queue (matchid, url, team1, score1, team2, score2, event, format) VALUES %s "
-                "ON CONFLICT (matchid) DO NOTHING",
+                "ON CONFLICT (matchid) DO NOTHING RETURNING matchid",
                 [(r.match_id, r.url, r.team1, r.score1, r.team2, r.score2, r.event, r.format) for r in results],
+                fetch=True,  # rowcount only covers the last page of a multi-page insert
             )
-            return cur.rowcount
+            return len(inserted)
 
     def pending(self, max_attempts: int = 5, limit: int | None = None) -> list[Result]:
         """Queued matches still to scrape, newest first (retrying earlier failures)."""

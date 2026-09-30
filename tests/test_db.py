@@ -215,3 +215,11 @@ def test_forfeited_maps_round_trip(db):
     match = replace(parse_match(load("match_tyloo_9z.html"), 2394892), forfeited_maps=1)
     db.save_match(match)
     assert db.load_match(2394892).forfeited_maps == 1
+
+
+def test_enqueue_counts_every_row(db):
+    from hltv_scraper.models import Result
+
+    many = [Result(i, "A", 2, "B", 0, "E", f"https://www.hltv.org/matches/{i}/x", "bo3") for i in range(1, 251)]
+    assert db.enqueue(many) == 250
+    assert db.enqueue(many[:10]) == 0
