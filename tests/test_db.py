@@ -223,3 +223,12 @@ def test_enqueue_counts_every_row(db):
     many = [Result(i, "A", 2, "B", 0, "E", f"https://www.hltv.org/matches/{i}/x", "bo3") for i in range(1, 251)]
     assert db.enqueue(many) == 250
     assert db.enqueue(many[:10]) == 0
+
+
+def test_queue_shards_split_without_overlap(db):
+    from hltv_scraper.models import Result
+
+    db.enqueue([Result(i, "A", 2, "B", 0, "E", f"https://www.hltv.org/matches/{i}/x", "bo3") for i in range(1, 101)])
+    shards = [{r.match_id for r in db.pending(shard=(i, 4))} for i in range(4)]
+    assert sum(len(s) for s in shards) == 100 and len(set().union(*shards)) == 100
+    assert len(db.pending()) == 100

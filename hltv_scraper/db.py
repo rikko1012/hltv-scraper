@@ -261,14 +261,17 @@ class Database:
             )
             return len(inserted)
 
-    def pending(self, max_attempts: int = 5, limit: int | None = None) -> list[Result]:
-        """Queued matches still to scrape, newest first (retrying earlier failures)."""
+    def pending(self, max_attempts: int = 5, limit: int | None = None,
+                shard: tuple[int, int] | None = None) -> list[Result]:
+        """Queued matches still to scrape, newest first (retrying earlier failures).
+        ``shard=(i, n)`` keeps only match ids with id % n == i, so n parallel scrapers split the queue."""
+        index, count = shard or (0, 1)
         with self.con.cursor() as cur:
             cur.execute(
                 "SELECT matchid, team1, score1, team2, score2, event, url, format FROM scrape_queue "
                 "WHERE status <> 'done' AND attempts < %s AND (not_before IS NULL OR not_before <= now()) "
-                "ORDER BY matchid DESC LIMIT %s",
-                (max_attempts, limit),
+                "AND matchid %% %s = %s ORDER BY matchid DESC LIMIT %s",
+                (max_attempts, count, index, limit),
             )
             return [Result(*row) for row in cur.fetchall()]
 

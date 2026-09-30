@@ -1,0 +1,118 @@
+# One-off history backfill, spread over several machines.
+#   1. list:   one job reads every results page in the date range and queues the top-N
+#              matches that aren't stored yet (fast: listing pages only)
+#   2. scrape: N machines scrape the queue in parallel; each takes its own share
+#              (match id % N) and has its own FlareSolverr + IP, so Cloudflare load is spread
+#   3. check:  health check + alerts, like the scheduled scan
+# Writes straight to the HLTV_DB_DSN database. Runs in the same concurrency group as the
+# scheduled scan, which waits until the backfill is done.
+name: backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: "How many months back"
+        default: "3"
+      machines:
+        description: "Parallel machines (1-8)"
+        default: "4"
+      workers:
+        description: "Browsers per machine"
+        default: "3"
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+  CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+  FLARESOLVERR_URL: http://localhost:8191/v1
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$HLTV_DB_DSN" ]; then echo "::error::The backfill needs the HLTV_DB_DSN secret."; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Wait for FlareSolverr
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Queue every top-100 match in the range
+        run: |
+          START=$(date -u -d "${{ inputs.months }} months ago" +%F)
+          END=$(date -u +%F)
+          echo "Backfilling $START .. $END"
+          hltv-scraper update --browser auto --top 100 --start-date "$START" --end-date "$END" \
+            --max-pages 0 --no-stop --no-scrape --delay 0.3 0.8
+      - name: Shards
+        id: shards
+        run: |
+          N=${{ inputs.machines }}
+          echo "shards=$(python -c "import json; print(json.dumps([f'{i}/$N' for i in range($N)]))")" >> "$GITHUB_OUTPUT"
+
+  scrape:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.list.outputs.shards) }}
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Wait for FlareSolverr
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Scrape shard ${{ matrix.shard }}
+        run: |
+          hltv-scraper scrape --browser auto --shard "${{ matrix.shard }}" \
+            --workers "${{ inputs.workers }}" --delay 0.5 1.2 --timeout 90
+
+  check:
+    needs: [list, scrape]
+    if: always() && needs.list.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Queue
+        run: hltv-scraper queue --show-failed
+      - name: Health check
+        id: check
+        run: hltv-scraper check --markdown health.md
+      - name: Alert on data problems
+        if: failure() && steps.check.outcome == 'failure'
+        run: scripts/alert.sh open health "HLTV scraper: data health check failed" health.md
+      - name: Close alert when healthy
+        if: success()
+        run: scripts/alert.sh close health

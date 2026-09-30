@@ -310,9 +310,10 @@ def _store(db):
 
 
 def scrape_queue(db, fetcher_factory, workers=2, retries=3, backoff=10.0, max_attempts=5, limit=None,
-                 wait_minutes: float = 10, failsafe: Failsafe | None = None) -> ScrapeReport:
+                 wait_minutes: float = 10, failsafe: Failsafe | None = None,
+                 shard: tuple[int, int] | None = None) -> ScrapeReport:
     """Scrape everything due in the queue: new matches, retries and matches waiting for stats."""
-    todo = db.pending(max_attempts=max_attempts, limit=limit)
+    todo = db.pending(max_attempts=max_attempts, limit=limit, **({"shard": shard} if shard else {}))
     if todo:
         log.info("%d matches to scrape (new, retries and waiting for stats)", len(todo))
     return scrape_matches(
@@ -336,6 +337,7 @@ def update(
     limit: int | None = None,
     upcoming: bool = True,
     failsafe: Failsafe | None = None,
+    scrape: bool = True,
 ) -> ScrapeReport:
     """One full pass: rankings, upcoming schedule, results -> queue -> match pages.
 
@@ -363,6 +365,8 @@ def update(
             raise
         log.exception("HLTV listings failed; continued with the failsafe API")
 
+    if not scrape:  # listing only (e.g. before sharded parallel scraping)
+        return ScrapeReport()
     report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit, failsafe=failsafe)
     log.info("done: %d scraped, %d waiting for stats, %d failed",
              len(report.scraped), len(report.waiting), len(report.failed))

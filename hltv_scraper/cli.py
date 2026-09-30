@@ -191,6 +191,7 @@ def cmd_update(args) -> int:
             workers=args.workers, stop_when_caught_up=not args.no_stop,
             start=args.start_date, end=args.end_date, retries=args.retries,
             max_attempts=args.max_attempts, limit=args.limit, failsafe=_failsafe(args, db),
+            scrape=not args.no_scrape,
         )
         _write(db.queue_summary(), None)
     for match_id, error in report.failed.items():
@@ -270,6 +271,27 @@ def cmd_cito(args) -> int:
         _write(pd.DataFrame([asdict(r) for r in rows]), args.output)
     log.info("%s requests left this month", client.monthly_remaining)
     return 0
+
+
+def _shard(text: str | None):
+    if not text:
+        return None
+    index, count = (int(x) for x in text.split("/"))
+    if not 0 <= index < count:
+        raise SystemExit(f"--shard {text}: expected i/n with 0 <= i < n")
+    return index, count
+
+
+def cmd_scrape(args) -> int:
+    with _db(args) as db:
+        report = pipeline.scrape_queue(
+            db, _fetcher_factory(args), workers=args.workers, retries=args.retries,
+            max_attempts=args.max_attempts, limit=args.limit, shard=_shard(args.shard),
+            failsafe=_failsafe(args, db),
+        )
+    log.info("done: %d scraped, %d waiting for stats, %d failed",
+             len(report.scraped), len(report.waiting), len(report.failed))
+    return 1 if report.failed and not report.scraped else 0
 
 
 def cmd_reparse(args) -> int:
@@ -415,10 +437,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retries", type=int, default=3, help="retries per match page within a run")
     p.add_argument("--max-attempts", type=int, default=5, help="runs a failing match is retried in before giving up")
     p.add_argument("--limit", type=int, help="scrape at most this many queued matches this run")
+    p.add_argument("--no-scrape", action="store_true", help="only list and queue matches; scrape later (`scrape`)")
     _browser_args(p)
     _failsafe_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("scrape", help="scrape what's in the queue (split across machines with --shard)")
+    p.add_argument("--shard", metavar="I/N", help="only this share of the queue, e.g. 0/4 .. 3/4")
+    p.add_argument("--workers", "-n", type=int, default=2, help="parallel browsers")
+    p.add_argument("--retries", type=int, default=3)
+    p.add_argument("--max-attempts", type=int, default=5)
+    p.add_argument("--limit", type=int)
+    _browser_args(p)
+    _failsafe_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_scrape)
 
     p = sub.add_parser("watch", help="follow HLTV continuously: live/upcoming, finished matches, stats as soon as published")
     p.add_argument("--interval", type=float, default=5, help="minutes between scans (default 5)")
