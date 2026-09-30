@@ -102,6 +102,44 @@ def cmd_results(args) -> int:
     return 0
 
 
+def cmd_upcoming(args) -> int:
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo(args.tz) if args.tz else timezone.utc
+    with _fetcher_factory(args)() as fetcher:
+        matches = pipeline.scrape_upcoming(fetcher, save_html=args.save_html)
+        top_names = None
+        if args.top:
+            top_names = {t.name.lower() for t in pipeline.scrape_rankings(fetcher) if t.rank <= args.top}
+
+    now = datetime.now(tz)
+    if args.date:
+        day = now.date() + timedelta(days=1) if args.date == "tomorrow" else (
+            now.date() if args.date == "today" else date.fromisoformat(args.date))
+        matches = [m for m in matches if m.time and m.time.astimezone(tz).date() == day]
+    if top_names is not None:
+        matches = [m for m in matches if m.team1.lower() in top_names or m.team2.lower() in top_names]
+    if args.min_stars:
+        matches = [m for m in matches if m.stars >= args.min_stars]
+
+    rows = [{
+        "time": "LIVE" if m.live else m.time.astimezone(tz).strftime("%Y-%m-%d %H:%M") if m.time else "",
+        "match": m.title or f"{m.team1} vs {m.team2}",
+        "format": m.format,
+        "stars": m.stars,
+        "event": m.event,
+        "match_id": m.match_id,
+        "url": m.url,
+    } for m in matches]
+    df = pd.DataFrame(rows, columns=["time", "match", "format", "stars", "event", "match_id", "url"])
+    if not args.output:
+        df = df.drop(columns=["url"])
+    log.info("%d matches (times in %s)", len(df), tz)
+    _write(df, args.output)
+    return 0
+
+
 def cmd_match(args) -> int:
     from .models import Result
 
@@ -226,6 +264,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _browser_args(p)
     p.set_defaults(func=cmd_results)
+
+    p = sub.add_parser("upcoming", help="live and upcoming matches from hltv.org/matches")
+    p.add_argument("--date", help="only matches on this day: today, tomorrow or YYYY-MM-DD")
+    p.add_argument("--tz", help="time zone for display and --date, e.g. Europe/Berlin (default: UTC)")
+    p.add_argument("--top", type=int, default=0, help="only matches involving a top N ranked team")
+    p.add_argument("--min-stars", type=int, default=0, help="only matches HLTV rates at least this many stars")
+    p.add_argument("--save-html", metavar="FILE", help="also save the raw page (for debugging)")
+    p.add_argument("--output", "-o")
+    _browser_args(p)
+    p.set_defaults(func=cmd_upcoming)
 
     p = sub.add_parser("match", help="scrape one or more match pages")
     p.add_argument("urls", nargs="+", metavar="URL")

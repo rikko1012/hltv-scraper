@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,22 @@ class Result:
     @property
     def is_forfeit(self) -> bool:
         return self.format.lower() == "def" or self.score1 + self.score2 == 1
+
+
+@dataclass(frozen=True)
+class UpcomingMatch:
+    """One entry of hltv.org/matches."""
+
+    match_id: int
+    time: datetime | None  # UTC; None for live matches without a start time
+    team1: str
+    team2: str
+    event: str
+    format: str  # "bo1", "bo3", ...
+    stars: int
+    live: bool
+    url: str
+    title: str = ""  # description shown instead of teams, e.g. "Grand final"
 
 
 @dataclass(frozen=True)

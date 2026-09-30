@@ -18,7 +18,7 @@ and tested against a real 2026 match page.
 
 ## Features
 
-- **Pages scraped**: `valve-ranking/teams`, `results` (paginated), `matches/<id>/…`
+- **Pages scraped**: `valve-ranking/teams`, `results` (paginated), `matches` (live + upcoming), `matches/<id>/…`
 - **Match data**: series score, per-map round score split by CT/T side, and for every
   player on every map and side: K-D, eco-adjusted K-D, round swing, ADR, eADR, KAST, eKAST and Rating 3.0
 - **Incremental updates**: only matches not in the database yet, between top-N teams,
@@ -106,6 +106,9 @@ hltv-scraper rankings -d data/team_rankings --save
 
 # Latest results between the top 30 teams, 3 pages deep
 hltv-scraper results --top 30 --max-pages 3 -o data/results.csv
+
+# Live and upcoming matches (e.g. tomorrow's, in your time zone, top-30 teams only)
+hltv-scraper upcoming --date tomorrow --tz Europe/Berlin --top 30
 
 # One or more match pages (print, or --save to the database)
 hltv-scraper match https://www.hltv.org/matches/2394892/tyloo-vs-9z-iem-cologne-major-2026-stage-2

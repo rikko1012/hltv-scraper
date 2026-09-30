@@ -7,7 +7,7 @@ on:
   schedule:
     - cron: "41 7 * * 1"  # weekly
   push:
-    paths: ["hltv_scraper/browser.py", "hltv_scraper/parsers/**", ".github/workflows/live-check.yml"]
+    paths: ["hltv_scraper/**", ".github/workflows/live-check.yml"]
 
 jobs:
   live:
@@ -54,6 +54,22 @@ jobs:
           echo "$URL"
           hltv-scraper match $B "$URL" | tee out/match.txt
           grep -q "rating" out/match.txt
+      - name: Upcoming matches
+        if: always()
+        run: |
+          hltv-scraper upcoming $B --save-html out/matches.html -o out/upcoming.csv || {
+            echo "::error::upcoming parse failed; most common classes on the page:"
+            python - <<'PY'
+          import collections, re
+          html = open("out/matches.html", encoding="utf-8").read()
+          print(re.search(r"<title>(.*?)</title>", html, re.S))
+          c = collections.Counter(x for cls in re.findall(r'class="([^"]+)"', html) for x in cls.split())
+          print([k for k, _ in c.most_common(120)])
+          PY
+            exit 1
+          }
+          hltv-scraper upcoming $B --date tomorrow
+          python -c "import pandas as pd; pd.set_option('display.width', 250); print(pd.read_csv('out/upcoming.csv').drop(columns=['url']).to_string(index=False))"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

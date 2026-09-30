@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 from .browser import Fetcher
-from .models import MapScore, Match, RankedTeam, Result
-from .parsers import parse_match, parse_rankings, parse_results
+from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
+from .parsers import parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 
 log = logging.getLogger(__name__)
@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 RANKINGS_URL = "https://www.hltv.org/valve-ranking/teams/"
 RESULTS_URL = "https://www.hltv.org/results"
 RESULTS_PER_PAGE = 100
+MATCHES_URL = "https://www.hltv.org/matches"
 
 
 def results_url(page: int) -> str:
@@ -36,6 +37,17 @@ def scrape_rankings(fetcher: Fetcher) -> list[RankedTeam]:
     if not teams:
         raise RuntimeError("no teams found on the rankings page - has the HLTV layout changed?")
     return teams
+
+
+def scrape_upcoming(fetcher: Fetcher, save_html: str | None = None) -> list[UpcomingMatch]:
+    html = fetcher.get(MATCHES_URL, wait_for='a[href*="/matches/"]')
+    if save_html:
+        with open(save_html, "w", encoding="utf-8") as f:
+            f.write(html)
+    matches = parse_upcoming(html)
+    if not matches:
+        raise RuntimeError("no matches found on hltv.org/matches - has the HLTV layout changed?")
+    return matches
 
 
 def scrape_results_page(fetcher: Fetcher, page: int) -> list[Result]:
