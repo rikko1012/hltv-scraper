@@ -50,6 +50,7 @@ class BrowserOptions:
     backend: str = "camoufox"
     headless: bool = True
     timeout: float = 45.0  # seconds to wait for a page / the challenge to clear
+    challenge_retries: int = 2  # reloads when a Cloudflare challenge does not clear
     flaresolverr_url: str = field(
         default_factory=lambda: os.environ.get("FLARESOLVERR_URL", "http://localhost:8191/v1")
     )
@@ -121,6 +122,21 @@ class _BaseFetcher:
     def __exit__(self, *exc):
         self.close()
 
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        """Load a page; on a Cloudflare block, pause and try again (``challenge_retries`` times)."""
+        for attempt in range(self.options.challenge_retries + 1):
+            try:
+                return self._get(url, wait_for)
+            except BlockedError:
+                if attempt == self.options.challenge_retries:
+                    raise
+                log.info("blocked on %s - retrying (%d/%d)", url, attempt + 1, self.options.challenge_retries)
+                time.sleep(5 * (attempt + 1))
+        raise AssertionError("unreachable")
+
+    def _get(self, url: str, wait_for: str | None = None) -> str:
+        raise NotImplementedError
+
     def _throttle(self) -> None:
         low, high = self.options.delay
         wait = random.uniform(low, high) - (time.monotonic() - self._last_request)
@@ -140,7 +156,8 @@ class CamoufoxFetcher(_BaseFetcher):
         from camoufox.sync_api import Camoufox
 
         proxy = self.options.pick_proxy()
-        self._cm = Camoufox(headless=self.options.headless, proxy=proxy, geoip=bool(proxy), block_images=True)
+        # No image blocking: Camoufox warns it makes WAFs like Cloudflare flag the browser.
+        self._cm = Camoufox(headless=self.options.headless, proxy=proxy, geoip=bool(proxy))
         browser = self._cm.__enter__()
         ua = self.options.pick_user_agent()
         self._context = browser.new_context(**({"user_agent": ua} if ua else {}))
@@ -148,7 +165,7 @@ class CamoufoxFetcher(_BaseFetcher):
             self._context.add_cookies(self.options.cookies)
         self._page = self._context.new_page()
 
-    def get(self, url: str, wait_for: str | None = None) -> str:
+    def _get(self, url: str, wait_for: str | None = None) -> str:
         self._throttle()
         timeout_ms = self.options.timeout * 1000
         self._page.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
@@ -188,7 +205,7 @@ class ScraplingFetcher(_BaseFetcher):
         self._session = StealthySession(**kwargs)
         self._session.__enter__()
 
-    def get(self, url: str, wait_for: str | None = None) -> str:
+    def _get(self, url: str, wait_for: str | None = None) -> str:
         self._throttle()
         kwargs = {"wait_selector": wait_for, "wait_selector_state": "attached"} if wait_for else {}
         page = self._session.fetch(url, **kwargs)
@@ -227,7 +244,7 @@ class FlareSolverrFetcher(_BaseFetcher):
             payload["proxy"] = {"url": proxy["server"], **{k: v for k, v in proxy.items() if k != "server"}}
         self._session = self._call(payload)["session"]
 
-    def get(self, url: str, wait_for: str | None = None) -> str:
+    def _get(self, url: str, wait_for: str | None = None) -> str:
         self._throttle()
         payload = {
             "cmd": "request.get",
@@ -271,7 +288,7 @@ class _SeleniumFetcher(_BaseFetcher):
                 allowed = {k: v for k, v in cookie.items() if k in {"name", "value", "path", "domain", "secure", "expiry"}}
                 self._driver.add_cookie(allowed)
 
-    def get(self, url: str, wait_for: str | None = None) -> str:
+    def _get(self, url: str, wait_for: str | None = None) -> str:
         from selenium.webdriver.common.by import By
         from selenium.webdriver.support import expected_conditions as ec
         from selenium.webdriver.support.ui import WebDriverWait

@@ -159,3 +159,19 @@ def test_waiting_matches_do_not_use_attempts(db):
     assert (q.status, q.attempts) == ("waiting", 0)
     db.mark_waiting(1, "no stats yet", minutes=0)
     assert [p.match_id for p in db.pending()] == [1]
+
+
+def test_revalidation_clears_flags_when_rules_change(db):
+    from hltv_scraper import pipeline
+    from hltv_scraper.validate import Issue
+
+    match = parse_match(load("match_tyloo_9z.html"), 2394892)
+    high_ekast = replace(match, player_stats=[replace(s, ekast=120.0) if i == 0 else s
+                                              for i, s in enumerate(match.player_stats)])
+    # stored with a flag from an older, stricter rule
+    db.save_match(high_ekast, issues=[Issue("error", "stat_out_of_range", "ekast=120.0")])
+    assert pipeline.revalidate(db) == 1
+    assert db.table("data_issues").empty
+    assert max(s.ekast for s in db.load_match(2394892).player_stats) == 120.0
+    reloaded = db.load_match(2394892)
+    assert len(reloaded.player_stats) == 90 and len(reloaded.scores) == 14

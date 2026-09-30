@@ -310,6 +310,52 @@ class Database:
             for match_id, url, blob in rows:
                 yield match_id, url, gzip.decompress(bytes(blob)).decode("utf-8")
 
+    def load_match(self, match_id: int) -> Match:
+        """Rebuild a stored match from the database (for re-validation)."""
+        from .models import MapScore, PlayerStat, Team
+
+        side_names = {v: k for k, v in SIDE_IDS.items()}
+        with self.con.cursor() as cur:
+            cur.execute("SELECT event, date FROM match_overview WHERE matchid = %s", (match_id,))
+            event, day = cur.fetchone()
+            cur.execute(
+                "SELECT m.teamid, t.name, mp.name, m.sideid, m.score FROM matches m "
+                "JOIN teams t USING (teamid) JOIN maps mp USING (mapid) WHERE m.matchid = %s ORDER BY m.teamid",
+                (match_id,),
+            )
+            score_rows = cur.fetchall()
+            cur.execute(
+                "SELECT ps.playerid, ps.teamid, mp.name, ps.sideid, k, d, ek, ed, roundswing, adr, eadr, kast, "
+                "ekast, rating FROM player_stats ps JOIN maps mp USING (mapid) WHERE ps.matchid = %s",
+                (match_id,),
+            )
+            stat_rows = cur.fetchall()
+        self.con.commit()
+        teams = list(dict.fromkeys((tid, name) for tid, name, *_ in score_rows)) or [(0, "?"), (1, "?")]
+        return Match(
+            match_id=match_id, date=day, event=event or "",
+            team1=Team(*teams[0]), team2=Team(*teams[-1]),
+            scores=[MapScore(tid, mp, side_names[sid], score) for tid, _, mp, sid, score in score_rows],
+            player_stats=[PlayerStat(pid, tid, mp, side_names[sid], *vals) for pid, tid, mp, sid, *vals in stat_rows],
+        )
+
+    def replace_issues(self, match_id: int, issues) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM data_issues WHERE matchid = %s", (match_id,))
+            if issues:
+                execute_values(
+                    cur,
+                    "INSERT INTO data_issues (matchid, severity, code, message) VALUES %s",
+                    [(match_id, i.severity, i.code, i.message) for i in issues],
+                )
+
+    def flagged_match_ids(self) -> list[int]:
+        with self.con.cursor() as cur:
+            cur.execute("SELECT DISTINCT matchid FROM data_issues ORDER BY matchid")
+            ids = [r[0] for r in cur.fetchall()]
+        self.con.commit()
+        return ids
+
     def outdated_match_ids(self) -> list[int]:
         """Archived matches extracted by an older parser version."""
         from .parsers import PARSER_VERSION

@@ -42,7 +42,7 @@ def flaresolverr():
 
 
 def test_flaresolverr_session_lifecycle(flaresolverr):
-    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0))
+    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0), challenge_retries=0)
     with make_fetcher(opts) as fetcher:
         assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"
         with pytest.raises(BlockedError):
@@ -63,3 +63,12 @@ def test_options_load(tmp_path):
 def test_unknown_backend():
     with pytest.raises(ValueError):
         make_fetcher(BrowserOptions(backend="nope"))
+
+
+def test_blocked_pages_are_retried(flaresolverr, monkeypatch):
+    monkeypatch.setattr("hltv_scraper.browser.time.sleep", lambda s: None)
+    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0), challenge_retries=2)
+    with make_fetcher(opts) as fetcher:
+        with pytest.raises(BlockedError):
+            fetcher.get("https://www.hltv.org/blocked")
+    assert [c["cmd"] for c in FakeFlareSolverr.calls].count("request.get") == 3

@@ -23,7 +23,7 @@ STAT_RANGES = {
     "adr": (0.0, 400.0),
     "eadr": (0.0, 400.0),
     "kast": (0.0, 100.0),
-    "ekast": (0.0, 100.0),
+    "ekast": (0.0, 150.0),  # eco-adjusted KAST legitimately exceeds 100 %
     "round_swing": (-50.0, 50.0),
 }
 
@@ -128,8 +128,8 @@ HEALTH_CHECKS = [
      "SELECT count(*) FROM scrape_queue WHERE status = 'waiting' AND found_at < now() - interval '6 hours'"),
     (ERROR, "rating_outliers", "player rows with a rating outside 0-5",
      "SELECT count(*) FROM player_stats WHERE rating < 0 OR rating > 5"),
-    (ERROR, "kast_outliers", "player rows with KAST outside 0-100 %",
-     "SELECT count(*) FROM player_stats WHERE kast < 0 OR kast > 100 OR ekast < 0 OR ekast > 100"),
+    (ERROR, "kast_outliers", "player rows with KAST outside 0-100 % (eKAST: 0-150 %)",
+     "SELECT count(*) FROM player_stats WHERE kast < 0 OR kast > 100 OR ekast < 0 OR ekast > 150"),
     (ERROR, "data_errors", "stored matches with open error-level data issues (see data_issues)",
      "SELECT count(DISTINCT matchid) FROM data_issues WHERE severity = 'error'"),
     (WARN, "data_warnings", "stored matches with warnings (see data_issues)",

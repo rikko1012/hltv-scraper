@@ -65,6 +65,9 @@ jobs:
             echo "::error::upcoming parse failed; most common classes on the page:"
             python - <<'PY'
           import collections, re
+          import os, sys
+          if not os.path.exists("out/matches.html"):
+              sys.exit("the page never loaded (blocked) - see the error above")
           html = open("out/matches.html", encoding="utf-8").read()
           print(re.search(r"<title>(.*?)</title>", html, re.S))
           c = collections.Counter(x for cls in re.findall(r'class="([^"]+)"', html) for x in cls.split())

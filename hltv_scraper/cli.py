@@ -151,7 +151,8 @@ def cmd_match(args) -> int:
     with _db(args) if args.save else _nullcontext() as db:
         report = pipeline.scrape_matches(
             results, _fetcher_factory(args),
-            (db.save_match if db else lambda m, html, url: matches.append(m)), workers=args.workers,
+            (db.save_match if db else lambda m, *_: matches.append(m)), workers=args.workers,
+            retries=args.retries,
         )
     for m in matches:
         print(f"# {m.match_id} {m.date} {m.event}: {m.team1.name} vs {m.team2.name}")
@@ -353,6 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("urls", nargs="+", metavar="URL")
     p.add_argument("--save", action="store_true", help="store in the database instead of printing")
     p.add_argument("--workers", "-n", type=int, default=1)
+    p.add_argument("--retries", type=int, default=3, help="retries per page with a fresh browser")
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_match)

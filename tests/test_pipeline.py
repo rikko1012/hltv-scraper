@@ -87,6 +87,9 @@ class FakeDb:
     def outdated_match_ids(self):
         return []
 
+    def flagged_match_ids(self):
+        return []
+
     def save_upcoming(self, matches):
         self.upcoming = matches
 

@@ -272,6 +272,7 @@ def update(
     the archive.
     """
     reparse_outdated(db)
+    revalidate(db)
     with fetcher_factory() as fetcher:
         rankings = scrape_rankings(fetcher)
         db.save_rankings(rankings)
@@ -295,6 +296,19 @@ def refresh_upcoming(db, fetcher: Fetcher) -> list[UpcomingMatch]:
     db.save_upcoming(matches)
     log.info("upcoming: %d matches, %d live", len(matches), sum(m.live for m in matches))
     return matches
+
+
+def revalidate(db) -> int:
+    """Re-check stored matches that have open issues against the current rules,
+    so flags clear themselves when a rule is corrected. Returns how many cleared."""
+    cleared = 0
+    for match_id in db.flagged_match_ids():
+        issues = validate_match(db.load_match(match_id))
+        db.replace_issues(match_id, issues)
+        cleared += not issues
+    if cleared:
+        log.info("re-validation cleared the issues of %d matches", cleared)
+    return cleared
 
 
 def reparse_outdated(db) -> ScrapeReport | None:
@@ -354,6 +368,7 @@ def watch(
     done = failed = 0
 
     reparse_outdated(db)
+    revalidate(db)
     while not stop.is_set():
         cycle_start = time.monotonic()
         try:
