@@ -17,6 +17,14 @@ class FakeFlareSolverr(BaseHTTPRequestHandler):
             body = {"status": "ok", "session": "s1"}
         elif payload["cmd"] == "sessions.destroy":
             body = {"status": "ok"}
+        elif "timeout" in payload["url"]:  # real FlareSolverr: HTTP 500 when a challenge times out
+            data = json.dumps({"status": "error", "message": "Error solving the challenge. Timeout after 45.0 seconds."}).encode()
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         elif "blocked" in payload["url"]:
             body = {"status": "ok", "solution": {"status": 403, "response": "<title>Just a moment...</title>"}}
         else:
@@ -112,3 +120,40 @@ def test_auto_skips_flaresolverr_when_not_running():
 
     fetcher = browser.FallbackFetcher(BrowserOptions(flaresolverr_url="http://127.0.0.1:9/v1"))
     assert not fetcher._available("flaresolverr") and fetcher._available("scrapling")
+
+
+def test_flaresolverr_challenge_timeout_is_a_block_and_gets_a_fresh_session(flaresolverr, monkeypatch):
+    # seen live: FlareSolverr answers HTTP 500 on a challenge timeout; that must count as
+    # "blocked" (retry / switch backend), not crash the scan
+    monkeypatch.setattr("hltv_scraper.browser.time.sleep", lambda s: None)
+    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0), challenge_retries=1)
+    with make_fetcher(opts) as fetcher:
+        with pytest.raises(BlockedError, match="Timeout after 45"):
+            fetcher.get("https://www.hltv.org/matches?timeout")
+        assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"
+    cmds = [c["cmd"] for c in FakeFlareSolverr.calls]
+    assert cmds.count("request.get") == 3
+    assert cmds.count("sessions.create") == 3  # start + a new session after each failed solve
+
+
+def test_auto_starts_over_after_every_backend_failed(monkeypatch):
+    from hltv_scraper import browser
+
+    pages = iter([BlockedError("challenge"), "<html>ok</html>"])
+
+    class Flaky:
+        def __init__(self, options): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): pass
+        def get(self, url, wait_for=None):
+            page = next(pages)
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+    monkeypatch.setattr(browser, "BACKENDS", {"a": Flaky})
+    fetcher = browser.FallbackFetcher(BrowserOptions(), order=["a"])
+    with fetcher:
+        with pytest.raises(BlockedError):
+            fetcher.get("https://www.hltv.org/matches")
+        assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"  # not stuck

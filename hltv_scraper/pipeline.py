@@ -257,20 +257,31 @@ class Failsafe:
         if not self.due("listings") or not self.client.has_budget:
             log.warning("HLTV unreachable; failsafe listings not due yet (paced to save quota)")
             return False
+        # each part on its own, so one failing endpoint does not lose the others
+        names, ok = None, False
         try:
             rankings = self.client.rankings(limit=max(top or 0, 100))
             self.db.save_rankings(rankings)
-            self.db.save_upcoming(self.client.upcoming())
-            names = {t.name.lower() for t in rankings if not top or t.rank <= top} if top else None
-            found = [r for r in self.client.results() if relevant(r, names, known)]
-            log.warning("HLTV unreachable - used the failsafe API: %d ranked teams, %d new results queued "
-                        "(%s requests left this month)", len(rankings), self.db.enqueue(found),
-                        self.client.monthly_remaining)
+            names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
+            ok = True
         except (CitoError, KeyError, TypeError) as e:
-            log.error("failsafe API failed too: %s", e)
-            return False
-        self.db.set_state("failsafe:listings", str(time.time()))
-        return True
+            log.error("failsafe rankings failed: %s", e)
+        try:
+            self.db.save_upcoming(self.client.upcoming())
+            ok = True
+        except (CitoError, KeyError, TypeError) as e:
+            log.error("failsafe schedule failed: %s", e)
+        if names is not None or not top:
+            try:
+                found = [r for r in self.client.results() if relevant(r, names, known)]
+                log.warning("HLTV unreachable - used the failsafe API: %d new results queued "
+                            "(%s requests left this month)", self.db.enqueue(found), self.client.monthly_remaining)
+                ok = True
+            except (CitoError, KeyError, TypeError) as e:
+                log.error("failsafe results failed: %s", e)
+        if ok:
+            self.db.set_state("failsafe:listings", str(time.time()))
+        return ok
 
     def match(self, match_id: int) -> bool:
         """Store one match from the backup. False when not possible."""
@@ -373,6 +384,19 @@ def update(
     return report
 
 
+def _short(e: Exception) -> str:
+    return f"{type(e).__name__}: {e}"[:300]
+
+
+def _stored_top_names(db, top: int) -> set[str] | None:
+    """Top-N team names from the last stored rankings (when HLTV rankings fail)."""
+    try:
+        names = {str(n).lower() for n in db.latest_ranking(top)["name"]}
+    except Exception:
+        return None
+    return names or None
+
+
 def refresh_upcoming(db, fetcher: Fetcher) -> list[UpcomingMatch]:
     matches = scrape_upcoming(fetcher)
     db.save_upcoming(matches)
@@ -457,42 +481,76 @@ def watch(
         if failsafe is not None:
             failsafe.matches_used = 0
         try:
+            # Each listing step runs on its own: a page Cloudflare blocks this time
+            # (say the schedule) must not stop results and stats from coming in.
+            broken: list[str] = []
             try:
                 with fetcher_factory() as fetcher:
                     if cycle_start - last_rankings >= rankings_every:
-                        rankings = scrape_rankings(fetcher)
-                        db.save_rankings(rankings)
-                        team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
-                        last_rankings = cycle_start
+                        try:
+                            rankings = scrape_rankings(fetcher)
+                            db.save_rankings(rankings)
+                            team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
+                            last_rankings = cycle_start
+                        except Exception as e:
+                            broken.append("rankings")
+                            log.warning("rankings failed this cycle: %s", _short(e))
+                            if top and team_names is None:
+                                team_names = _stored_top_names(db, top)
 
-                    upcoming = refresh_upcoming(db, fetcher)
-                    live_now = {m.match_id: m for m in upcoming if m.live}
-                    listed = {m.match_id for m in upcoming}
-                    finished = [m for mid, m in live_before.items() if mid not in listed]
-                    live_before = live_now
+                    finished: list[UpcomingMatch] = []
+                    try:
+                        upcoming = refresh_upcoming(db, fetcher)
+                        live_now = {m.match_id: m for m in upcoming if m.live}
+                        listed = {m.match_id for m in upcoming}
+                        finished = [m for mid, m in live_before.items() if mid not in listed]
+                        live_before = live_now
+                    except Exception as e:
+                        broken.append("schedule")
+                        log.warning("schedule (hltv.org/matches) failed this cycle: %s", _short(e))
 
-                    known = db.known_match_ids() | db.queued_match_ids()
-                    just_finished = [
-                        Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
-                        for m in finished
-                        if m.match_id not in known
-                        and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
-                    ]
-                    if just_finished:
-                        log.info("%d live matches just finished", db.enqueue(just_finished))
-                    found = collect_results(fetcher, team_names, known | {r.match_id for r in just_finished},
-                                            max_pages=1)
-                    if found:
-                        log.info("queued %d new results", db.enqueue(found))
-            except Exception:
-                if failsafe is None or not failsafe.listings(top, db.known_match_ids() | db.queued_match_ids()):
-                    raise
-                log.exception("HLTV listings failed; used the failsafe API")
+                    if top and team_names is None:
+                        broken.append("results")
+                        log.warning("no top-%d team list yet; skipping results this cycle", top)
+                    else:
+                        try:
+                            known = db.known_match_ids() | db.queued_match_ids()
+                            just_finished = [
+                                Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
+                                for m in finished
+                                if m.match_id not in known
+                                and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
+                            ]
+                            if just_finished:
+                                log.info("%d live matches just finished", db.enqueue(just_finished))
+                            found = collect_results(fetcher, team_names,
+                                                    known | {r.match_id for r in just_finished}, max_pages=1)
+                            if found:
+                                log.info("queued %d new results", db.enqueue(found))
+                        except Exception as e:
+                            broken.append("results")
+                            log.warning("results failed this cycle: %s", _short(e))
+            except Exception as e:  # no browser backend could start / get through at all
+                broken = ["rankings", "schedule", "results"]
+                log.warning("HLTV unreachable this cycle: %s", _short(e))
+
+            listings_down = None
+            if broken:
+                covered = failsafe is not None and failsafe.listings(
+                    top, db.known_match_ids() | db.queued_match_ids())
+                if covered:
+                    log.warning("HLTV %s failed; used the failsafe API", "/".join(broken))
+                elif "results" in broken and "schedule" in broken:
+                    listings_down = f"HLTV listings failed this cycle ({', '.join(broken)})"
+                else:  # partial: logged; the stale_* health checks alert if it keeps happening
+                    log.warning("HLTV %s failed this cycle; will retry next cycle", "/".join(broken))
 
             report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
                                   wait_minutes=wait_minutes, failsafe=failsafe)
             if report.failed and not report.scraped and failsafe is None:
                 raise RuntimeError(f"every match page failed this cycle ({len(report.failed)})")
+            if listings_down:
+                raise RuntimeError(listings_down)
         except Exception:
             failed += 1
             log.exception("watch cycle failed; trying again next cycle")

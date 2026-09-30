@@ -110,7 +110,11 @@ class CitoClient:
     # -- endpoints mapped onto the scraper's models ---------------------------
 
     def upcoming(self, limit: int = 100) -> list[UpcomingMatch]:
-        live = self.get("/cs2/live") or []
+        try:
+            live = self.get("/cs2/live") or []
+        except CitoError as e:  # free plan: live data is delayed and sometimes not ready (HTTP 503)
+            log.info("Cito live matches unavailable (%s); schedule only", e)
+            live = []
         upcoming = self.get("/cs2/matches/upcoming", limit=limit) or []
         return [m for m in (to_upcoming(x) for x in [*live, *upcoming]) if m is not None]
 

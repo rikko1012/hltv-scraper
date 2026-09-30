@@ -202,6 +202,36 @@ def test_watch_picks_up_finished_live_match():
     assert 2398900 in {m.match_id for m in db.matches}
 
 
+def test_watch_blocked_schedule_does_not_stop_results():
+    # seen live: Cloudflare blocked hltv.org/matches only; results and stats must still come in
+    all_pages = pages()
+    del all_pages[pipeline.MATCHES_URL]
+    db = FakeDb()
+    ran, failed = pipeline.watch(db, lambda: FakeFetcher(all_pages), cycles=1, top=4, sleep=lambda s: None)
+    assert (ran, failed) == (1, 0)
+    assert 2394892 in {m.match_id for m in db.matches}
+
+
+def test_watch_fails_the_cycle_when_schedule_and_results_are_both_down():
+    only_rankings = {pipeline.RANKINGS_URL: load("rankings.html")}
+    ran, failed = pipeline.watch(FakeDb(), lambda: FakeFetcher(only_rankings), cycles=1, top=4,
+                                 sleep=lambda s: None)
+    assert (ran, failed) == (1, 1)
+
+
+def test_watch_without_rankings_uses_stored_top_teams():
+    class DbWithRanking(FakeDb):
+        def latest_ranking(self, top=None):
+            return pd.DataFrame({"name": ["TYLOO", "9z"]})
+
+    no_rankings = pages()
+    del no_rankings[pipeline.RANKINGS_URL]
+    db = DbWithRanking()
+    ran, failed = pipeline.watch(db, lambda: FakeFetcher(no_rankings), cycles=1, top=4, sleep=lambda s: None)
+    assert (ran, failed) == (1, 0)
+    assert set(db.queue) == {2394892}  # only stored top teams, never "every team"
+
+
 def test_watch_reports_failed_cycles():
     def blocked():
         raise RuntimeError("Cloudflare")

@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import urllib.error
 import urllib.request
 import random
 import time
@@ -239,8 +240,18 @@ class FlareSolverrFetcher(_BaseFetcher):
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=self.options.timeout + 30) as response:
-            data = json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=self.options.timeout + 30) as response:
+                data = json.load(response)
+        except urllib.error.HTTPError as e:
+            # FlareSolverr answers HTTP 500 when it cannot solve a challenge in time
+            try:
+                data = json.load(e)
+            except ValueError:
+                data = {"message": f"HTTP {e.code}"}
+            raise BlockedError(f"FlareSolverr: {data.get('message', data)}") from None
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise BlockedError(f"FlareSolverr unreachable: {e}") from None
         if data.get("status") != "ok":
             raise BlockedError(f"FlareSolverr: {data.get('message', data)}")
         return data
@@ -262,11 +273,22 @@ class FlareSolverrFetcher(_BaseFetcher):
         }
         if self.options.cookies:
             payload["cookies"] = [{"name": c["name"], "value": c["value"]} for c in self.options.cookies]
-        solution = self._call(payload)["solution"]
+        try:
+            solution = self._call(payload)["solution"]
+        except BlockedError:
+            self._new_session()  # a failed solve can leave the session's browser stuck
+            raise
         html = solution.get("response", "")
         if solution.get("status", 200) >= 400 or _is_challenge(_title(html)):
             raise BlockedError(f"HTTP {solution.get('status')} / Cloudflare challenge for {url}")
         return html
+
+    def _new_session(self) -> None:
+        try:
+            self.close()
+            self.start()
+        except Exception:
+            log.debug("could not recreate the FlareSolverr session", exc_info=True)
 
     def close(self) -> None:
         if getattr(self, "_session", None):
@@ -283,7 +305,8 @@ class FallbackFetcher:
 
     def __init__(self, options: BrowserOptions, order: list[str] | None = None):
         self.options = options
-        self.order = list(order or AUTO_ORDER)
+        self.all = list(order or AUTO_ORDER)
+        self.order = list(self.all)
         self.current: Fetcher | None = None
         self.name: str | None = None
 
@@ -328,9 +351,12 @@ class FallbackFetcher:
             self.current, self.name = fetcher, name
             log.info("using the %s backend", name)
             return
+        self.order = list(self.all)  # the next page starts over with a fresh browser
         raise BlockedError("no browser backend could get through: " + "; ".join(errors or ["all blocked"]))
 
     def get(self, url: str, wait_for: str | None = None) -> str:
+        if self.current is None:  # every backend failed on an earlier page
+            self._advance()
         while True:
             try:
                 return self.current.get(url, wait_for)

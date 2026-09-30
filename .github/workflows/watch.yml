@@ -87,7 +87,11 @@ jobs:
 
       - name: Scan HLTV
         id: scan
-        run: hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30
+        run: |
+          hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30 && exit 0
+          echo "::warning::First scan attempt failed - adding a second browser backend and trying again"
+          pip install "scrapling[fetchers]" && scrapling install
+          hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30
 
       - name: Health check
         id: check

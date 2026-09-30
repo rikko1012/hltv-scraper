@@ -77,6 +77,22 @@ def test_listing_mappers():
     assert (team.rank, team.team_id, team.name, team.points) == (1, 7020, "Spirit", 2041)
 
 
+def test_live_endpoint_not_ready_still_gives_the_schedule():
+    # seen live: free plan answers /cs2/live with HTTP 503 until its delayed snapshot exists
+    client, calls = fake_api()
+    real_opener = client._open
+
+    def opener(request, timeout=None):
+        if request.full_url.split("?")[0].endswith("/cs2/live"):
+            raise urllib.error.HTTPError(request.full_url, 503, "Unavailable", {}, io.BytesIO(
+                b'{"error": {"message": "Your Free plan serves live data on a 60 second delay."}}'))
+        return real_opener(request, timeout)
+
+    client._open = opener
+    matches = client.upcoming()
+    assert matches and not any(m.live for m in matches)
+
+
 def test_client_tracks_quota_and_keeps_reserve():
     client, calls = fake_api(remaining=30)
     client.reserve = 25
