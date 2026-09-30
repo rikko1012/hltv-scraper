@@ -112,7 +112,8 @@ jobs:
         run: hltv-scraper check --markdown health.md
       - name: Alert on data problems
         if: failure() && steps.check.outcome == 'failure'
-        run: scripts/alert.sh open health "HLTV scraper: data health check failed" health.md
+        run: |
+          scripts/alert.sh open health "HLTV scraper: data health check failed" health.md
       - name: Close alert when healthy
         if: success()
         run: scripts/alert.sh close health
