@@ -49,10 +49,15 @@ def _container(link, match_id: int):
 
 
 def _parse_box(box, match_id: int, url: str) -> UpcomingMatch | None:
-    live = (
-        box.get("data-live") == "true"
-        or box.select_one(".matchLive, .match-meta-live, .match-live") is not None
-    )
+    # The element carrying the match's own attributes (live=, data-stars=, team1=).
+    wrapper = box if box.has_attr("data-match-id") else box.select_one("[data-match-id]") or box
+    flag = wrapper.get("live", wrapper.get("data-live"))
+    if flag is not None:
+        live = flag == "true"
+    else:
+        # Older layout: the time cell reads "LIVE". (".matchLive" alone is not
+        # enough - the star rating carries that class on every match.)
+        live = any(text(t).upper() == "LIVE" for t in box.select(".matchTime, .match-time, .match-meta-live"))
     unix_tag = box if box.get("data-unix") else box.select_one("[data-unix]")
     time = None
     if unix_tag is not None and (unix := unix_tag.get("data-unix", "")).isdigit():
@@ -72,13 +77,14 @@ def _parse_box(box, match_id: int, url: str) -> UpcomingMatch | None:
         if time is None:
             return None  # unscheduled placeholder
 
-    event = box.get("data-event-headline") or text(box.select_one(_EVENT))
+    headline = box if box.get("data-event-headline") else box.select_one("[data-event-headline]")
+    event = headline.get("data-event-headline") if headline is not None else text(box.select_one(_EVENT))
     if not event:
         logo = box.select_one("img.matchEventLogo, img.match-event-logo, .match-event img")
         event = (logo.get("title") or logo.get("alt", "")) if logo else ""
 
     fmt = next((text(t) for t in box.select(_FORMAT) if "bo" in text(t).lower()), "")
-    stars = parse_int(box.get("data-stars", "")) if box.get("data-stars") else None
+    stars = parse_int(wrapper.get("data-stars", "")) if wrapper.get("data-stars") else None
     if stars is None:
         rating = box.select_one(".matchRating, .match-rating")
         stars = len(rating.select("i")) - len(rating.select("i.faded")) if rating else 0
