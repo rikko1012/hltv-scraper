@@ -41,8 +41,8 @@ cd hltv-scraper
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[spreadsheet]"
 
-# plus one browser backend, e.g. the default:
-pip install "camoufox[geoip]" && python -m camoufox fetch
+# plus at least one browser backend (auto picks whatever is installed), e.g.
+pip install "scrapling[fetchers]" && scrapling install
 ```
 
 ### Browser backends
@@ -51,8 +51,9 @@ Choose one with `--browser`:
 
 | Backend | Install | Notes |
 |---|---|---|
-| `camoufox` (default) | `pip install "camoufox[geoip]"` then `python -m camoufox fetch` | Patched Firefox with fingerprint spoofing |
-| `scrapling` | `pip install "scrapling[fetchers]"` then `scrapling install` | Solves the Cloudflare Turnstile itself |
+| `auto` (default) | any of the below | Uses the first one that works (FlareSolverr if running, then Scrapling, Camoufox, uc) and **switches automatically** when one gets blocked |
+| `camoufox` | `pip install "camoufox[geoip]"` then `python -m camoufox fetch` | Patched Firefox with fingerprint spoofing |
+| `scrapling` | `pip install "scrapling[fetchers]"` then `scrapling install` | Solves the Cloudflare Turnstile itself; most reliable without FlareSolverr |
 | `flaresolverr` | `docker run -d -p 8191:8191 ghcr.io/flaresolverr/flaresolverr` | Browser runs in a separate service, best for servers and CI. Set `FLARESOLVERR_URL` if it is not on localhost |
 | `uc` | `pip install undetected-chromedriver` + Chrome | undetected-chromedriver |
 | `firefox` | Firefox + geckodriver | Plain Selenium; often blocked |

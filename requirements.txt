@@ -5,7 +5,7 @@ psycopg2-binary>=2.9
 selenium>=4.15
 # Spreadsheets
 openpyxl>=3.1
-# Browser backends - install the one you use:
-camoufox[geoip]>=0.4.11      # --browser camoufox (default), then: python -m camoufox fetch
-# scrapling[fetchers]        # --browser scrapling, then: scrapling install
+# Browser backends (`--browser auto`, the default, uses whichever is installed):
+# camoufox[geoip]           # --browser camoufox, then: python -m camoufox fetch
+scrapling[fetchers]          # most reliable backend on its own, then: scrapling install
 # undetected-chromedriver    # --browser uc

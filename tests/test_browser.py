@@ -72,3 +72,43 @@ def test_blocked_pages_are_retried(flaresolverr, monkeypatch):
         with pytest.raises(BlockedError):
             fetcher.get("https://www.hltv.org/blocked")
     assert [c["cmd"] for c in FakeFlareSolverr.calls].count("request.get") == 3
+
+
+def test_auto_falls_back_to_the_next_backend(monkeypatch):
+    from hltv_scraper import browser
+
+    log = []
+
+    class Blocked:
+        def __init__(self, options): pass
+        def __enter__(self): log.append("blocked:start"); return self
+        def __exit__(self, *exc): log.append("blocked:close")
+        def get(self, url, wait_for=None): raise BlockedError("challenge")
+
+    class Missing:
+        def __init__(self, options): raise ImportError("not installed")
+
+    class Works:
+        def __init__(self, options): pass
+        def __enter__(self): log.append("works:start"); return self
+        def __exit__(self, *exc): log.append("works:close")
+        def get(self, url, wait_for=None): return f"<html>{url}</html>"
+
+    monkeypatch.setattr(browser, "BACKENDS", {"a": Blocked, "b": Missing, "c": Works})
+    fetcher = browser.FallbackFetcher(BrowserOptions(), order=["a", "b", "c"])
+    with fetcher:
+        assert fetcher.get("u1") == "<html>u1</html>"
+        assert fetcher.get("u2") == "<html>u2</html>"
+        assert fetcher.name == "c"
+    assert log == ["blocked:start", "blocked:close", "works:start", "works:close"]
+
+    everything_blocked = browser.FallbackFetcher(BrowserOptions(), order=["a"])
+    with pytest.raises(BlockedError), everything_blocked:
+        everything_blocked.get("u")
+
+
+def test_auto_skips_flaresolverr_when_not_running():
+    from hltv_scraper import browser
+
+    fetcher = browser.FallbackFetcher(BrowserOptions(flaresolverr_url="http://127.0.0.1:9/v1"))
+    assert not fetcher._available("flaresolverr") and fetcher._available("scrapling")

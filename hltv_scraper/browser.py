@@ -3,7 +3,9 @@
 HLTV sits behind Cloudflare, so plain HTTP requests get a "Just a moment..."
 challenge page. Three browser backends are available:
 
-* ``camoufox``  - patched Firefox with fingerprint spoofing (default)
+* ``auto``      - (default) the first backend that works, in the order below,
+                  switching to the next one whenever a backend gets blocked
+* ``camoufox``  - patched Firefox with fingerprint spoofing
 * ``scrapling`` - Scrapling's StealthySession (patchright Chromium) which clicks
                   through Cloudflare's Turnstile challenge itself
 * ``flaresolverr`` - a FlareSolverr service (``docker run -p 8191:8191
@@ -24,7 +26,7 @@ import os
 import urllib.request
 import random
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -47,7 +49,7 @@ class Fetcher(Protocol):
 
 @dataclass
 class BrowserOptions:
-    backend: str = "camoufox"
+    backend: str = "auto"
     headless: bool = True
     timeout: float = 45.0  # seconds to wait for a page / the challenge to clear
     challenge_retries: int = 2  # reloads when a Cloudflare challenge does not clear
@@ -62,7 +64,7 @@ class BrowserOptions:
     @classmethod
     def load(
         cls,
-        backend: str = "camoufox",
+        backend: str = "auto",
         headless: bool = True,
         proxy_file: str | None = None,
         user_agents_file: str | None = None,
@@ -97,13 +99,19 @@ class BrowserOptions:
         return random.choice(self.user_agents) if self.user_agents else None
 
 
+# Order tried by ``auto``: most reliable against Cloudflare first (measured by
+# the live-check workflow). FlareSolverr is only tried when its service answers.
+AUTO_ORDER = ["flaresolverr", "scrapling", "camoufox", "uc"]
+
+
 def make_fetcher(options: BrowserOptions) -> Fetcher:
-    backends = {"camoufox": CamoufoxFetcher, "scrapling": ScraplingFetcher,
-                "flaresolverr": FlareSolverrFetcher, "uc": UndetectedChromeFetcher, "firefox": SeleniumFirefoxFetcher}
+    if options.backend == "auto":
+        return FallbackFetcher(options)
     try:
-        return backends[options.backend](options)
+        return BACKENDS[options.backend](options)
     except KeyError:
-        raise ValueError(f"unknown browser backend {options.backend!r}; choose from {sorted(backends)}") from None
+        choices = sorted([*BACKENDS, "auto"])
+        raise ValueError(f"unknown browser backend {options.backend!r}; choose from {choices}") from None
 
 
 def _is_challenge(title: str) -> bool:
@@ -269,6 +277,68 @@ class FlareSolverrFetcher(_BaseFetcher):
             self._session = None
 
 
+class FallbackFetcher:
+    """Uses the first backend that starts and gets through Cloudflare; when the
+    current one gets blocked (or cannot start), moves on to the next."""
+
+    def __init__(self, options: BrowserOptions, order: list[str] | None = None):
+        self.options = options
+        self.order = list(order or AUTO_ORDER)
+        self.current: Fetcher | None = None
+        self.name: str | None = None
+
+    def __enter__(self):
+        self._advance()
+        return self
+
+    def __exit__(self, *exc):
+        self._close()
+
+    def _close(self) -> None:
+        if self.current is not None:
+            try:
+                self.current.__exit__(None, None, None)
+            except Exception:
+                log.debug("error closing %s", self.name, exc_info=True)
+            self.current = None
+
+    def _available(self, name: str) -> bool:
+        if name != "flaresolverr":
+            return True
+        try:  # only use FlareSolverr when the service is actually running
+            with urllib.request.urlopen(self.options.flaresolverr_url.rsplit("/v1", 1)[0] + "/", timeout=3):
+                return True
+        except Exception:
+            return False
+
+    def _advance(self) -> None:
+        self._close()
+        errors = []
+        while self.order:
+            name = self.order.pop(0)
+            if not self._available(name):
+                continue
+            try:
+                fetcher = BACKENDS[name](replace(self.options, backend=name))
+                fetcher.__enter__()
+            except Exception as e:  # not installed, cannot launch, ...
+                errors.append(f"{name}: {type(e).__name__}: {e}")
+                log.info("backend %s unavailable (%s)", name, e)
+                continue
+            self.current, self.name = fetcher, name
+            log.info("using the %s backend", name)
+            return
+        raise BlockedError("no browser backend could get through: " + "; ".join(errors or ["all blocked"]))
+
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        while True:
+            try:
+                return self.current.get(url, wait_for)
+            except BlockedError as e:
+                log.warning("%s blocked on %s (%s) - switching backend", self.name, url, e)
+                self._advance()
+
+
 def _title(html: str) -> str:
     start = html.find("<title>")
     return html[start + 7 : html.find("</title>", start)] if start != -1 else ""
@@ -345,3 +415,12 @@ class SeleniumFirefoxFetcher(_SeleniumFetcher):
                 opts.set_preference(f"network.proxy.{scheme}", host)
                 opts.set_preference(f"network.proxy.{scheme}_port", int(port))
         return webdriver.Firefox(options=opts)
+
+
+BACKENDS = {
+    "flaresolverr": FlareSolverrFetcher,
+    "scrapling": ScraplingFetcher,
+    "camoufox": CamoufoxFetcher,
+    "uc": UndetectedChromeFetcher,
+    "firefox": SeleniumFirefoxFetcher,
+}

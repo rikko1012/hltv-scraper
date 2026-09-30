@@ -79,11 +79,11 @@ jobs:
 
       - name: Backfill
         if: inputs.backfill_pages != '' && inputs.backfill_pages != '0'
-        run: hltv-scraper update --browser flaresolverr --max-pages "${{ inputs.backfill_pages }}" --no-stop
+        run: hltv-scraper update --browser auto --max-pages "${{ inputs.backfill_pages }}" --no-stop
 
       - name: Scan HLTV
         id: scan
-        run: hltv-scraper watch --once --browser flaresolverr --workers 2 --stats-wait 30
+        run: hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30
 
       - name: Health check
         id: check

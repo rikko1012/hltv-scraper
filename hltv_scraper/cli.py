@@ -20,8 +20,9 @@ log = logging.getLogger("hltv_scraper")
 
 def _browser_args(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("browser")
-    g.add_argument("--browser", default="camoufox", choices=["camoufox", "scrapling", "flaresolverr", "uc", "firefox"],
-                   help="browser backend used to get past Cloudflare (default: camoufox)")
+    g.add_argument("--browser", default="auto", choices=["auto", "flaresolverr", "scrapling", "camoufox", "uc", "firefox"],
+                   help="browser backend used to get past Cloudflare (default: auto - the first one that works, "
+                        "switching when one gets blocked)")
     g.add_argument("--headful", action="store_true", help="show the browser window")
     g.add_argument("--proxies", metavar="FILE", help="proxy list, one host:port[:user:pass] per line")
     g.add_argument("--user-agents", metavar="FILE", help="JSON list of user agents to rotate")
