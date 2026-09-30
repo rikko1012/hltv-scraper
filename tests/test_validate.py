@@ -53,7 +53,7 @@ def test_half_ratings_above_5_are_fine_whole_map_warns_impossible_errors():
         return replace(BASE, player_stats=stats)
 
     assert codes(rated("t", 5.21)) == set()                      # like HLTV 2397769 Mirage/t
-    assert codes(rated("total", 5.5)) == {(WARN, "high_rating")}
+    assert codes(rated("total", 5.5)) == {(WARN, "unusual_stat")}
     assert (ERROR, "stat_out_of_range") in codes(rated("t", 11.0))
     assert (ERROR, "stat_out_of_range") in codes(rated("total", -0.1))
 
@@ -64,3 +64,15 @@ def test_substitute_in_series_totals_is_fine_but_not_per_map():
     assert codes(replace(BASE, player_stats=BASE.player_stats + in_totals)) == set()
     on_map = [replace(sub, player_id=1, map="Overpass")]
     assert (WARN, "player_count") in codes(replace(BASE, player_stats=BASE.player_stats + on_map))
+
+
+def test_half_round_swing_is_fine():
+    # like HLTV 2396662 (Dust 2/t +56.1 %) and 2396594 (Nuke/t +51.81 %)
+    def swing(side, value):
+        stats = [replace(s, round_swing=value) if (s.player_id, s.map, s.side) == (19645, "Overpass", side) else s
+                 for s in BASE.player_stats]
+        return replace(BASE, player_stats=stats)
+
+    assert codes(swing("t", 56.1)) == set()
+    assert codes(swing("total", 45.0)) == {(WARN, "unusual_stat")}
+    assert (ERROR, "stat_out_of_range") in codes(swing("t", 120.0))

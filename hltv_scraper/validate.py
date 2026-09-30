@@ -18,15 +18,21 @@ from .models import Match
 #   warn  - unusual but possible (forfeited map, stand-in, ...)
 RETRY, ERROR, WARN = "retry", "error", "warn"
 
-# Values outside these are impossible -> error. (A single CT/T half over few rounds can legitimately
-# rate far above 5, so the rating ceiling is generous; a whole map above 5 is only a warning.)
-STAT_RANGES = {
+# ERROR = physically impossible values only. Single CT/T halves cover a handful of rounds, so their
+# stats swing wildly (rating 5.21, round swing +56 % seen on real HLTV halves) - the error bounds are
+# deliberately loose, and "unusual" is only judged on full-map totals, as a warning.
+STAT_RANGES = {                  # impossible outside these, any side
     "rating": (0.0, 10.0),
-    "adr": (0.0, 400.0),
-    "eadr": (0.0, 400.0),
+    "adr": (0.0, 1000.0),
+    "eadr": (0.0, 1000.0),
     "kast": (0.0, 100.0),
-    "ekast": (0.0, 150.0),  # eco-adjusted KAST legitimately exceeds 100 %
-    "round_swing": (-50.0, 50.0),
+    "ekast": (0.0, 200.0),       # eco-adjusted KAST legitimately exceeds 100 %
+    "round_swing": (-100.0, 100.0),
+}
+UNUSUAL_MAP_TOTALS = {           # possible but worth a look, full-map totals only -> warning
+    "rating": (0.0, 5.0),
+    "adr": (0.0, 250.0),
+    "round_swing": (-40.0, 40.0),
 }
 
 
@@ -104,8 +110,11 @@ def validate_match(match: Match, today: date | None = None) -> list[Issue]:
             if value is not None and not low <= value <= high:
                 issues.append(Issue(ERROR, "stat_out_of_range",
                                     f"player {s.player_id} {s.map}/{s.side}: {field}={value}"))
-        if s.side == "total" and s.map != "All" and s.rating is not None and s.rating > 5:
-            issues.append(Issue(WARN, "high_rating", f"player {s.player_id} {s.map}: rating {s.rating}"))
+        if s.side == "total" and s.map != "All":
+            for field, (low, high) in UNUSUAL_MAP_TOTALS.items():
+                value = getattr(s, field)
+                if value is not None and not low <= value <= high:
+                    issues.append(Issue(WARN, "unusual_stat", f"player {s.player_id} {s.map}: {field}={value}"))
     for (map_name, side, team), ids in sorted(players.items()):
         # Series totals ("All") can list 6+ players when a team substitutes between maps.
         if map_name != "All" and len(ids) != 5:
