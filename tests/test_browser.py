@@ -1,0 +1,65 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from hltv_scraper.browser import BlockedError, BrowserOptions, make_fetcher
+
+
+class FakeFlareSolverr(BaseHTTPRequestHandler):
+    calls: list = []
+
+    def do_POST(self):
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeFlareSolverr.calls.append(payload)
+        if payload["cmd"] == "sessions.create":
+            body = {"status": "ok", "session": "s1"}
+        elif payload["cmd"] == "sessions.destroy":
+            body = {"status": "ok"}
+        elif "blocked" in payload["url"]:
+            body = {"status": "ok", "solution": {"status": 403, "response": "<title>Just a moment...</title>"}}
+        else:
+            body = {"status": "ok", "solution": {"status": 200, "response": "<html>ok</html>"}}
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def flaresolverr():
+    server = HTTPServer(("127.0.0.1", 0), FakeFlareSolverr)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    FakeFlareSolverr.calls = []
+    yield f"http://127.0.0.1:{server.server_port}/v1"
+    server.shutdown()
+
+
+def test_flaresolverr_session_lifecycle(flaresolverr):
+    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0))
+    with make_fetcher(opts) as fetcher:
+        assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"
+        with pytest.raises(BlockedError):
+            fetcher.get("https://www.hltv.org/blocked")
+    cmds = [c["cmd"] for c in FakeFlareSolverr.calls]
+    assert cmds == ["sessions.create", "request.get", "request.get", "sessions.destroy"]
+    assert FakeFlareSolverr.calls[1]["session"] == "s1"
+
+
+def test_options_load(tmp_path):
+    (tmp_path / "proxies.txt").write_text("1.2.3.4:8080:user:pa:ss\n# comment\n")
+    (tmp_path / "ua.json").write_text(json.dumps([{"ua": "UA1"}, "UA2"]))
+    opts = BrowserOptions.load(proxy_file=tmp_path / "proxies.txt", user_agents_file=tmp_path / "ua.json")
+    assert opts.pick_proxy() == {"server": "http://1.2.3.4:8080", "username": "user", "password": "pa:ss"}
+    assert opts.user_agents == ["UA1", "UA2"]
+
+
+def test_unknown_backend():
+    with pytest.raises(ValueError):
+        make_fetcher(BrowserOptions(backend="nope"))

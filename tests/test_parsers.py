@@ -1,0 +1,95 @@
+from datetime import date
+
+import pytest
+
+from conftest import load
+from hltv_scraper.parsers import MatchParseError, parse_fantasy, parse_match, parse_rankings, parse_results
+from hltv_scraper.parsers.common import canonical_map_name, parse_number
+
+
+def test_rankings():
+    teams = parse_rankings(load("rankings.html"))
+    assert [(t.rank, t.team_id, t.name, t.points) for t in teams] == [
+        (1, 9565, "Vitality", 2003),
+        (2, 7020, "Spirit", 1999),  # id from a /stats/teams/ link
+        (3, 9996, "9z", 1500),
+        (4, None, "TYLOO", 1400),  # no link at all: resolved by name later
+    ]
+
+
+def test_results_dedupes_featured_and_flags_forfeits():
+    results = parse_results(load("results.html"))
+    assert [r.match_id for r in results] == [2394892, 2394890, 2394880]
+    first = results[0]
+    assert (first.team1, first.score1, first.team2, first.score2) == ("TYLOO", 0, "9z", 2)
+    assert first.event == "IEM Cologne Major 2026 Stage 2"
+    assert first.url == "https://www.hltv.org/matches/2394892/tyloo-vs-9z-iem-cologne-major-2026-stage-2"
+    assert first.format == "bo3" and not first.is_forfeit
+    assert results[1].format == "nuke" and not results[1].is_forfeit  # bo1: round score
+    assert results[2].is_forfeit
+
+
+@pytest.fixture(scope="module")
+def match():
+    return parse_match(load("match_tyloo_9z.html"), 2394892)
+
+
+def test_match_header(match):
+    assert match.date == date(2026, 6, 8)
+    assert match.event == "IEM Cologne Major 2026 Stage 2"
+    assert (match.team1.team_id, match.team1.name) == (4863, "TYLOO")
+    assert (match.team2.team_id, match.team2.name) == (9996, "9z")
+
+
+def test_match_scores(match):
+    scores = {(s.team_id, s.map, s.side): s.score for s in match.scores}
+    assert scores[(4863, "All", "total")] == 0
+    assert scores[(9996, "All", "total")] == 2
+    assert scores[(4863, "Overpass", "total")] == 10
+    assert scores[(9996, "Overpass", "total")] == 13
+    assert scores[(4863, "Inferno", "total")] == 6
+    assert scores[(9996, "Inferno", "total")] == 13
+    # halves add up to the map score
+    for team in (4863, 9996):
+        for m in ("Overpass", "Inferno"):
+            assert scores[(team, m, "ct")] + scores[(team, m, "t")] == scores[(team, m, "total")]
+
+
+def test_match_player_stats(match):
+    assert len(match.players) == 10
+    assert match.players[19645] == "JamYoung"
+    # 10 players x (All + 2 maps) x (total, ct, t)
+    assert len(match.player_stats) == 90
+    assert {s.map for s in match.player_stats} == {"All", "Overpass", "Inferno"}
+    row = next(s for s in match.player_stats if s.player_id == 19645 and s.map == "All" and s.side == "total")
+    assert (row.team_id, row.k, row.d, row.ek, row.ed) == (4863, 26, 33, 26, 33)
+    assert (row.round_swing, row.adr, row.eadr, row.kast, row.ekast, row.rating) == (1.26, 86.4, 84.3, 76.2, 71.5, 1.06)
+    assert all(s.rating is not None and s.k is not None for s in match.player_stats)
+    assert {s.team_id for s in match.player_stats} == {4863, 9996}
+
+
+def test_match_without_teams_raises():
+    with pytest.raises(MatchParseError):
+        parse_match("<html><body>Just a moment...</body></html>", 1)
+
+
+def test_fantasy():
+    picks = parse_fantasy(load("fantasy.html"))
+    assert {p.fantasy_id for p in picks} == {612}
+    assert picks[0].title == "IEM Cologne Major 2026 Stage 2"
+    assert [(p.team, p.player_id, p.player_name, p.cost) for p in picks] == [
+        ("TYLOO", 19645, "JamYoung", 185),
+        ("TYLOO", 21621, "Moseyuh", 170),
+        ("9z", 12092, "max", 200),
+        ("Unknown Five", 99999, "ghost", 150),
+    ]
+
+
+@pytest.mark.parametrize("raw,expected", [("anb", "Anubis"), ("Dust2", "Dust 2"), ("de_mirage", "Mirage"), ("New Map", "New Map")])
+def test_map_names(raw, expected):
+    assert canonical_map_name(raw) == expected
+
+
+@pytest.mark.parametrize("raw,expected", [("+2.33%", 2.33), ("-1.35%", -1.35), ("76.8%", 76.8), ("-", None), ("1,234", 1234.0)])
+def test_parse_number(raw, expected):
+    assert parse_number(raw) == expected

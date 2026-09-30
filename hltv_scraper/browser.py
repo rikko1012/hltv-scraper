@@ -1,0 +1,330 @@
+"""Page fetchers.
+
+HLTV sits behind Cloudflare, so plain HTTP requests get a "Just a moment..."
+challenge page. Three browser backends are available:
+
+* ``camoufox``  - patched Firefox with fingerprint spoofing (default)
+* ``scrapling`` - Scrapling's StealthySession (patchright Chromium) which clicks
+                  through Cloudflare's Turnstile challenge itself
+* ``flaresolverr`` - a FlareSolverr service (``docker run -p 8191:8191
+                  flaresolverr/flaresolverr``); no local browser needed
+* ``uc``        - undetected-chromedriver (Chrome)
+* ``firefox``   - plain Selenium + headless Firefox
+
+Every fetcher is a context manager exposing ``get(url, wait_for=None) -> html``.
+One browser instance is reused for all pages fetched by a fetcher; create one
+fetcher per worker thread.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import urllib.request
+import random
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+log = logging.getLogger(__name__)
+
+CHALLENGE_TITLES = ("just a moment", "attention required", "access denied")
+
+
+class BlockedError(RuntimeError):
+    """Raised when Cloudflare's challenge page never clears."""
+
+
+class Fetcher(Protocol):
+    def get(self, url: str, wait_for: str | None = None) -> str: ...
+
+    def __enter__(self) -> Fetcher: ...
+
+    def __exit__(self, *exc) -> None: ...
+
+
+@dataclass
+class BrowserOptions:
+    backend: str = "camoufox"
+    headless: bool = True
+    timeout: float = 45.0  # seconds to wait for a page / the challenge to clear
+    flaresolverr_url: str = field(
+        default_factory=lambda: os.environ.get("FLARESOLVERR_URL", "http://localhost:8191/v1")
+    )
+    delay: tuple[float, float] = (1.0, 2.5)  # polite random pause between requests
+    proxies: list[str] = field(default_factory=list)  # "host:port" or "host:port:user:pass"
+    user_agents: list[str] = field(default_factory=list)
+    cookies: list[dict] = field(default_factory=list)  # Playwright/Selenium cookie dicts
+
+    @classmethod
+    def load(
+        cls,
+        backend: str = "camoufox",
+        headless: bool = True,
+        proxy_file: str | None = None,
+        user_agents_file: str | None = None,
+        cookies_file: str | None = None,
+        **kwargs,
+    ) -> BrowserOptions:
+        opts = cls(backend=backend, headless=headless, **kwargs)
+        if proxy_file:
+            opts.proxies = [
+                line.strip()
+                for line in Path(proxy_file).read_text().splitlines()
+                if line.strip() and not line.startswith("#")
+            ]
+        if user_agents_file:
+            data = json.loads(Path(user_agents_file).read_text())
+            # Accept ["ua", ...] or [{"ua": "..."}, ...] (useragents.me export)
+            opts.user_agents = [d["ua"] if isinstance(d, dict) else d for d in data]
+        if cookies_file:
+            opts.cookies = json.loads(Path(cookies_file).read_text())
+        return opts
+
+    def pick_proxy(self) -> dict | None:
+        if not self.proxies:
+            return None
+        parts = random.choice(self.proxies).split(":")
+        proxy = {"server": f"http://{parts[0]}:{parts[1]}"}
+        if len(parts) >= 4:
+            proxy.update(username=parts[2], password=":".join(parts[3:]))
+        return proxy
+
+    def pick_user_agent(self) -> str | None:
+        return random.choice(self.user_agents) if self.user_agents else None
+
+
+def make_fetcher(options: BrowserOptions) -> Fetcher:
+    backends = {"camoufox": CamoufoxFetcher, "scrapling": ScraplingFetcher,
+                "flaresolverr": FlareSolverrFetcher, "uc": UndetectedChromeFetcher, "firefox": SeleniumFirefoxFetcher}
+    try:
+        return backends[options.backend](options)
+    except KeyError:
+        raise ValueError(f"unknown browser backend {options.backend!r}; choose from {sorted(backends)}") from None
+
+
+def _is_challenge(title: str) -> bool:
+    return any(t in title.lower() for t in CHALLENGE_TITLES)
+
+
+class _BaseFetcher:
+    def __init__(self, options: BrowserOptions):
+        self.options = options
+        self._last_request = 0.0
+
+    def __enter__(self):
+        self.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def _throttle(self) -> None:
+        low, high = self.options.delay
+        wait = random.uniform(low, high) - (time.monotonic() - self._last_request)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_request = time.monotonic()
+
+    def start(self) -> None:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        raise NotImplementedError
+
+
+class CamoufoxFetcher(_BaseFetcher):
+    def start(self) -> None:
+        from camoufox.sync_api import Camoufox
+
+        proxy = self.options.pick_proxy()
+        self._cm = Camoufox(headless=self.options.headless, proxy=proxy, geoip=bool(proxy), block_images=True)
+        browser = self._cm.__enter__()
+        ua = self.options.pick_user_agent()
+        self._context = browser.new_context(**({"user_agent": ua} if ua else {}))
+        if self.options.cookies:
+            self._context.add_cookies(self.options.cookies)
+        self._page = self._context.new_page()
+
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        self._throttle()
+        timeout_ms = self.options.timeout * 1000
+        self._page.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
+        deadline = time.monotonic() + self.options.timeout
+        while _is_challenge(self._page.title()):
+            if time.monotonic() > deadline:
+                raise BlockedError(f"Cloudflare challenge did not clear for {url}")
+            self._page.wait_for_timeout(1000)
+        if wait_for:
+            self._page.wait_for_selector(wait_for, timeout=timeout_ms, state="attached")
+        return self._page.content()
+
+    def close(self) -> None:
+        if getattr(self, "_cm", None) is not None:
+            self._cm.__exit__(None, None, None)
+            self._cm = None
+
+
+class ScraplingFetcher(_BaseFetcher):
+    def start(self) -> None:
+        from scrapling.fetchers import StealthySession
+
+        kwargs = dict(
+            headless=self.options.headless,
+            solve_cloudflare=True,
+            disable_resources=True,
+            timeout=self.options.timeout * 1000,
+        )
+        proxy = self.options.pick_proxy()
+        if proxy:
+            kwargs["proxy"] = proxy
+        ua = self.options.pick_user_agent()
+        if ua:
+            kwargs["useragent"] = ua
+        if self.options.cookies:
+            kwargs["cookies"] = self.options.cookies
+        self._session = StealthySession(**kwargs)
+        self._session.__enter__()
+
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        self._throttle()
+        kwargs = {"wait_selector": wait_for, "wait_selector_state": "attached"} if wait_for else {}
+        page = self._session.fetch(url, **kwargs)
+        body = page.body
+        html = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        if page.status >= 400 or _is_challenge(_title(html)):
+            raise BlockedError(f"HTTP {page.status} / Cloudflare challenge for {url}")
+        return html
+
+    def close(self) -> None:
+        if getattr(self, "_session", None) is not None:
+            self._session.__exit__(None, None, None)
+            self._session = None
+
+
+class FlareSolverrFetcher(_BaseFetcher):
+    """Delegates fetching to a FlareSolverr service, reusing one session (and its
+    Cloudflare clearance cookie) for all requests."""
+
+    def _call(self, payload: dict) -> dict:
+        request = urllib.request.Request(
+            self.options.flaresolverr_url,
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=self.options.timeout + 30) as response:
+            data = json.load(response)
+        if data.get("status") != "ok":
+            raise BlockedError(f"FlareSolverr: {data.get('message', data)}")
+        return data
+
+    def start(self) -> None:
+        payload = {"cmd": "sessions.create"}
+        proxy = self.options.pick_proxy()
+        if proxy:
+            payload["proxy"] = {"url": proxy["server"], **{k: v for k, v in proxy.items() if k != "server"}}
+        self._session = self._call(payload)["session"]
+
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        self._throttle()
+        payload = {
+            "cmd": "request.get",
+            "url": url,
+            "session": self._session,
+            "maxTimeout": int(self.options.timeout * 1000),
+        }
+        if self.options.cookies:
+            payload["cookies"] = [{"name": c["name"], "value": c["value"]} for c in self.options.cookies]
+        solution = self._call(payload)["solution"]
+        html = solution.get("response", "")
+        if solution.get("status", 200) >= 400 or _is_challenge(_title(html)):
+            raise BlockedError(f"HTTP {solution.get('status')} / Cloudflare challenge for {url}")
+        return html
+
+    def close(self) -> None:
+        if getattr(self, "_session", None):
+            try:
+                self._call({"cmd": "sessions.destroy", "session": self._session})
+            except Exception:
+                log.debug("could not destroy FlareSolverr session", exc_info=True)
+            self._session = None
+
+
+def _title(html: str) -> str:
+    start = html.find("<title>")
+    return html[start + 7 : html.find("</title>", start)] if start != -1 else ""
+
+
+class _SeleniumFetcher(_BaseFetcher):
+    def _make_driver(self):
+        raise NotImplementedError
+
+    def start(self) -> None:
+        self._driver = self._make_driver()
+        self._driver.set_page_load_timeout(self.options.timeout)
+        if self.options.cookies:
+            # Selenium can only set cookies for the current domain.
+            self._driver.get("https://www.hltv.org/robots.txt")
+            for cookie in self.options.cookies:
+                allowed = {k: v for k, v in cookie.items() if k in {"name", "value", "path", "domain", "secure", "expiry"}}
+                self._driver.add_cookie(allowed)
+
+    def get(self, url: str, wait_for: str | None = None) -> str:
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support import expected_conditions as ec
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        self._throttle()
+        self._driver.get(url)
+        wait = WebDriverWait(self._driver, self.options.timeout)
+        try:
+            wait.until(lambda d: not _is_challenge(d.title))
+        except Exception as e:
+            raise BlockedError(f"Cloudflare challenge did not clear for {url}") from e
+        if wait_for:
+            wait.until(ec.presence_of_element_located((By.CSS_SELECTOR, wait_for)))
+        return self._driver.page_source
+
+    def close(self) -> None:
+        if getattr(self, "_driver", None) is not None:
+            self._driver.quit()
+            self._driver = None
+
+
+class UndetectedChromeFetcher(_SeleniumFetcher):
+    def _make_driver(self):
+        import undetected_chromedriver as uc
+
+        opts = uc.ChromeOptions()
+        opts.add_argument("--blink-settings=imagesEnabled=false")
+        ua = self.options.pick_user_agent()
+        if ua:
+            opts.add_argument(f"--user-agent={ua}")
+        proxy = self.options.pick_proxy()
+        if proxy:
+            opts.add_argument(f"--proxy-server={proxy['server']}")
+        return uc.Chrome(options=opts, headless=self.options.headless)
+
+
+class SeleniumFirefoxFetcher(_SeleniumFetcher):
+    def _make_driver(self):
+        from selenium import webdriver
+        from selenium.webdriver.firefox.options import Options
+
+        opts = Options()
+        if self.options.headless:
+            opts.add_argument("--headless")
+        opts.set_preference("permissions.default.image", 2)
+        ua = self.options.pick_user_agent()
+        if ua:
+            opts.set_preference("general.useragent.override", ua)
+        proxy = self.options.pick_proxy()
+        if proxy:
+            host, port = proxy["server"].removeprefix("http://").split(":")
+            opts.set_preference("network.proxy.type", 1)
+            for scheme in ("http", "ssl"):
+                opts.set_preference(f"network.proxy.{scheme}", host)
+                opts.set_preference(f"network.proxy.{scheme}_port", int(port))
+        return webdriver.Firefox(options=opts)

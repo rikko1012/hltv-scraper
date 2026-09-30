@@ -1,0 +1,61 @@
+# Scrapes live HLTV pages with every browser backend (no database needed) to
+# catch Cloudflare or layout changes early. Parsed output is uploaded as artifacts.
+name: live-check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 7 * * 1"  # weekly
+  push:
+    paths: ["hltv_scraper/browser.py", "hltv_scraper/parsers/**", ".github/workflows/live-check.yml"]
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [flaresolverr, camoufox, scrapling]
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+    env:
+      FLARESOLVERR_URL: http://localhost:8191/v1
+      B: --browser ${{ matrix.backend }} --timeout 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - if: matrix.backend == 'camoufox'
+        run: pip install "camoufox[geoip]" && python -m camoufox fetch
+      - if: matrix.backend == 'scrapling'
+        run: pip install "scrapling[fetchers]" && scrapling install
+      - if: matrix.backend == 'flaresolverr'
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+
+      - name: Rankings
+        run: |
+          mkdir -p out
+          hltv-scraper rankings $B -o out/rankings.csv
+          head -6 out/rankings.csv
+          test $(wc -l < out/rankings.csv) -gt 20
+      - name: Results
+        run: |
+          hltv-scraper results $B -o out/results.csv
+          head -6 out/results.csv
+          test $(wc -l < out/results.csv) -gt 50
+      - name: Match page
+        run: |
+          URL=$(python -c "import pandas as pd; df = pd.read_csv('out/results.csv'); print(df[df.format.fillna('').str.startswith('bo')].url.iloc[0])")
+          echo "$URL"
+          hltv-scraper match $B "$URL" | tee out/match.txt
+          grep -q "rating" out/match.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-${{ matrix.backend }}
+          path: out/

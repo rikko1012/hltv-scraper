@@ -1,0 +1,92 @@
+"""Plain data containers produced by the parsers and consumed by the database layer."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+
+
+@dataclass(frozen=True)
+class RankedTeam:
+    rank: int
+    team_id: int | None  # None when the ranking entry carries no team link
+    name: str
+    points: int
+
+
+@dataclass(frozen=True)
+class Result:
+    """One row of hltv.org/results."""
+
+    match_id: int
+    team1: str
+    score1: int
+    team2: str
+    score2: int
+    event: str
+    url: str
+    format: str = ""  # "bo3", "bo5", a map short name for bo1, or "def" for forfeits
+
+    @property
+    def is_forfeit(self) -> bool:
+        return self.format.lower() == "def" or self.score1 + self.score2 == 1
+
+
+@dataclass(frozen=True)
+class Team:
+    team_id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class MapScore:
+    """Rounds won by one team on one map and side ("total", "ct" or "t").
+
+    The series result is stored with map "All": score is the number of maps won
+    (or rounds, for a best-of-one).
+    """
+
+    team_id: int
+    map: str
+    side: str
+    score: int
+
+
+@dataclass(frozen=True)
+class PlayerStat:
+    player_id: int
+    team_id: int
+    map: str
+    side: str
+    k: int | None = None
+    d: int | None = None
+    ek: int | None = None
+    ed: int | None = None
+    round_swing: float | None = None
+    adr: float | None = None
+    eadr: float | None = None
+    kast: float | None = None
+    ekast: float | None = None
+    rating: float | None = None
+
+
+@dataclass
+class Match:
+    match_id: int
+    date: date
+    event: str
+    team1: Team
+    team2: Team
+    scores: list[MapScore] = field(default_factory=list)
+    player_stats: list[PlayerStat] = field(default_factory=list)
+    players: dict[int, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FantasyPick:
+    fantasy_id: int
+    title: str
+    team: str
+    player_id: int
+    player_name: str
+    cost: int  # in thousands of fantasy dollars, e.g. $190,000 -> 190

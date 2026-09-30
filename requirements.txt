@@ -1,0 +1,11 @@
+# Core (same as `pip install .`)
+beautifulsoup4>=4.12
+pandas>=2.0
+psycopg2-binary>=2.9
+selenium>=4.15
+# Spreadsheets
+openpyxl>=3.1
+# Browser backends - install the one you use:
+camoufox[geoip]>=0.4.11      # --browser camoufox (default), then: python -m camoufox fetch
+# scrapling[fetchers]        # --browser scrapling, then: scrapling install
+# undetected-chromedriver    # --browser uc

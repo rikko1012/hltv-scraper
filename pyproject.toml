@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hltv-scraper"
+version = "0.1.0"
+description = "Scrape CS2 team rankings, results and match statistics from hltv.org into PostgreSQL."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "pandas>=2.0",
+    "psycopg2-binary>=2.9",
+    "selenium>=4.15",
+]
+
+[project.optional-dependencies]
+spreadsheet = ["openpyxl>=3.1", "odfpy>=1.4"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+hltv-scraper = "hltv_scraper.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["hltv_scraper*"]
+
+[tool.setuptools.package-data]
+hltv_scraper = ["queries/*.sql", "schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

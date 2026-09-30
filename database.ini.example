@@ -1,0 +1,9 @@
+; Optional: pass with `hltv-scraper <command> --config database.ini`.
+; Without --config, DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD
+; (or HLTV_DB_DSN) environment variables are used.
+[postgresql]
+host = localhost
+port = 5432
+dbname = hltv
+user = hltv_writer
+password = change-me-writer

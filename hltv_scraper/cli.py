@@ -1,0 +1,308 @@
+"""Command line interface: ``hltv-scraper <command>`` (or ``python -m hltv_scraper``)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from dataclasses import asdict
+from datetime import date
+from functools import partial
+from pathlib import Path
+
+import pandas as pd
+
+from . import pipeline
+from .browser import BlockedError, BrowserOptions, make_fetcher
+
+log = logging.getLogger("hltv_scraper")
+
+
+def _browser_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("browser")
+    g.add_argument("--browser", default="camoufox", choices=["camoufox", "scrapling", "flaresolverr", "uc", "firefox"],
+                   help="browser backend used to get past Cloudflare (default: camoufox)")
+    g.add_argument("--headful", action="store_true", help="show the browser window")
+    g.add_argument("--proxies", metavar="FILE", help="proxy list, one host:port[:user:pass] per line")
+    g.add_argument("--user-agents", metavar="FILE", help="JSON list of user agents to rotate")
+    g.add_argument("--cookies", metavar="FILE", help="JSON list of cookies (e.g. an HLTV autologin cookie)")
+    g.add_argument("--delay", type=float, nargs=2, default=(1.0, 2.5), metavar=("MIN", "MAX"),
+                   help="random pause between page loads, seconds (default: 1.0 2.5)")
+    g.add_argument("--timeout", type=float, default=45.0, help="page load timeout, seconds")
+    g.add_argument("--flaresolverr-url", default=None,
+                   help="FlareSolverr endpoint (default: $FLARESOLVERR_URL or http://localhost:8191/v1)")
+
+
+def _db_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", "-c", metavar="INI",
+                   help="database.ini with a [postgresql] section (default: DB_* / HLTV_DB_DSN env vars)")
+
+
+def _fetcher_factory(args):
+    options = BrowserOptions.load(
+        backend=args.browser,
+        headless=not args.headful,
+        proxy_file=args.proxies,
+        user_agents_file=args.user_agents,
+        cookies_file=args.cookies,
+        delay=tuple(args.delay),
+        timeout=args.timeout,
+        **({"flaresolverr_url": args.flaresolverr_url} if args.flaresolverr_url else {}),
+    )
+    return partial(make_fetcher, options)
+
+
+def _db(args):
+    from .db import Database
+
+    return Database.from_config(args.config)
+
+
+def _write(df: pd.DataFrame, output: str | None) -> None:
+    if output:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(output, index=False)
+        log.info("wrote %d rows to %s", len(df), output)
+    else:
+        with pd.option_context("display.max_rows", 200, "display.width", 200):
+            print(df.to_string(index=False))
+
+
+# -- commands ----------------------------------------------------------------
+
+def cmd_init_db(args) -> int:
+    with _db(args) as db:
+        db.init_schema()
+    log.info("schema ready")
+    return 0
+
+
+def cmd_rankings(args) -> int:
+    with _fetcher_factory(args)() as fetcher:
+        teams = pipeline.scrape_rankings(fetcher)
+    df = pd.DataFrame([asdict(t) for t in teams])
+    output = args.output
+    if output is None and args.dir:
+        output = str(Path(args.dir) / f"{date.today():%Y-%m-%d}.csv")
+    _write(df, output)
+    if args.save:
+        with _db(args) as db:
+            db.save_rankings(teams)
+    return 0
+
+
+def cmd_results(args) -> int:
+    team_names = None
+    with _fetcher_factory(args)() as fetcher:
+        if args.top:
+            ranked = pipeline.scrape_rankings(fetcher)
+            team_names = {t.name.lower() for t in ranked if t.rank <= args.top}
+        results = pipeline.collect_results(fetcher, team_names, set(), args.max_pages, stop_when_caught_up=False)
+    _write(pd.DataFrame([asdict(r) for r in results]), args.output)
+    return 0
+
+
+def cmd_match(args) -> int:
+    from .models import Result
+
+    results = []
+    for url in args.urls:
+        match_id = pipeline.parse_match_id(url)
+        results.append(Result(match_id, "", 0, "", 0, "", url))
+    matches = []
+    with _db(args) if args.save else _nullcontext() as db:
+        report = pipeline.scrape_matches(
+            results, _fetcher_factory(args),
+            (db.save_match if db else matches.append), workers=args.workers,
+        )
+    for m in matches:
+        print(f"# {m.match_id} {m.date} {m.event}: {m.team1.name} vs {m.team2.name}")
+        _write(pd.DataFrame([asdict(s) for s in m.scores]), None)
+        _write(pd.DataFrame([asdict(s) for s in m.player_stats]), None)
+    return 1 if report.failed else 0
+
+
+def cmd_update(args) -> int:
+    with _db(args) as db:
+        db.init_schema()
+        report = pipeline.update(
+            db, _fetcher_factory(args), top=args.top or None, max_pages=args.max_pages,
+            workers=args.workers, stop_when_caught_up=not args.no_stop,
+        )
+    for match_id, error in report.failed.items():
+        log.error("match %s failed: %s", match_id, error)
+    return 1 if report.failed and not report.scraped else 0
+
+
+def cmd_fantasy_parse(args) -> int:
+    from .parsers import parse_fantasy
+
+    picks = parse_fantasy(Path(args.input).read_text(encoding="utf-8"), args.title, args.fantasy_id)
+    output = args.output or str(Path(args.input).with_suffix(".csv"))
+    _write(pd.DataFrame([asdict(p) for p in picks]), output)
+    return 0
+
+
+def cmd_fantasy_import(args) -> int:
+    from .models import FantasyPick
+    from .parsers import parse_fantasy
+
+    if args.input.endswith((".html", ".htm")):
+        picks = parse_fantasy(Path(args.input).read_text(encoding="utf-8"), args.title, args.fantasy_id)
+    else:
+        picks = [FantasyPick(**row) for row in pd.read_csv(args.input).to_dict("records")]
+    with _db(args) as db:
+        skipped = db.save_fantasy(picks)
+    for p in skipped:
+        log.warning("skipped %s (%s): team not in database - run `update` or `rankings --save` first",
+                    p.player_name, p.team)
+    log.info("imported %d picks", len(picks) - len(skipped))
+    return 0
+
+
+def cmd_spreadsheet(args) -> int:
+    from .analysis import fantasy_sheets, write_workbook
+
+    with _db(args) as db:
+        sheets = fantasy_sheets(db, args.fantasy_id, months=args.months)
+    path = write_workbook(sheets, args.output or f"fantasy_{args.fantasy_id}.xlsx")
+    log.info("wrote %s", path)
+    return 0
+
+
+def cmd_performance(args) -> int:
+    from .analysis import player_performance
+
+    team_ids = None
+    with _db(args) as db:
+        if args.top:
+            team_ids = db.latest_ranking(args.top)["teamid"].tolist()
+        df = player_performance(db, months=args.months, min_maps=args.min_maps, team_ids=team_ids)
+    _write(df, args.output)
+    return 0
+
+
+def cmd_export(args) -> int:
+    from .db import TABLES
+
+    out = Path(args.dir)
+    out.mkdir(parents=True, exist_ok=True)
+    with _db(args) as db:
+        for table in TABLES:
+            df = db.table(table)
+            df.to_csv(out / f"{table}.csv", index=False)
+            log.info("%s: %d rows", table, len(df))
+    return 0
+
+
+class _nullcontext:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return None
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="hltv-scraper", description=__doc__)
+    parser.add_argument("-v", "--verbose", action="store_true")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("init-db", help="create tables and seed maps/sides")
+    _db_args(p)
+    p.set_defaults(func=cmd_init_db)
+
+    p = sub.add_parser("rankings", help="scrape the current Valve Regional Standings")
+    p.add_argument("--output", "-o", help="CSV file to write (default: print)")
+    p.add_argument("--dir", "-d", help="write <dir>/<YYYY-MM-DD>.csv instead")
+    p.add_argument("--save", action="store_true", help="also store the snapshot in the database")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_rankings)
+
+    p = sub.add_parser("results", help="list recent results")
+    p.add_argument("--top", type=int, default=0, help="only matches between the top N ranked teams (0 = all)")
+    p.add_argument("--max-pages", type=int, default=1, help="result pages to read, 100 matches each")
+    p.add_argument("--output", "-o")
+    _browser_args(p)
+    p.set_defaults(func=cmd_results)
+
+    p = sub.add_parser("match", help="scrape one or more match pages")
+    p.add_argument("urls", nargs="+", metavar="URL")
+    p.add_argument("--save", action="store_true", help="store in the database instead of printing")
+    p.add_argument("--workers", "-n", type=int, default=1)
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_match)
+
+    p = sub.add_parser("update", help="rankings + new results + match stats -> database (run on a schedule)")
+    p.add_argument("--top", type=int, default=100, help="track matches between the top N teams (0 = all)")
+    p.add_argument("--max-pages", "-max", type=int, default=1, help="result pages to read, 100 matches each")
+    p.add_argument("--no-stop", action="store_true", help="read all pages even when caught up")
+    p.add_argument("--workers", "-n", type=int, default=2, help="parallel browsers")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_update)
+
+    fantasy = sub.add_parser("fantasy", help="HLTV fantasy drafts").add_subparsers(dest="fantasy_cmd", required=True)
+    for name, func, helptext in (
+        ("parse", cmd_fantasy_parse, "saved fantasy draft page -> CSV"),
+        ("import", cmd_fantasy_import, "saved fantasy page or CSV -> database"),
+    ):
+        p = fantasy.add_parser(name, help=helptext)
+        p.add_argument("input", help="saved .html page" + (" or CSV from `fantasy parse`" if name == "import" else ""))
+        p.add_argument("--title", "-t", help="fantasy name (default: read from page)")
+        p.add_argument("--fantasy-id", type=int, help="fantasy id (default: read from page)")
+        if name == "parse":
+            p.add_argument("--output", "-o")
+        else:
+            _db_args(p)
+        p.set_defaults(func=func)
+
+    p = sub.add_parser("spreadsheet", help="build the fantasy draft spreadsheet (.xlsx or .ods)")
+    p.add_argument("fantasy_id", type=int)
+    p.add_argument("--output", "-o", help="default: fantasy_<id>.xlsx")
+    p.add_argument("--months", type=int, default=3, help="look-back window")
+    _db_args(p)
+    p.set_defaults(func=cmd_spreadsheet)
+
+    p = sub.add_parser("performance", help="rank players by a weighted performance score")
+    p.add_argument("--top", type=int, default=0, help="only players of the current top N teams")
+    p.add_argument("--months", type=int, default=3)
+    p.add_argument("--min-maps", type=int, default=10)
+    p.add_argument("--output", "-o")
+    _db_args(p)
+    p.set_defaults(func=cmd_performance)
+
+    p = sub.add_parser("export", help="dump every table to CSV")
+    p.add_argument("--dir", "-d", default="data/export")
+    _db_args(p)
+    p.set_defaults(func=cmd_export)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    try:
+        return args.func(args)
+    except BlockedError as e:
+        log.error("%s - try another --browser backend, a proxy, or --headful", e)
+    except ImportError as e:
+        log.error("%s - install the backend's package (see README, 'Browser backends')", e)
+    except OSError as e:  # connection refused, DNS, missing files
+        log.error("%s", e)
+    except Exception as e:
+        if type(e).__module__.startswith("psycopg2"):
+            log.error("database error: %s", str(e).strip())
+        else:
+            raise
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
