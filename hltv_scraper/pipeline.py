@@ -129,7 +129,7 @@ def scrape_matches(
                     match = future.result()
                     on_match(match)
                     report.scraped.append(result.match_id)
-                    log.info("[%d/%d] %s %s vs %s", i, len(results), result.match_id, result.team1, result.team2)
+                    log.info("[%d/%d] %s %s vs %s", i, len(results), match.match_id, match.team1.name, match.team2.name)
                 except Exception as e:  # keep going; one broken page must not stop the run
                     report.failed[result.match_id] = f"{type(e).__name__}: {e}"
                     log.warning("[%d/%d] %s failed: %s", i, len(results), result.url, e)
