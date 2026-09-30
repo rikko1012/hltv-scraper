@@ -151,7 +151,7 @@ def cmd_match(args) -> int:
     with _db(args) if args.save else _nullcontext() as db:
         report = pipeline.scrape_matches(
             results, _fetcher_factory(args),
-            (db.save_match if db else matches.append), workers=args.workers,
+            (db.save_match if db else lambda m, html, url: matches.append(m)), workers=args.workers,
         )
     for m in matches:
         print(f"# {m.match_id} {m.date} {m.event}: {m.team1.name} vs {m.team2.name}")
@@ -166,10 +166,33 @@ def cmd_update(args) -> int:
         report = pipeline.update(
             db, _fetcher_factory(args), top=args.top or None, max_pages=args.max_pages,
             workers=args.workers, stop_when_caught_up=not args.no_stop,
+            start=args.start_date, end=args.end_date, retries=args.retries,
+            max_attempts=args.max_attempts, limit=args.limit,
         )
+        _write(db.queue_summary(), None)
     for match_id, error in report.failed.items():
         log.error("match %s failed: %s", match_id, error)
     return 1 if report.failed and not report.scraped else 0
+
+
+def cmd_reparse(args) -> int:
+    with _db(args) as db:
+        db.init_schema()
+        report = pipeline.reparse(db, args.match_ids or None)
+    return 1 if report.failed else 0
+
+
+def cmd_queue(args) -> int:
+    with _db(args) as db:
+        db.init_schema()
+        if args.reset_failed:
+            log.info("reset %d failed matches to pending", db.reset_failed())
+        _write(db.queue_summary(), None)
+        if args.show_failed:
+            _write(db.frame(
+                "SELECT matchid, attempts, last_error, url FROM scrape_queue WHERE status = 'failed' "
+                "ORDER BY matchid DESC LIMIT 50"), None)
+    return 0
 
 
 def cmd_fantasy_parse(args) -> int:
@@ -285,12 +308,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("update", help="rankings + new results + match stats -> database (run on a schedule)")
     p.add_argument("--top", type=int, default=100, help="track matches between the top N teams (0 = all)")
-    p.add_argument("--max-pages", "-max", type=int, default=1, help="result pages to read, 100 matches each")
+    p.add_argument("--max-pages", "-max", type=int, default=1,
+                   help="result pages to read, 100 matches each (0 = until the results run out)")
     p.add_argument("--no-stop", action="store_true", help="read all pages even when caught up")
+    p.add_argument("--start-date", type=date.fromisoformat, help="only results from this day (YYYY-MM-DD)")
+    p.add_argument("--end-date", type=date.fromisoformat, help="only results up to this day (YYYY-MM-DD)")
     p.add_argument("--workers", "-n", type=int, default=2, help="parallel browsers")
+    p.add_argument("--retries", type=int, default=3, help="retries per match page within a run")
+    p.add_argument("--max-attempts", type=int, default=5, help="runs a failing match is retried in before giving up")
+    p.add_argument("--limit", type=int, help="scrape at most this many queued matches this run")
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("reparse", help="re-extract all data from archived match pages (no network)")
+    p.add_argument("match_ids", nargs="*", type=int, help="only these matches (default: all)")
+    _db_args(p)
+    p.set_defaults(func=cmd_reparse)
+
+    p = sub.add_parser("queue", help="show the scrape queue")
+    p.add_argument("--show-failed", action="store_true", help="list failed matches and their errors")
+    p.add_argument("--reset-failed", action="store_true", help="give failed matches a fresh set of attempts")
+    _db_args(p)
+    p.set_defaults(func=cmd_queue)
 
     fantasy = sub.add_parser("fantasy", help="HLTV fantasy drafts").add_subparsers(dest="fantasy_cmd", required=True)
     for name, func, helptext in (

@@ -66,6 +66,11 @@ def _parse_box(box, match_id: int, url: str) -> UpcomingMatch | None:
     if len(teams) < 2 and not title:
         teams = _teams_from_slug(url) or teams
     team1, team2 = (teams + ["TBD", "TBD"])[:2] if not title else ("", "")
+    if live and not title and "tbd" in (team1.lower(), team2.lower()):
+        # bracket slots of an ongoing event inherit its "live" styling
+        live = False
+        if time is None:
+            return None  # unscheduled placeholder
 
     event = box.get("data-event-headline") or text(box.select_one(_EVENT))
     if not event:

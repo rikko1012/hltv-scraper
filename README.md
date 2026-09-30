@@ -64,6 +64,19 @@ per line, one picked at random per browser), `--user-agents ua.json` (list of st
 
 If you get blocked, try another backend, add a residential proxy, or lower `--workers`.
 
+## Recovery: nothing gets lost
+
+- **Scrape queue**: every match found on the results pages is written to `scrape_queue`
+  before anything is scraped. A match leaves the queue only once its data is stored, so a
+  crash, a Cloudflare block or a killed run just means the next `update` continues where it
+  stopped. Failing matches are retried on up to `--max-attempts` runs (default 5).
+- **Retries within a run**: each match page is retried `--retries` times (default 3) with a
+  fresh browser and a growing pause.
+- **Raw page archive**: the HTML of every match page (scripts and styles stripped, gzipped)
+  is kept in `raw_pages`. If HLTV changes its layout or the parser learns new fields,
+  `hltv-scraper reparse` rebuilds all data from the archive without touching HLTV.
+- **Transactions**: each match is written in one transaction, so there are no half-stored matches.
+
 ## Database
 
 Easiest is the compose stack:
@@ -97,6 +110,8 @@ Schema (`hltv_scraper/schema.sql`):
 | `matches` | rounds won per match × team × map × side (map `All` = series score) |
 | `player_stats` | k, d, ek, ed, roundswing, adr, eadr, kast, ekast, rating per match × player × map × side |
 | `fantasy_overview`, `fantasies` | fantasy leagues and player prices (in $K) |
+| `scrape_queue` | every match found, with status (`pending`/`failed`/`done`), attempts and last error |
+| `raw_pages` | gzipped HTML of every scraped match page |
 
 ## Usage
 
@@ -117,8 +132,16 @@ hltv-scraper match https://www.hltv.org/matches/2394892/tyloo-vs-9z-iem-cologne-
 # Run this on a schedule (cron / GitHub Actions / compose).
 hltv-scraper update --top 100 --max-pages 1 --workers 2
 
-# Backfill further back in time
-hltv-scraper update --max-pages 20 --no-stop
+# Backfill: every match of every team (not just the top 100) in a date range,
+# 500 match pages per run - re-run until `hltv-scraper queue` shows nothing pending
+hltv-scraper update --top 0 --start-date 2025-01-01 --end-date 2025-12-31 --max-pages 0 --limit 500
+
+# Re-extract everything from the archived pages (no network), e.g. after a parser fix
+hltv-scraper reparse
+
+# Inspect / reset the scrape queue
+hltv-scraper queue --show-failed
+hltv-scraper queue --reset-failed
 
 # Fantasy: save the draft page from your logged-in browser (Ctrl+S), then
 hltv-scraper fantasy parse fantasy.html -o fantasy.csv   # inspect

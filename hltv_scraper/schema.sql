@@ -88,3 +88,31 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO sides (sideid, name) VALUES (0, 'total'), (1, 'ct'), (2, 't')
 ON CONFLICT DO NOTHING;
+
+-- Every match found on the results pages, until its page has been stored.
+-- Failed or interrupted scrapes stay here and are retried by the next run.
+CREATE TABLE IF NOT EXISTS scrape_queue (
+    matchid    INT PRIMARY KEY,
+    url        TEXT NOT NULL,
+    team1      VARCHAR(255),
+    score1     INT,
+    team2      VARCHAR(255),
+    score2     INT,
+    event      VARCHAR(255),
+    format     VARCHAR(32),
+    status     VARCHAR(16) NOT NULL DEFAULT 'pending',  -- pending | failed | done
+    attempts   INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    found_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS scrape_queue_status_idx ON scrape_queue (status, matchid);
+
+-- Gzipped HTML of every scraped match page, so all data can be re-extracted
+-- (`hltv-scraper reparse`) without hitting HLTV again.
+CREATE TABLE IF NOT EXISTS raw_pages (
+    matchid    INT PRIMARY KEY,
+    url        TEXT NOT NULL,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    html_gz    BYTEA NOT NULL
+);

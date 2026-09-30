@@ -93,3 +93,33 @@ def test_fantasy_import_and_spreadsheet(db, tmp_path, monkeypatch):
     assert sheets["Head to Head Teams"].set_index("Team \\ Opponent").loc["9z", "TYLOO"] == "100.0 (1)"
     path = write_workbook(sheets, tmp_path / "out.xlsx")
     assert path.stat().st_size > 0
+
+
+def test_queue_archive_and_reparse(db):
+    from hltv_scraper import pipeline
+    from hltv_scraper.models import Result
+
+    html = load("match_tyloo_9z.html")
+    result = Result(2394892, "TYLOO", 0, "9z", 2, "IEM Cologne", "https://www.hltv.org/matches/2394892/x", "bo3")
+    other = replace(result, match_id=2394000, url="https://www.hltv.org/matches/2394000/y")
+    assert db.enqueue([result, other]) == 2
+    assert db.enqueue([result]) == 0
+    assert [r.match_id for r in db.pending()] == [2394892, 2394000]
+
+    db.mark_failed(2394000, "BlockedError: nope")
+    db.save_match(pipeline.build_match(html + "<script>var x = 1;</script>", result), html, result.url)
+    assert [r.match_id for r in db.pending()] == [2394000]
+    assert db.pending(max_attempts=1) == []
+    assert db.reset_failed() == 1 and len(db.pending(max_attempts=1)) == 1
+    summary = dict(zip(db.queue_summary()["status"], db.queue_summary()["matches"]))
+    assert summary == {"done": 1, "pending": 1}
+
+    # wipe the extracted data, then rebuild it from the archive alone
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM match_overview")
+    assert count(db, "player_stats") == 0
+    report = pipeline.reparse(db)
+    assert report.scraped == [2394892] and not report.failed
+    assert count(db, "player_stats") == 90 and count(db, "matches") == 14
+    (_, _, archived), = db.raw_pages()
+    assert "<script" not in archived and "stats-content" in archived

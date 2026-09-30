@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gzip
 import os
+import re
 from configparser import ConfigParser
 from datetime import date
 from importlib import resources
@@ -12,13 +14,13 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .models import FantasyPick, Match, RankedTeam
+from .models import FantasyPick, Match, RankedTeam, Result
 from .parsers.common import canonical_map_name, map_key
 
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
-    "matches", "player_stats", "fantasy_overview", "fantasies",
+    "matches", "player_stats", "fantasy_overview", "fantasies", "scrape_queue",
 )
 
 
@@ -44,6 +46,14 @@ def load_db_config(path: str | None = None, section: str = "postgresql") -> dict
         "user": os.environ.get("DB_USER", "postgres"),
         "password": os.environ.get("DB_PASSWORD", ""),
     }
+
+
+_NOISE = re.compile(r"<(script|style|svg|noscript)\b.*?</\1>", re.S | re.I)
+
+
+def compact_html(html: str) -> str:
+    """Drop scripts, styles and inline SVGs - none of them hold match data."""
+    return _NOISE.sub("", html)
 
 
 def _query(name: str) -> str:
@@ -135,16 +145,28 @@ class Database:
             {"top": top},
         )
 
-    def save_match(self, match: Match) -> None:
-        """Insert one match and everything scraped from its page in a single transaction."""
+    def save_match(self, match: Match, html: str | None = None, url: str = "") -> None:
+        """Insert one match and everything scraped from its page in a single
+        transaction; archive the raw page and mark it done in the queue."""
         try:
-            self._save_match(match)
+            self._save_match(match, html, url)
         except Exception:
             self._map_ids = None  # a rolled-back transaction may have registered a map
             raise
 
-    def _save_match(self, match: Match) -> None:
+    def _save_match(self, match: Match, html: str | None, url: str) -> None:
         with self.con, self.con.cursor() as cur:
+            if html is not None:
+                cur.execute(
+                    "INSERT INTO raw_pages (matchid, url, html_gz) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (matchid) DO UPDATE SET url = EXCLUDED.url, html_gz = EXCLUDED.html_gz, "
+                    "fetched_at = now()",
+                    (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8")))),
+                )
+            cur.execute(
+                "UPDATE scrape_queue SET status = 'done', last_error = NULL, updated_at = now() WHERE matchid = %s",
+                (match.match_id,),
+            )
             cur.execute(
                 "INSERT INTO match_overview (matchid, event, date) VALUES (%s, %s, %s) "
                 "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date",
@@ -190,6 +212,73 @@ class Database:
                     "ON CONFLICT (matchid, playerid, teamid, mapid, sideid) DO NOTHING",
                     [(*k, *v) for k, v in stat_rows.items()],
                 )
+
+    # -- scrape queue & raw page archive ---------------------------------------
+
+    def queued_match_ids(self) -> set[int]:
+        with self.con.cursor() as cur:
+            cur.execute("SELECT matchid FROM scrape_queue")
+            return {r[0] for r in cur.fetchall()}
+
+    def enqueue(self, results: list[Result]) -> int:
+        if not results:
+            return 0
+        with self.con, self.con.cursor() as cur:
+            execute_values(
+                cur,
+                "INSERT INTO scrape_queue (matchid, url, team1, score1, team2, score2, event, format) VALUES %s "
+                "ON CONFLICT (matchid) DO NOTHING",
+                [(r.match_id, r.url, r.team1, r.score1, r.team2, r.score2, r.event, r.format) for r in results],
+            )
+            return cur.rowcount
+
+    def pending(self, max_attempts: int = 5, limit: int | None = None) -> list[Result]:
+        """Queued matches still to scrape, newest first (retrying earlier failures)."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                "SELECT matchid, team1, score1, team2, score2, event, url, format FROM scrape_queue "
+                "WHERE status <> 'done' AND attempts < %s ORDER BY matchid DESC LIMIT %s",
+                (max_attempts, limit),
+            )
+            return [Result(*row) for row in cur.fetchall()]
+
+    def mark_failed(self, match_id: int, error: str) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "UPDATE scrape_queue SET status = 'failed', attempts = attempts + 1, last_error = %s, "
+                "updated_at = now() WHERE matchid = %s",
+                (error[:2000], match_id),
+            )
+
+    def queue_summary(self) -> pd.DataFrame:
+        return self.frame(
+            "SELECT status, count(*) AS matches, max(attempts) AS max_attempts FROM scrape_queue GROUP BY status"
+        )
+
+    def reset_failed(self) -> int:
+        with self.con, self.con.cursor() as cur:
+            cur.execute("UPDATE scrape_queue SET status = 'pending', attempts = 0 WHERE status = 'failed'")
+            return cur.rowcount
+
+    def raw_pages(self, match_ids: list[int] | None = None, batch: int = 50):
+        """Yield (matchid, url, html) from the archive, a batch at a time."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                "SELECT matchid FROM raw_pages WHERE %(ids)s::int[] IS NULL OR matchid = ANY(%(ids)s::int[]) "
+                "ORDER BY matchid",
+                {"ids": match_ids},
+            )
+            ids = [r[0] for r in cur.fetchall()]
+        for i in range(0, len(ids), batch):
+            with self.con.cursor() as cur:
+                cur.execute(
+                    "SELECT matchid, url, html_gz FROM raw_pages WHERE matchid = ANY(%s) ORDER BY matchid",
+                    (ids[i : i + batch],),
+                )
+                rows = cur.fetchall()
+            self.con.commit()
+            for match_id, url, blob in rows:
+                yield match_id, url, gzip.decompress(bytes(blob)).decode("utf-8")
 
     def save_fantasy(self, picks: list[FantasyPick]) -> list[FantasyPick]:
         """Store a fantasy draft. Returns the picks skipped because their team is unknown."""

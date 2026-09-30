@@ -18,8 +18,12 @@ def pages(**extra):
 
 
 def test_results_url():
+    from datetime import date
+
     assert pipeline.results_url(0) == "https://www.hltv.org/results"
     assert pipeline.results_url(2) == "https://www.hltv.org/results?offset=200"
+    assert pipeline.results_url(1, date(2025, 1, 1), date(2025, 12, 31)) == (
+        "https://www.hltv.org/results?startDate=2025-01-01&endDate=2025-12-31&offset=100")
 
 
 def test_collect_results_filters_teams_known_and_forfeits():
@@ -45,6 +49,8 @@ class FakeDb:
         self.known = set(known)
         self.rankings = []
         self.matches = []
+        self.queue = {}
+        self.failures = {}
 
     def save_rankings(self, teams):
         self.rankings = teams
@@ -52,7 +58,23 @@ class FakeDb:
     def known_match_ids(self):
         return self.known
 
-    def save_match(self, match):
+    def queued_match_ids(self):
+        return set(self.queue)
+
+    def enqueue(self, results):
+        new = [r for r in results if r.match_id not in self.queue]
+        self.queue.update({r.match_id: r for r in new})
+        return len(new)
+
+    def pending(self, max_attempts=5, limit=None):
+        done = {m.match_id for m in self.matches}
+        return [r for mid, r in sorted(self.queue.items(), reverse=True)
+                if mid not in done and self.failures.get(mid, 0) < max_attempts][:limit]
+
+    def mark_failed(self, match_id, error):
+        self.failures[match_id] = self.failures.get(match_id, 0) + 1
+
+    def save_match(self, match, html=None, url=""):
         self.matches.append(match)
 
 
@@ -60,17 +82,37 @@ def test_update_end_to_end_records_failures():
     # the bo1 page is missing -> reported as failed, the rest still saved
     fetcher = FakeFetcher(pages())
     db = FakeDb()
-    report = pipeline.update(db, lambda: fetcher, top=4, max_pages=1, workers=2)
+    report = pipeline.update(db, lambda: fetcher, top=4, max_pages=1, workers=2, retries=1, backoff=0)
     assert len(db.rankings) == 4
     assert [m.match_id for m in db.matches] == [2394892]
     assert report.scraped == [2394892]
     assert list(report.failed) == [2394890]
+    assert db.failures == {2394890: 1}
+    assert fetcher.requested.count(BO1_URL) == 2  # first try + one retry
+
+
+def test_failed_matches_are_retried_on_the_next_run():
+    db = FakeDb()
+    pipeline.update(db, lambda: FakeFetcher(pages()), top=4, retries=0, backoff=0)
+    assert [m.match_id for m in db.matches] == [2394892]
+    # next run: the page works again, nothing new on the results page -> the queue retry picks it up
+    fixed = FakeFetcher(pages(**{BO1_URL: load("match_tyloo_9z.html")}))
+    report = pipeline.update(db, lambda: fixed, top=4, retries=0, backoff=0)
+    assert report.scraped == [2394890]
+    assert fixed.requested.count(pipeline.results_url(0)) == 1
+
+
+def test_gives_up_after_max_attempts():
+    db = FakeDb()
+    for _ in range(3):
+        pipeline.update(db, lambda: FakeFetcher(pages()), top=4, retries=0, backoff=0, max_attempts=2)
+    assert db.failures == {2394890: 2}
 
 
 def test_update_top_n():
     fetcher = FakeFetcher(pages())
     db = FakeDb()
-    report = pipeline.update(db, lambda: fetcher, top=2, workers=1)  # Vitality + Spirit only
+    report = pipeline.update(db, lambda: fetcher, top=2, workers=1, retries=0, backoff=0)  # Vitality + Spirit only
     assert report.scraped == [] and list(report.failed) == [2394890]
 
 
