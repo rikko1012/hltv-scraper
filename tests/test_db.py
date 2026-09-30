@@ -131,7 +131,7 @@ def test_validation_issues_and_health_check(db):
     match = parse_match(load("match_tyloo_9z.html"), 2394892)
     assert validate_match(match, today=DAY) == []  # the real page is clean
 
-    broken = replace(match, player_stats=[replace(s, rating=9.9) if i == 0 else s
+    broken = replace(match, player_stats=[replace(s, rating=12.0) if i == 0 else s
                                           for i, s in enumerate(match.player_stats)])
     issues = validate_match(broken, today=DAY)
     assert [i.code for i in issues] == ["stat_out_of_range"]
@@ -209,3 +209,9 @@ def test_scraper_state(db):
     db.set_state("x", "1")
     db.set_state("x", "2")
     assert db.get_state("x") == "2"
+
+
+def test_forfeited_maps_round_trip(db):
+    match = replace(parse_match(load("match_tyloo_9z.html"), 2394892), forfeited_maps=1)
+    db.save_match(match)
+    assert db.load_match(2394892).forfeited_maps == 1

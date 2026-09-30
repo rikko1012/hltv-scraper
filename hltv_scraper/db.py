@@ -180,10 +180,13 @@ class Database:
                     (f"stored from {source}; waiting for HLTV", match.match_id),
                 )
             cur.execute(
-                "INSERT INTO match_overview (matchid, event, date, parser_version, source) VALUES (%s, %s, %s, %s, %s) "
+                "INSERT INTO match_overview (matchid, event, date, parser_version, source, forfeited_maps) "
+                "VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date, "
-                "parser_version = EXCLUDED.parser_version, source = EXCLUDED.source",
-                (match.match_id, match.event, match.date, PARSER_VERSION if source == "hltv" else 0, source),
+                "parser_version = EXCLUDED.parser_version, source = EXCLUDED.source, "
+                "forfeited_maps = EXCLUDED.forfeited_maps",
+                (match.match_id, match.event, match.date, PARSER_VERSION if source == "hltv" else 0, source,
+                 match.forfeited_maps),
             )
             # A re-save (re-scrape, reparse, HLTV correction) replaces the match's rows wholesale.
             for table in ("data_issues", "player_stats", "matches"):
@@ -356,8 +359,8 @@ class Database:
 
         side_names = {v: k for k, v in SIDE_IDS.items()}
         with self.con.cursor() as cur:
-            cur.execute("SELECT event, date FROM match_overview WHERE matchid = %s", (match_id,))
-            event, day = cur.fetchone()
+            cur.execute("SELECT event, date, forfeited_maps FROM match_overview WHERE matchid = %s", (match_id,))
+            event, day, forfeited = cur.fetchone()
             cur.execute(
                 "SELECT m.teamid, t.name, mp.name, m.sideid, m.score FROM matches m "
                 "JOIN teams t USING (teamid) JOIN maps mp USING (mapid) WHERE m.matchid = %s ORDER BY m.teamid",
@@ -377,6 +380,7 @@ class Database:
             team1=Team(*teams[0]), team2=Team(*teams[-1]),
             scores=[MapScore(tid, mp, side_names[sid], score) for tid, _, mp, sid, score in score_rows],
             player_stats=[PlayerStat(pid, tid, mp, side_names[sid], *vals) for pid, tid, mp, sid, *vals in stat_rows],
+            forfeited_maps=forfeited or 0,
         )
 
     def replace_issues(self, match_id: int, issues) -> None:

@@ -96,6 +96,7 @@ class Match:
     scores: list[MapScore] = field(default_factory=list)
     player_stats: list[PlayerStat] = field(default_factory=list)
     players: dict[int, str] = field(default_factory=dict)
+    forfeited_maps: int = 0  # maps awarded by forfeit ("Default" on HLTV): count in the series score only
 
 
 @dataclass(frozen=True)

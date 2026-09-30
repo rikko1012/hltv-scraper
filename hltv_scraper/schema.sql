@@ -160,3 +160,6 @@ CREATE TABLE IF NOT EXISTS scraper_state (
     value      TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Maps awarded by forfeit ("Default" on HLTV): part of the series score, no map row.
+ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS forfeited_maps INT NOT NULL DEFAULT 0;

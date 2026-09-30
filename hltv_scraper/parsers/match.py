@@ -54,6 +54,8 @@ def parse_match(html: str, match_id: int) -> Match:
         ]
     for holder in soup.select(".mapholder"):
         match.scores += _map_scores(holder, team1, team2)
+        if map_key(text(holder.select_one(".mapname"))) == "default":
+            match.forfeited_maps += 1
 
     names_to_ids = {team1.name.lower(): team1.team_id, team2.name.lower(): team2.team_id}
     for map_name, content in _stats_tabs(soup):

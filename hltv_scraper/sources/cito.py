@@ -191,6 +191,7 @@ def to_match(detail: dict, stats: list[dict]) -> Match:
                          MapScore(t2, "All", "total", detail.get("team2Score") or 0)]
 
     maps: dict[str, tuple[str, int]] = {}  # cito map id -> (name, rounds)
+    match.forfeited_maps = sum(1 for m in detail.get("maps") or [] if m.get("isForfeit"))
     for m in detail.get("maps") or []:
         if m.get("team1Score") is None or m.get("isForfeit") or m.get("resultType") not in (None, "played"):
             continue

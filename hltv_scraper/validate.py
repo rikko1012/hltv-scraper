@@ -18,8 +18,10 @@ from .models import Match
 #   warn  - unusual but possible (forfeited map, stand-in, ...)
 RETRY, ERROR, WARN = "retry", "error", "warn"
 
+# Values outside these are impossible -> error. (A single CT/T half over few rounds can legitimately
+# rate far above 5, so the rating ceiling is generous; a whole map above 5 is only a warning.)
 STAT_RANGES = {
-    "rating": (0.0, 5.0),
+    "rating": (0.0, 10.0),
     "adr": (0.0, 400.0),
     "eadr": (0.0, 400.0),
     "kast": (0.0, 100.0),
@@ -70,10 +72,15 @@ def validate_match(match: Match, today: date | None = None) -> list[Issue]:
             map_wins[max(totals, key=totals.get)] += 1
 
     if maps and series and set(series) == team_ids and map_wins:
-        # Best-of-one series scores are shown as rounds, so compare only multi-map series.
-        if max(series.values()) <= 5 and dict(series) != {t: map_wins.get(t, 0) for t in team_ids}:
+        # Best-of-one series scores are shown as rounds, so compare only multi-map series. Forfeited
+        # maps ("Default") count in the series score but have no map row.
+        wins = {t: map_wins.get(t, 0) for t in team_ids}
+        explained = (all(wins[t] <= series[t] for t in team_ids)
+                     and sum(series.values()) - sum(wins.values()) == match.forfeited_maps)
+        if max(series.values()) <= 5 and not explained:
             issues.append(Issue(WARN, "series_mismatch",
-                                f"series score {series} does not match map wins {dict(map_wins)}"))
+                                f"series score {series} does not match map wins {dict(map_wins)}"
+                                f"{f' + {match.forfeited_maps} forfeited' if match.forfeited_maps else ''}"))
 
     # -- player statistics --------------------------------------------------
     if maps and not match.player_stats:
@@ -97,8 +104,11 @@ def validate_match(match: Match, today: date | None = None) -> list[Issue]:
             if value is not None and not low <= value <= high:
                 issues.append(Issue(ERROR, "stat_out_of_range",
                                     f"player {s.player_id} {s.map}/{s.side}: {field}={value}"))
+        if s.side == "total" and s.map != "All" and s.rating is not None and s.rating > 5:
+            issues.append(Issue(WARN, "high_rating", f"player {s.player_id} {s.map}: rating {s.rating}"))
     for (map_name, side, team), ids in sorted(players.items()):
-        if len(ids) != 5:
+        # Series totals ("All") can list 6+ players when a team substitutes between maps.
+        if map_name != "All" and len(ids) != 5:
             issues.append(Issue(WARN, "player_count", f"{map_name}/{side}: team {team} has {len(ids)} players"))
 
     # One issue per code and message is plenty.
@@ -126,8 +136,8 @@ HEALTH_CHECKS = [
      "SELECT count(*) FROM scrape_queue WHERE status = 'failed' AND attempts < %(max_attempts)s"),
     (WARN, "stats_overdue", "finished matches whose statistics are still not published after 6 hours",
      "SELECT count(*) FROM scrape_queue WHERE status = 'waiting' AND found_at < now() - interval '6 hours'"),
-    (ERROR, "rating_outliers", "player rows with a rating outside 0-5",
-     "SELECT count(*) FROM player_stats WHERE rating < 0 OR rating > 5"),
+    (ERROR, "rating_outliers", "player rows with an impossible rating (below 0 or above 10)",
+     "SELECT count(*) FROM player_stats WHERE rating < 0 OR rating > 10"),
     (ERROR, "kast_outliers", "player rows with KAST outside 0-100 % (eKAST: 0-150 %)",
      "SELECT count(*) FROM player_stats WHERE kast < 0 OR kast > 100 OR ekast < 0 OR ekast > 150"),
     (ERROR, "data_errors", "stored matches with open error-level data issues (see data_issues)",
