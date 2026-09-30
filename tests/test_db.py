@@ -175,3 +175,37 @@ def test_revalidation_clears_flags_when_rules_change(db):
     assert max(s.ekast for s in db.load_match(2394892).player_stats) == 120.0
     reloaded = db.load_match(2394892)
     assert len(reloaded.player_stats) == 90 and len(reloaded.scores) == 14
+
+
+def test_failsafe_rows_are_tagged_and_replaced_by_hltv(db):
+    import json
+
+    from hltv_scraper.models import Result
+    from hltv_scraper.sources import cito
+    from hltv_scraper.validate import health_check
+
+    with open("tests/fixtures/cito/match.json") as f1, open("tests/fixtures/cito/stats.json") as f2:
+        backup = cito.to_match(json.load(f1)["data"], json.load(f2)["data"])
+    db.enqueue([Result(2398326, "Iowa Stormboar", 0, "Without a Roof", 2, "CROSSFIRE", "https://www.hltv.org/matches/2398326/x", "bo3")])
+    db.save_match(backup, source="cito")
+    assert db.match_source(2398326) == "cito"
+    q = db.table("scrape_queue").iloc[0]
+    assert q.status == "fallback" and q.attempts == 0
+    report = {r["check"]: r for r in health_check(db)}
+    assert report["fallback_data"]["count"] == 1 and report["outdated_parse"]["ok"]
+
+    db.mark_fallback(2398326, "still blocked")
+    assert db.pending() == []  # retried in an hour, without using attempts
+
+    real = replace(parse_match(load("match_tyloo_9z.html"), 2398326), date=backup.date)
+    db.save_match(real, source="hltv")
+    assert db.match_source(2398326) == "hltv"
+    assert db.table("scrape_queue").iloc[0].status == "done"
+    assert count(db, "player_stats") == 90  # backup rows fully replaced
+
+
+def test_scraper_state(db):
+    assert db.get_state("x") is None
+    db.set_state("x", "1")
+    db.set_state("x", "2")
+    assert db.get_state("x") == "2"

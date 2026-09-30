@@ -1,0 +1,1155 @@
+{
+ "success": true,
+ "data": [
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398841",
+   "eventId": "cs2-event-9424",
+   "eventName": "ESN Fall Showdown 2026",
+   "eventSlug": "esn-fall-showdown-2026",
+   "stageName": null,
+   "startsAt": "2026-09-30T06:00:00.000Z",
+   "endsAt": null,
+   "bestOf": 3,
+   "status": "upcoming",
+   "team1Id": "cs2-team-12646",
+   "team2Id": "cs2-team-13718",
+   "team1Name": "Chinggis Warriors",
+   "team2Name": "100RA",
+   "team1Score": null,
+   "team2Score": null,
+   "winnerTeamId": null,
+   "liveState": {
+    "status": "upcoming",
+    "team1Score": null,
+    "team2Score": null,
+    "winnerTeamId": null
+   },
+   "vetoOrder": null,
+   "streamLinks": null,
+   "vodLinks": [],
+   "lastSyncedAt": "2026-09-30T03:23:04.865Z",
+   "lastVerified": "2026-09-30T03:23:04.865Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9424",
+    "name": "ESN Fall Showdown 2026",
+    "slug": "esn-fall-showdown-2026",
+    "imageUrl": null,
+    "prizePool": 15000,
+    "currency": "USD",
+    "location": "Ulaanbaatar, Mongolia",
+    "format": "Playoffs: Double elimination Bo3",
+    "teamCount": 8,
+    "standings": [
+     {
+      "seed": 36,
+      "teamId": "cs2-team-13724",
+      "teamName": "5star",
+      "placement": null
+     },
+     {
+      "seed": 121,
+      "teamId": "cs2-team-13667",
+      "teamName": "NEXVOID",
+      "placement": null
+     },
+     {
+      "seed": 139,
+      "teamId": "cs2-team-12510",
+      "teamName": "The Huns",
+      "placement": null
+     },
+     {
+      "seed": 166,
+      "teamId": "cs2-team-12646",
+      "teamName": "Chinggis Warriors",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-14075",
+      "teamName": "1337",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-13718",
+      "teamName": "100RA",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-14073",
+      "teamName": "Space",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-14074",
+      "teamName": "BRONUUD",
+      "placement": null
+     }
+    ],
+    "startsAt": "2026-09-30T00:00:00.000Z",
+    "endsAt": "2026-10-04T23:59:59.000Z",
+    "status": "live",
+    "tier": null,
+    "prestigeScore": null,
+    "region": null,
+    "isLan": true,
+    "confirmedStatus": "source_detail",
+    "streamLinks": null,
+    "vodLinks": null,
+    "lastSyncedAt": "2026-09-30T03:30:06.205Z",
+    "lastVerified": "2026-09-30T03:30:06.205Z",
+    "confidence": "high",
+    "eventId": "cs2-event-9424",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/21a311ecc39374c22274ff096078f323.webp",
+    "bannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5f9e455031ecbe6223e0145c84083d3.jpg"
+   },
+   "team1": {
+    "id": "cs2-team-12646",
+    "name": "Chinggis Warriors",
+    "slug": "chinggis-warriors",
+    "teamTag": "CW",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/60691e918910735e4e6b92bfbd5c6b2f.webp",
+    "countryName": "Mongolia",
+    "countryCode": "MN",
+    "region": "Asia",
+    "worldRanking": 166,
+    "lastSyncedAt": "2026-09-30T03:23:04.735Z",
+    "lastVerified": "2026-09-30T03:23:04.735Z",
+    "confidence": "high"
+   },
+   "team2": {
+    "id": "cs2-team-13718",
+    "name": "100RA",
+    "slug": "100ra",
+    "teamTag": "100RA",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/28d3ff121813f9e055d29817699fae01.webp",
+    "countryName": "Mongolia",
+    "countryCode": "MN",
+    "region": "Asia",
+    "worldRanking": null,
+    "lastSyncedAt": "2026-09-30T03:23:04.804Z",
+    "lastVerified": "2026-09-30T03:23:04.804Z",
+    "confidence": "high"
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398841-map-1",
+     "matchId": "cs2-match-2398841",
+     "mapNumber": 1,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:04.979Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398841-map-2",
+     "matchId": "cs2-match-2398841",
+     "mapNumber": 2,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:05.075Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398841-map-3",
+     "matchId": "cs2-match-2398841",
+     "mapNumber": 3,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:05.107Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/21a311ecc39374c22274ff096078f323.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5f9e455031ecbe6223e0145c84083d3.jpg",
+   "availableSubresources": [
+    "maps",
+    "live_state"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "not_played",
+   "resultStatus": "upcoming",
+   "isForfeit": false,
+   "statsEligible": false,
+   "unavailableReason": "not_played",
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_played"
+    }
+   }
+  },
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398768",
+   "eventId": "cs2-event-9432",
+   "eventName": "1xBet FRAG Season 18",
+   "eventSlug": "1xbet-frag-season-18",
+   "stageName": null,
+   "startsAt": "2026-09-30T07:00:00.000Z",
+   "endsAt": null,
+   "bestOf": 3,
+   "status": "upcoming",
+   "team1Id": "cs2-team-14061",
+   "team2Id": "cs2-team-12194",
+   "team1Name": "PAQT",
+   "team2Name": "Rune Eaters",
+   "team1Score": null,
+   "team2Score": null,
+   "winnerTeamId": null,
+   "liveState": {
+    "status": "upcoming",
+    "team1Score": null,
+    "team2Score": null,
+    "winnerTeamId": null
+   },
+   "vetoOrder": null,
+   "streamLinks": null,
+   "vodLinks": [],
+   "lastSyncedAt": "2026-09-30T03:23:06.725Z",
+   "lastVerified": "2026-09-30T03:23:06.725Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9432",
+    "name": "1xBet FRAG Season 18",
+    "slug": "1xbet-frag-season-18",
+    "imageUrl": null,
+    "prizePool": 20000,
+    "currency": "USD",
+    "location": "Tashkent, Uzbekistan",
+    "format": "Group stage: GSL Bo3 - Opening matches Bo1 / Playoffs: Single elimination Bo3",
+    "teamCount": 8,
+    "standings": [
+     {
+      "seed": 73,
+      "teamId": "cs2-team-13281",
+      "teamName": "Bushido Wildcats",
+      "placement": null
+     },
+     {
+      "seed": 101,
+      "teamId": "cs2-team-12536",
+      "teamName": "DEPO",
+      "placement": null
+     },
+     {
+      "seed": 123,
+      "teamId": "cs2-team-12967",
+      "teamName": "WW",
+      "placement": null
+     },
+     {
+      "seed": 138,
+      "teamId": "cs2-team-12194",
+      "teamName": "Rune Eaters",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-14061",
+      "teamName": "PAQT",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-14062",
+      "teamName": "VISION",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-10459",
+      "teamName": "ARCRED",
+      "placement": null
+     },
+     {
+      "seed": null,
+      "teamId": "cs2-team-13803",
+      "teamName": "DNK",
+      "placement": null
+     }
+    ],
+    "startsAt": "2026-09-29T00:00:00.000Z",
+    "endsAt": "2026-09-30T23:59:59.000Z",
+    "status": "live",
+    "tier": null,
+    "prestigeScore": null,
+    "region": null,
+    "isLan": true,
+    "confirmedStatus": "source_detail",
+    "streamLinks": null,
+    "vodLinks": null,
+    "lastSyncedAt": "2026-09-30T03:30:06.421Z",
+    "lastVerified": "2026-09-30T03:30:06.421Z",
+    "confidence": "high",
+    "eventId": "cs2-event-9432",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/568a8df591d2f955519b95097b753dcc.webp",
+    "bannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/e6979bb863ade3449d9e3f73e4e5137e.png"
+   },
+   "team1": {
+    "id": "cs2-team-14061",
+    "name": "PAQT",
+    "slug": "paqt",
+    "teamTag": "PAQT",
+    "logoUrl": null,
+    "countryName": null,
+    "countryCode": null,
+    "region": null,
+    "worldRanking": null,
+    "lastSyncedAt": "2026-09-30T03:23:06.530Z",
+    "lastVerified": "2026-09-30T03:23:06.530Z",
+    "confidence": "high"
+   },
+   "team2": {
+    "id": "cs2-team-12194",
+    "name": "Rune Eaters",
+    "slug": "rune-eaters",
+    "teamTag": "RE",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/49603f00bd8ec470c6ce2e2d6799f8a3.webp",
+    "countryName": "Kazakhstan",
+    "countryCode": "KZ",
+    "region": "Europe",
+    "worldRanking": 138,
+    "lastSyncedAt": "2026-09-30T03:33:17.320Z",
+    "lastVerified": "2026-09-30T03:33:17.320Z",
+    "confidence": "high",
+    "alternateLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/15dfa8bc57a8d3bba29fed7e36a5e022.webp",
+    "darkUiLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/15dfa8bc57a8d3bba29fed7e36a5e022.webp"
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398768-map-1",
+     "matchId": "cs2-match-2398768",
+     "mapNumber": 1,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:07.144Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398768-map-2",
+     "matchId": "cs2-match-2398768",
+     "mapNumber": 2,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:07.178Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398768-map-3",
+     "matchId": "cs2-match-2398768",
+     "mapNumber": 3,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:07.207Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/568a8df591d2f955519b95097b753dcc.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/e6979bb863ade3449d9e3f73e4e5137e.png",
+   "availableSubresources": [
+    "maps",
+    "live_state"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "not_played",
+   "resultStatus": "upcoming",
+   "isForfeit": false,
+   "statsEligible": false,
+   "unavailableReason": "not_played",
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_played"
+    }
+   }
+  },
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398054",
+   "eventId": "cs2-event-9362",
+   "eventName": "European Pro League Series 9",
+   "eventSlug": "european-pro-league-series-9",
+   "stageName": "Grand final",
+   "startsAt": "2026-09-30T08:00:00.000Z",
+   "endsAt": null,
+   "bestOf": 5,
+   "status": "upcoming",
+   "team1Id": "cs2-team-11446",
+   "team2Id": "cs2-team-13759",
+   "team1Name": "Leo",
+   "team2Name": "mellren",
+   "team1Score": null,
+   "team2Score": null,
+   "winnerTeamId": null,
+   "liveState": {
+    "status": "upcoming",
+    "team1Score": null,
+    "team2Score": null,
+    "winnerTeamId": null
+   },
+   "vetoOrder": null,
+   "streamLinks": [
+    {
+     "url": "https://www.twitch.tv/tsunamijkee",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://kick.com/eplcs_en",
+     "label": null,
+     "language": null,
+     "platform": "kick"
+    },
+    {
+     "url": "https://www.twitch.tv/nagu_fr",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://www.twitch.tv/ozstrik3rtv",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": null,
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": null,
+     "label": null,
+     "language": null,
+     "platform": "youtube"
+    }
+   ],
+   "vodLinks": [],
+   "lastSyncedAt": "2026-09-30T03:23:10.849Z",
+   "lastVerified": "2026-09-30T03:23:10.849Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9362",
+    "name": "European Pro League Series 9",
+    "slug": "european-pro-league-series-9",
+    "imageUrl": null,
+    "prizePool": 20000,
+    "currency": "USD",
+    "location": "Europe (Online)",
+    "format": "Group stage: GSL Bo3 / Playoffs: Single elimination Bo3 - 8 teams are invited directly to the Round of 16 - Grand final Bo5 3rd place decider match Bo3",
+    "teamCount": 24,
+    "standings": [
+     {
+      "seed": 63,
+      "teamId": "cs2-team-13814",
+      "teamName": "INOX Division",
+      "placement": null
+     },
+     {
+      "seed": 73,
+      "teamId": "cs2-team-13281",
+      "teamName": "Bushido Wildcats",
+      "placement": null
+     },
+     {
+      "seed": 80,
+      "teamId": "cs2-team-13924",
+      "teamName": "Black Phoenix",
+      "placement": null
+     },
+     {
+      "seed": 82,
+      "teamId": "cs2-team-11312",
+      "teamName": "QUAZAR",
+      "placement": null
+     },
+     {
+      "seed": 93,
+      "teamId": "cs2-team-12194",
+      "teamName": "Rune Eaters",
+      "placement": null
+     },
+     {
+      "seed": 97,
+      "teamId": "cs2-team-12889",
+      "teamName": "G2 Ares",
+      "placement": null
+     },
+     {
+      "seed": 106,
+      "teamId": "cs2-team-6089",
+      "teamName": "The Last Resort",
+      "placement": null
+     },
+     {
+      "seed": 107,
+      "teamId": "cs2-team-12609",
+      "teamName": "Lavked",
+      "placement": null
+     },
+     {
+      "seed": 112,
+      "teamId": "cs2-team-10371",
+      "teamName": "NAVI Junior",
+      "placement": null
+     },
+     {
+      "seed": 115,
+      "teamId": "cs2-team-13054",
+      "teamName": "PCIFIC",
+      "placement": null
+     },
+     {
+      "seed": 117,
+      "teamId": "cs2-team-11446",
+      "teamName": "Leo",
+      "placement": null
+     },
+     {
+      "seed": 118,
+      "teamId": "cs2-team-13759",
+      "teamName": "mellren",
+      "placement": null
+     },
+     {
+      "seed": 123,
+      "teamId": "cs2-team-13761",
+      "teamName": "Vexar",
+      "placement": null
+     },
+     {
+      "seed": 124,
+      "teamId": "cs2-team-13528",
+      "teamName": "Misa",
+      "placement": null
+     },
+     {
+      "seed": 138,
+      "teamId": "cs2-team-11110",
+      "teamName": "Honv\u00e9d",
+      "placement": null
+     },
+     {
+      "seed": 139,
+      "teamId": "cs2-team-7187",
+      "teamName": "Nexus",
+      "placement": null
+     },
+     {
+      "seed": 143,
+      "teamId": "cs2-team-13704",
+      "teamName": "Drama",
+      "placement": null
+     },
+     {
+      "seed": 123,
+      "teamId": "cs2-team-13799",
+      "teamName": "PsychoFace",
+      "placement": null
+     },
+     {
+      "seed": 90,
+      "teamId": "cs2-team-13901",
+      "teamName": "ex-RUSTEC",
+      "placement": null
+     },
+     {
+      "seed": 163,
+      "teamId": "cs2-team-13868",
+      "teamName": "DragonClaw",
+      "placement": null
+     },
+     {
+      "seed": 116,
+      "teamId": "cs2-team-13991",
+      "teamName": "Azuolas",
+      "placement": null
+     },
+     {
+      "seed": 158,
+      "teamId": "cs2-team-13998",
+      "teamName": "Saint Sinners",
+      "placement": null
+     },
+     {
+      "seed": 253,
+      "teamId": "cs2-team-13613",
+      "teamName": "Bebop",
+      "placement": null
+     },
+     {
+      "seed": 147,
+      "teamId": "cs2-team-7120",
+      "teamName": "Entropy",
+      "placement": null
+     }
+    ],
+    "startsAt": "2026-09-12T00:00:00.000Z",
+    "endsAt": "2026-09-30T23:59:59.000Z",
+    "status": "live",
+    "tier": "B",
+    "prestigeScore": 55,
+    "region": null,
+    "isLan": true,
+    "confirmedStatus": "source_detail",
+    "streamLinks": null,
+    "vodLinks": null,
+    "lastSyncedAt": "2026-09-30T03:30:11.118Z",
+    "lastVerified": "2026-09-30T03:30:11.118Z",
+    "confidence": "high",
+    "eventId": "cs2-event-9362",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/d8b60b96c9da7fd557053f10db5200d9.webp",
+    "bannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/69e2017bcff5454a6b3ea8214eda5963.webp"
+   },
+   "team1": {
+    "id": "cs2-team-11446",
+    "name": "Leo",
+    "slug": "leo",
+    "teamTag": "LEO",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/312cae5c3c4adaa761a8d80b3f01522b.webp",
+    "countryName": "France",
+    "countryCode": "FR",
+    "region": "Europe",
+    "worldRanking": 97,
+    "lastSyncedAt": "2026-09-30T03:23:10.604Z",
+    "lastVerified": "2026-09-30T03:23:10.604Z",
+    "confidence": "high"
+   },
+   "team2": {
+    "id": "cs2-team-13759",
+    "name": "mellren",
+    "slug": "mellren",
+    "teamTag": "MELLREN",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/6d9ceaed8dc50267468af33e17b91310.webp",
+    "countryName": "Belarus",
+    "countryCode": "BY",
+    "region": "Europe",
+    "worldRanking": 111,
+    "lastSyncedAt": "2026-09-30T03:32:45.558Z",
+    "lastVerified": "2026-09-30T03:32:45.558Z",
+    "confidence": "high"
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398054-map-1",
+     "matchId": "cs2-match-2398054",
+     "mapNumber": 1,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:11.071Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398054-map-2",
+     "matchId": "cs2-match-2398054",
+     "mapNumber": 2,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:11.120Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398054-map-3",
+     "matchId": "cs2-match-2398054",
+     "mapNumber": 3,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:11.209Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398054-map-4",
+     "matchId": "cs2-match-2398054",
+     "mapNumber": 4,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:11.247Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398054-map-5",
+     "matchId": "cs2-match-2398054",
+     "mapNumber": 5,
+     "mapName": "TBA",
+     "status": "upcoming",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:11.281Z",
+     "playerStats": [],
+     "bombEvents": [],
+     "bombStats": [],
+     "weaponAggregates": [],
+     "mapImageUrl": null,
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": null,
+     "imageUrl": null,
+     "coverImageUrl": null,
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/d8b60b96c9da7fd557053f10db5200d9.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/69e2017bcff5454a6b3ea8214eda5963.webp",
+   "availableSubresources": [
+    "maps",
+    "live_state"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "not_played",
+   "resultStatus": "upcoming",
+   "isForfeit": false,
+   "statsEligible": false,
+   "unavailableReason": "not_played",
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_played"
+    }
+   }
+  }
+ ],
+ "meta": {
+  "count": 3,
+  "limit": 3,
+  "total": 3,
+  "page": 1,
+  "totalPages": 1,
+  "hasNext": false,
+  "hasPrev": false
+ }
+}

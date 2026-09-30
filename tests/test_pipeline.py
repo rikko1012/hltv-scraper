@@ -54,6 +54,9 @@ class FakeDb:
         self.failures = {}
         self.waiting = {}
         self.upcoming = []
+        self.sources = {}
+        self.fallback = {}
+        self.state = {}
 
     def save_rankings(self, teams):
         self.rankings = teams
@@ -80,8 +83,9 @@ class FakeDb:
     def mark_waiting(self, match_id, reason, minutes=10):
         self.waiting[match_id] = reason
 
-    def save_match(self, match, html=None, url="", issues=()):
+    def save_match(self, match, html=None, url="", issues=(), source="hltv"):
         self.matches.append(match)
+        self.sources[match.match_id] = source
         self.waiting.pop(match.match_id, None)
 
     def outdated_match_ids(self):
@@ -89,6 +93,18 @@ class FakeDb:
 
     def flagged_match_ids(self):
         return []
+
+    def match_source(self, match_id):
+        return self.sources.get(match_id)
+
+    def mark_fallback(self, match_id, reason):
+        self.fallback[match_id] = reason
+
+    def get_state(self, key):
+        return self.state.get(key)
+
+    def set_state(self, key, value):
+        self.state[key] = value
 
     def save_upcoming(self, matches):
         self.upcoming = matches

@@ -149,3 +149,14 @@ CREATE TABLE IF NOT EXISTS upcoming_matches (
 -- Matches whose stats are not published yet wait here (status 'waiting')
 -- without using up their attempts.
 ALTER TABLE scrape_queue ADD COLUMN IF NOT EXISTS not_before TIMESTAMPTZ;
+
+-- Where a match's data came from: 'hltv' (scraped) or 'cito' (failsafe API,
+-- replaced by HLTV data once HLTV is reachable again).
+ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS source VARCHAR(16) NOT NULL DEFAULT 'hltv';
+
+-- Small key/value store for scheduler state (e.g. when the fallback source was last used).
+CREATE TABLE IF NOT EXISTS scraper_state (
+    key        VARCHAR(64) PRIMARY KEY,
+    value      TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -53,6 +53,27 @@ def _fetcher_factory(args):
     return partial(make_fetcher, options)
 
 
+def _failsafe_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("failsafe (Cito API, used only when HLTV is unreachable; needs CITO_API_KEY)")
+    g.add_argument("--no-failsafe", action="store_true", help="never use the backup API")
+    g.add_argument("--failsafe-every", type=float, default=240,
+                   help="minutes between backup refreshes of rankings/schedule/results (default 240)")
+    g.add_argument("--failsafe-matches", type=int, default=5, help="max matches fetched from the backup per run")
+    g.add_argument("--failsafe-reserve", type=int, default=25, help="monthly requests never used (default 25)")
+
+
+def _failsafe(args, db):
+    from .sources.cito import CitoClient
+
+    if getattr(args, "no_failsafe", False):
+        return None
+    client = CitoClient.from_env(reserve=args.failsafe_reserve)
+    if client is None:
+        return None
+    log.info("failsafe API enabled (used only if HLTV cannot be scraped)")
+    return pipeline.Failsafe(db, client, every_minutes=args.failsafe_every, max_matches=args.failsafe_matches)
+
+
 def _db(args):
     from .db import Database
 
@@ -169,7 +190,7 @@ def cmd_update(args) -> int:
             db, _fetcher_factory(args), top=args.top or None, max_pages=args.max_pages,
             workers=args.workers, stop_when_caught_up=not args.no_stop,
             start=args.start_date, end=args.end_date, retries=args.retries,
-            max_attempts=args.max_attempts, limit=args.limit,
+            max_attempts=args.max_attempts, limit=args.limit, failsafe=_failsafe(args, db),
         )
         _write(db.queue_summary(), None)
     for match_id, error in report.failed.items():
@@ -190,7 +211,7 @@ def cmd_watch(args) -> int:
             db, _fetcher_factory(args), interval=args.interval * 60, cycles=1 if args.once else None,
             duration=args.duration * 60 if args.duration else None, top=args.top or None,
             workers=args.workers, rankings_every=args.rankings_every * 3600,
-            wait_minutes=args.stats_wait, stop=stop,
+            wait_minutes=args.stats_wait, stop=stop, failsafe=_failsafe(args, db),
         )
         if args.check:
             return _report_health(db, args) or int(failed == ran)
@@ -226,6 +247,29 @@ def cmd_check(args) -> int:
     with _db(args) as db:
         db.init_schema()
         return _report_health(db, args)
+
+
+def cmd_cito(args) -> int:
+    from .sources.cito import CitoClient
+
+    client = CitoClient.from_env(reserve=0)
+    if client is None:
+        log.error("set CITO_API_KEY (free key: https://cs2-api.org)")
+        return 2
+    if args.what == "quota":
+        client.get("/cs2/rankings/vrs", limit=1)
+        print(f"{client.monthly_remaining} requests left this month")
+        return 0
+    if args.what == "match":
+        match = client.match(pipeline.parse_match_id(args.arg) if "/" in (args.arg or "") else int(args.arg))
+        print(f"# {match.match_id} {match.date} {match.event}: {match.team1.name} vs {match.team2.name}")
+        _write(pd.DataFrame([asdict(s) for s in match.scores]), None)
+        _write(pd.DataFrame([asdict(s) for s in match.player_stats]), args.output)
+    else:
+        rows = {"upcoming": client.upcoming, "results": client.results, "rankings": client.rankings}[args.what]()
+        _write(pd.DataFrame([asdict(r) for r in rows]), args.output)
+    log.info("%s requests left this month", client.monthly_remaining)
+    return 0
 
 
 def cmd_reparse(args) -> int:
@@ -372,6 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-attempts", type=int, default=5, help="runs a failing match is retried in before giving up")
     p.add_argument("--limit", type=int, help="scrape at most this many queued matches this run")
     _browser_args(p)
+    _failsafe_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_update)
 
@@ -388,8 +433,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--markdown", help=argparse.SUPPRESS)
     p.add_argument("--fail-on", default="error", choices=["error", "warn", "never"], help=argparse.SUPPRESS)
     _browser_args(p)
+    _failsafe_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_watch)
+
+    p = sub.add_parser("cito", help="query the failsafe API directly (uses your CITO_API_KEY quota)")
+    p.add_argument("what", choices=["quota", "upcoming", "results", "rankings", "match"])
+    p.add_argument("arg", nargs="?", help="match id or HLTV match URL (for `match`)")
+    p.add_argument("--output", "-o")
+    p.set_defaults(func=cmd_cito)
 
     p = sub.add_parser("check", help="scan the database for anything out of place")
     p.add_argument("--fail-on", default="error", choices=["error", "warn", "never"],
@@ -457,6 +509,10 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except BlockedError as e:
         log.error("%s - try another --browser backend, a proxy, or --headful", e)
+    except RuntimeError as e:
+        if type(e).__module__ != "hltv_scraper.sources.cito":
+            raise
+        log.error("failsafe API: %s", e)
     except ImportError as e:
         log.error("%s - install the backend's package (see README, 'Browser backends')", e)
     except OSError as e:  # connection refused, DNS, missing files

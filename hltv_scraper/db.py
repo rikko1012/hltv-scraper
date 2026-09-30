@@ -146,17 +146,18 @@ class Database:
             {"top": top},
         )
 
-    def save_match(self, match: Match, html: str | None = None, url: str = "", issues=()) -> None:
+    def save_match(self, match: Match, html: str | None = None, url: str = "", issues=(),
+                   source: str = "hltv") -> None:
         """Insert one match and everything scraped from its page in a single
         transaction; archive the raw page, record validation issues and mark
         it done in the queue."""
         try:
-            self._save_match(match, html, url, issues)
+            self._save_match(match, html, url, issues, source)
         except Exception:
             self._map_ids = None  # a rolled-back transaction may have registered a map
             raise
 
-    def _save_match(self, match: Match, html: str | None, url: str, issues) -> None:
+    def _save_match(self, match: Match, html: str | None, url: str, issues, source: str) -> None:
         from .parsers import PARSER_VERSION
 
         with self.con, self.con.cursor() as cur:
@@ -167,15 +168,22 @@ class Database:
                     "fetched_at = now()",
                     (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8")))),
                 )
+            if source == "hltv":
+                cur.execute(
+                    "UPDATE scrape_queue SET status = 'done', last_error = NULL, updated_at = now() WHERE matchid = %s",
+                    (match.match_id,),
+                )
+            else:  # stored from the failsafe: keep it queued so HLTV data replaces it later
+                cur.execute(
+                    "UPDATE scrape_queue SET status = 'fallback', last_error = %s, updated_at = now(), "
+                    "not_before = now() + interval '1 hour' WHERE matchid = %s",
+                    (f"stored from {source}; waiting for HLTV", match.match_id),
+                )
             cur.execute(
-                "UPDATE scrape_queue SET status = 'done', last_error = NULL, updated_at = now() WHERE matchid = %s",
-                (match.match_id,),
-            )
-            cur.execute(
-                "INSERT INTO match_overview (matchid, event, date, parser_version) VALUES (%s, %s, %s, %s) "
+                "INSERT INTO match_overview (matchid, event, date, parser_version, source) VALUES (%s, %s, %s, %s, %s) "
                 "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date, "
-                "parser_version = EXCLUDED.parser_version",
-                (match.match_id, match.event, match.date, PARSER_VERSION),
+                "parser_version = EXCLUDED.parser_version, source = EXCLUDED.source",
+                (match.match_id, match.event, match.date, PARSER_VERSION if source == "hltv" else 0, source),
             )
             # A re-save (re-scrape, reparse, HLTV correction) replaces the match's rows wholesale.
             for table in ("data_issues", "player_stats", "matches"):
@@ -278,6 +286,38 @@ class Database:
                 "attempts = attempts + CASE WHEN found_at < now() - interval '2 days' THEN 1 ELSE 0 END "
                 "WHERE matchid = %s",
                 (reason[:2000], minutes * 60, match_id),
+            )
+
+    def mark_fallback(self, match_id: int, reason: str) -> None:
+        """HLTV still unreachable for a match already stored from the failsafe: try again later,
+        without using up attempts."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "UPDATE scrape_queue SET status = 'fallback', last_error = %s, updated_at = now(), "
+                "not_before = now() + interval '1 hour' WHERE matchid = %s",
+                (reason[:2000], match_id),
+            )
+
+    def match_source(self, match_id: int) -> str | None:
+        with self.con.cursor() as cur:
+            cur.execute("SELECT source FROM match_overview WHERE matchid = %s", (match_id,))
+            row = cur.fetchone()
+        self.con.commit()
+        return row[0] if row else None
+
+    def get_state(self, key: str) -> str | None:
+        with self.con.cursor() as cur:
+            cur.execute("SELECT value FROM scraper_state WHERE key = %s", (key,))
+            row = cur.fetchone()
+        self.con.commit()
+        return row[0] if row else None
+
+    def set_state(self, key: str, value: str) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO scraper_state (key, value) VALUES (%s, %s) "
+                "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                (key, value),
             )
 
     def queue_summary(self) -> pd.DataFrame:

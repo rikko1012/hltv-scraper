@@ -135,7 +135,9 @@ HEALTH_CHECKS = [
     (WARN, "data_warnings", "stored matches with warnings (see data_issues)",
      "SELECT count(DISTINCT matchid) FROM data_issues WHERE severity = 'warn'"),
     (WARN, "outdated_parse", "matches extracted with an older parser version (fixed by `reparse`)",
-     "SELECT count(*) FROM match_overview WHERE parser_version < %(parser_version)s"),
+     "SELECT count(*) FROM match_overview WHERE source = 'hltv' AND parser_version < %(parser_version)s"),
+    (WARN, "fallback_data", "matches stored from the failsafe API, waiting to be replaced by HLTV data",
+     "SELECT count(*) FROM match_overview WHERE source <> 'hltv'"),
     (WARN, "stale_upcoming", "upcoming schedule is more than a day old",
      "SELECT CASE WHEN max(scraped_at) < now() - interval '1 day' THEN 1 ELSE 0 END FROM upcoming_matches"),
 ]

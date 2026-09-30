@@ -97,3 +97,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/alert.sh close live
+
+  failsafe:
+    # Weekly (Mondays) and on demand: checks the backup API still answers and maps
+    # onto our data model. ~3 requests a week of the CITO_API_KEY quota.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Decide
+        id: decide
+        run: |
+          if [ -z "$CITO_API_KEY" ]; then echo "No CITO_API_KEY secret - skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = push ]; then echo "Not on pushes (saves quota)."; echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 1 ]; then echo "run=false" >> "$GITHUB_OUTPUT"
+          else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.decide.outputs.run == 'true'
+        run: pip install .
+      - name: Results and one match from the backup API
+        if: steps.decide.outputs.run == 'true'
+        run: |
+          mkdir -p out
+          hltv-scraper cito results -o out/cito_results.csv
+          ID=$(python -c "import pandas as pd; df = pd.read_csv('out/cito_results.csv'); print(df[df.format.str.startswith('bo')].match_id.iloc[0])")
+          hltv-scraper cito match "$ID" | tee out/cito_match.txt
+          grep -q rating out/cito_match.txt
+      - name: Alert
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          echo "The weekly failsafe check failed: the Cito backup API did not answer or changed its response format (or the key/quota ran out). HLTV scraping itself is unaffected." > body.md
+          scripts/alert.sh open failsafe "HLTV scraper: failsafe API check failing" body.md
+      - name: Close alert
+        if: success() && github.event_name == 'schedule' && steps.decide.outputs.run == 'true'
+        run: scripts/alert.sh close failsafe

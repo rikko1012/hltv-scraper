@@ -109,6 +109,30 @@ The `data` branch (Actions mode without a database) holds `hltv.dump` (restore w
 raw page archive is left out there to keep the branch small. First run: trigger **watch** manually
 with `backfill_pages` set (e.g. `5`).
 
+## Failsafe: backup data source
+
+When HLTV cannot be scraped at all (every browser backend blocked, or a layout change breaks
+parsing), the scraper falls back to the [Cito CS2 API](https://cs2-api.org), if you give it a key:
+
+```bash
+export CITO_API_KEY=cito_...        # free key: 500 requests/month, 10/minute
+hltv-scraper cito quota             # requests left this month
+hltv-scraper cito upcoming          # schedule, results, rankings or one match straight from the backup
+```
+
+For GitHub Actions add it as the repository secret `CITO_API_KEY`.
+
+- Cito ids are HLTV ids (`cs2-match-2398326` is HLTV match 2398326), so backup data lands in the same rows.
+- **HLTV stays the source of truth.** Matches stored from the backup are tagged `source = 'cito'`, stay in
+  the queue, and are replaced by the full HLTV scrape as soon as HLTV is reachable again
+  (`check` reports them as `fallback_data`).
+- The backup is less complete: per-map stats only (series totals are derived, weighted by rounds), no
+  eco-adjusted stats or round swing, and totals occasionally differ slightly from HLTV's.
+- It is paced for the free quota: listings at most every `--failsafe-every` minutes (240), at most
+  `--failsafe-matches` backfills per run (5), and `--failsafe-reserve` requests (25) are never used.
+  `--no-failsafe` turns it off.
+- A weekly job in `live-check.yml` makes sure the backup still answers and still maps onto the data model.
+
 ## Database
 
 Easiest is the compose stack:

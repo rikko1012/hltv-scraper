@@ -8,6 +8,9 @@
 #     `data` branch, updated, and saved back (plus readable CSVs). The raw page
 #     archive is not kept in this mode, to keep the branch small.
 #
+# Failsafe: with the repository secret CITO_API_KEY set, the Cito CS2 API fills
+# in when every browser backend is blocked (paced to its free quota).
+#
 # Cadence: every 2 hours fits a private repo's free Actions minutes. For
 # minute-level updates run the `watcher` service from docker-compose.yml.
 name: watch
@@ -48,6 +51,7 @@ jobs:
       FLARESOLVERR_URL: http://localhost:8191/v1
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
+      CITO_API_KEY: ${{ secrets.CITO_API_KEY }}  # optional failsafe when HLTV cannot be scraped
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
       - uses: actions/checkout@v4

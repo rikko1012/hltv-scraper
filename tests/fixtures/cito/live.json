@@ -1,0 +1,191 @@
+{
+ "success": true,
+ "data": [
+  {
+   "entityType": "cs2_live_match",
+   "id": "cs2-match-2398549",
+   "matchId": "cs2-match-2398549",
+   "status": "live",
+   "eventId": "cs2-event-9356",
+   "eventName": "ESL Challenger League Season 52 North America Cup 2",
+   "eventSlug": "esl-challenger-league-season-52-north-america-cup-2",
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/738f1b6567ed5bf2813a2ef99b09ecfd.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/dd4ff2f86719e1f939d32b6e6624de21.jpg",
+   "event": {
+    "eventId": "cs2-event-9356",
+    "name": "ESL Challenger League Season 52 North America Cup 2",
+    "slug": "esl-challenger-league-season-52-north-america-cup-2",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/738f1b6567ed5bf2813a2ef99b09ecfd.webp",
+    "imageUrl": null,
+    "bannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/dd4ff2f86719e1f939d32b6e6624de21.jpg"
+   },
+   "bestOf": 3,
+   "teams": {
+    "team1Id": "cs2-team-11955",
+    "team1Name": "LAG",
+    "team1LogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/1767d57fdef82006ac8f736a0f56ffee.webp",
+    "team1AlternateLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/fcc7dd19d684a08bb0a1852268ffc27b.webp",
+    "team1DarkUiLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/fcc7dd19d684a08bb0a1852268ffc27b.webp",
+    "team2Id": "cs2-team-13124",
+    "team2Name": "Marsborne",
+    "team2LogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/7d1b9c59f37fb864efc779a704207c23.webp",
+    "team2AlternateLogoUrl": null,
+    "team2DarkUiLogoUrl": null
+   },
+   "score": {
+    "team1": 1,
+    "team2": 1
+   },
+   "currentMapScore": {
+    "team1": 0,
+    "team2": 4
+   },
+   "team1Id": "cs2-team-11955",
+   "team2Id": "cs2-team-13124",
+   "team1Name": "LAG",
+   "team2Name": "Marsborne",
+   "team1Score": 1,
+   "team2Score": 1,
+   "liveSource": "live",
+   "currentMap": "de_inferno",
+   "currentRound": 5,
+   "roundTimeSeconds": null,
+   "roundTimeLeft": null,
+   "currentScoreCt": 0,
+   "currentScoreT": 4,
+   "latestSnapshotAt": "2026-09-30T03:32:17.558Z",
+   "liveDataAvailable": true,
+   "streamLinks": [
+    {
+     "url": "https://www.twitch.tv/eslcs",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://kick.com/eslcs",
+     "label": null,
+     "language": null,
+     "platform": "kick"
+    },
+    {
+     "url": "https://www.twitch.tv/karmaflexxx",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://www.twitch.tv/marsbornegaming",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://www.twitch.tv/sv_theunknown",
+     "label": null,
+     "language": null,
+     "platform": "twitch"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=e4VdRN5K5VA",
+     "label": null,
+     "language": null,
+     "platform": "youtube"
+    }
+   ],
+   "startsAt": "2026-09-30T01:00:00.000Z",
+   "endsAt": null,
+   "lastVerified": "2026-09-30T03:32:17.632Z",
+   "availableSubresources": [
+    "live_state",
+    "snapshots",
+    "streams"
+   ]
+  },
+  {
+   "entityType": "cs2_live_match",
+   "id": "cs2-match-2398840",
+   "matchId": "cs2-match-2398840",
+   "status": "live",
+   "eventId": "cs2-event-9424",
+   "eventName": "ESN Fall Showdown 2026",
+   "eventSlug": "esn-fall-showdown-2026",
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/21a311ecc39374c22274ff096078f323.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5f9e455031ecbe6223e0145c84083d3.jpg",
+   "event": {
+    "eventId": "cs2-event-9424",
+    "name": "ESN Fall Showdown 2026",
+    "slug": "esn-fall-showdown-2026",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/21a311ecc39374c22274ff096078f323.webp",
+    "imageUrl": null,
+    "bannerImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5f9e455031ecbe6223e0145c84083d3.jpg"
+   },
+   "bestOf": 3,
+   "teams": {
+    "team1Id": "cs2-team-13667",
+    "team1Name": "NEXVOID",
+    "team1LogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c7d5abae946efb96d5c67ee905a2dfe6.webp",
+    "team1AlternateLogoUrl": null,
+    "team1DarkUiLogoUrl": null,
+    "team2Id": "cs2-team-14073",
+    "team2Name": "Space",
+    "team2LogoUrl": null,
+    "team2AlternateLogoUrl": null,
+    "team2DarkUiLogoUrl": null
+   },
+   "score": {
+    "team1": null,
+    "team2": null
+   },
+   "currentMapScore": {
+    "team1": 0,
+    "team2": 0
+   },
+   "team1Id": "cs2-team-13667",
+   "team2Id": "cs2-team-14073",
+   "team1Name": "NEXVOID",
+   "team2Name": "Space",
+   "team1Score": null,
+   "team2Score": null,
+   "liveSource": "live",
+   "currentMap": "de_nuke",
+   "currentRound": 1,
+   "roundTimeSeconds": null,
+   "roundTimeLeft": null,
+   "currentScoreCt": 1,
+   "currentScoreT": 0,
+   "latestSnapshotAt": "2026-09-30T03:32:18.090Z",
+   "liveDataAvailable": true,
+   "streamLinks": [
+    {
+     "url": "https://www.youtube.com/watch?v=1HO_3tm6mCI",
+     "label": null,
+     "language": null,
+     "platform": "youtube"
+    }
+   ],
+   "startsAt": "2026-09-30T03:30:00.000Z",
+   "endsAt": null,
+   "lastVerified": "2026-09-30T03:32:18.166Z",
+   "availableSubresources": [
+    "live_state",
+    "snapshots",
+    "streams"
+   ]
+  }
+ ],
+ "meta": {
+  "count": 2,
+  "source": "live",
+  "filteredUnconfirmedLive": 0,
+  "confirmationMaxAgeMs": 45000,
+  "limit": 2,
+  "total": 2,
+  "page": 1,
+  "totalPages": 1,
+  "hasNext": false,
+  "hasPrev": false
+ }
+}

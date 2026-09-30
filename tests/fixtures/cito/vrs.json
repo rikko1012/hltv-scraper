@@ -1,0 +1,95 @@
+{
+ "success": true,
+ "data": [
+  {
+   "id": "74f9b4e4-0aa8-4420-9957-1e2123d8a518",
+   "teamId": "cs2-team-7020",
+   "teamName": "Spirit",
+   "rank": 1,
+   "points": 2041,
+   "change": 0,
+   "region": "Europe",
+   "rankingDate": "2026-09-30T00:00:00.000Z",
+   "syncedAt": "2026-09-30T01:39:48.595Z",
+   "team": {
+    "id": "cs2-team-7020",
+    "name": "Spirit",
+    "slug": "spirit",
+    "teamTag": "SPIRIT",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/608894028d96779c209b2fb4c03da37c.webp",
+    "countryName": "Russia",
+    "countryCode": "RU",
+    "region": "Europe",
+    "lastSyncedAt": "2026-09-30T01:40:40.237Z",
+    "lastVerified": "2026-09-30T01:40:40.237Z",
+    "confidence": "high",
+    "alternateLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/25ac49209b09795f64e76b9800aa5b5c.webp",
+    "darkUiLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/25ac49209b09795f64e76b9800aa5b5c.webp"
+   }
+  },
+  {
+   "id": "d600dfb1-8373-420a-980b-35092f373d14",
+   "teamId": "cs2-team-12468",
+   "teamName": "Legacy",
+   "rank": 2,
+   "points": 1910,
+   "change": 4,
+   "region": "South America",
+   "rankingDate": "2026-09-30T00:00:00.000Z",
+   "syncedAt": "2026-09-30T01:39:48.595Z",
+   "team": {
+    "id": "cs2-team-12468",
+    "name": "Legacy",
+    "slug": "legacy",
+    "teamTag": "LEGACY",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/b2dd3b4f042fdde6c47649ace7587673.webp",
+    "countryName": "Brazil",
+    "countryCode": "BR",
+    "region": "South America",
+    "lastSyncedAt": "2026-09-30T01:40:40.421Z",
+    "lastVerified": "2026-09-30T01:40:40.421Z",
+    "confidence": "high"
+   }
+  },
+  {
+   "id": "51504556-b806-4dc2-a579-034f760b0716",
+   "teamId": "cs2-team-9565",
+   "teamName": "Vitality",
+   "rank": 3,
+   "points": 1895,
+   "change": 2,
+   "region": "Europe",
+   "rankingDate": "2026-09-30T00:00:00.000Z",
+   "syncedAt": "2026-09-30T01:39:48.595Z",
+   "team": {
+    "id": "cs2-team-9565",
+    "name": "Vitality",
+    "slug": "vitality",
+    "teamTag": "VITALITY",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/0cd34febd1ad61ff888f21b55756003b.webp",
+    "countryName": "France",
+    "countryCode": "FR",
+    "region": "Europe",
+    "lastSyncedAt": "2026-09-30T01:40:40.742Z",
+    "lastVerified": "2026-09-30T01:40:40.742Z",
+    "confidence": "high",
+    "alternateLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5e463f9b2347d3aa58794fb8f7ec967.webp",
+    "darkUiLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c5e463f9b2347d3aa58794fb8f7ec967.webp"
+   }
+  }
+ ],
+ "meta": {
+  "count": 3,
+  "total": 348,
+  "page": 1,
+  "limit": 3,
+  "ranking": "vrs",
+  "rankingDate": "2026-09-30",
+  "changeSince": "2026-09-23",
+  "syncedAt": "2026-09-30T01:39:48.595Z",
+  "availability": "available",
+  "totalPages": 116,
+  "hasNext": true,
+  "hasPrev": false
+ }
+}

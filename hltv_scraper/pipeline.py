@@ -231,6 +231,78 @@ def scrape_matches(
     return report
 
 
+class Failsafe:
+    """Backup data source (the Cito API) for when HLTV cannot be scraped.
+
+    Paced for a small quota: listings (rankings, schedule, results) at most every
+    ``every_minutes``, at most ``max_matches`` match backfills per run, and the
+    client itself stops at its reserve. Matches stored from it stay queued and
+    are replaced by HLTV data once HLTV works again.
+    """
+
+    def __init__(self, db, client, every_minutes: float = 240, max_matches: int = 5):
+        self.db, self.client = db, client
+        self.every = every_minutes * 60
+        self.max_matches = max_matches
+        self.matches_used = 0
+
+    def due(self, what: str) -> bool:
+        last = self.db.get_state(f"failsafe:{what}")
+        return last is None or time.time() - float(last) >= self.every
+
+    def listings(self, top: int | None, known: set[int]) -> bool:
+        """Refresh rankings, schedule and results from the backup. False when not due / unavailable."""
+        from .sources.cito import CitoError
+
+        if not self.due("listings") or not self.client.has_budget:
+            log.warning("HLTV unreachable; failsafe listings not due yet (paced to save quota)")
+            return False
+        try:
+            rankings = self.client.rankings(limit=max(top or 0, 100))
+            self.db.save_rankings(rankings)
+            self.db.save_upcoming(self.client.upcoming())
+            names = {t.name.lower() for t in rankings if not top or t.rank <= top} if top else None
+            found = [r for r in self.client.results() if relevant(r, names, known)]
+            log.warning("HLTV unreachable - used the failsafe API: %d ranked teams, %d new results queued "
+                        "(%s requests left this month)", len(rankings), self.db.enqueue(found),
+                        self.client.monthly_remaining)
+        except (CitoError, KeyError, TypeError) as e:
+            log.error("failsafe API failed too: %s", e)
+            return False
+        self.db.set_state("failsafe:listings", str(time.time()))
+        return True
+
+    def match(self, match_id: int) -> bool:
+        """Store one match from the backup. False when not possible."""
+        from .sources.cito import CitoError
+
+        if self.matches_used >= self.max_matches or not self.client.has_budget:
+            return False
+        self.matches_used += 1
+        try:
+            match = self.client.match(match_id)
+        except (CitoError, KeyError, TypeError) as e:  # API error or an unexpected response shape
+            log.warning("failsafe API could not provide match %s: %s", match_id, e)
+            return False
+        issues = validate_match(match, today=date.today())
+        if any(i.severity == RETRY for i in issues):
+            return False  # not complete there either
+        self.db.save_match(match, issues=issues, source="cito")
+        log.warning("match %s stored from the failsafe API (will be replaced by HLTV data later)", match_id)
+        return True
+
+
+def _on_failure(db, failsafe: Failsafe | None):
+    def on_failure(match_id: int, error: str) -> None:
+        if db.match_source(match_id) == "cito":
+            db.mark_fallback(match_id, error)  # already have backup data; retry HLTV later
+        elif failsafe is not None and failsafe.match(match_id):
+            pass
+        else:
+            db.mark_failed(match_id, error)
+    return on_failure
+
+
 def _store(db):
     def on_match(match, html, url, issues):
         db.save_match(match, html, url, issues)
@@ -238,14 +310,14 @@ def _store(db):
 
 
 def scrape_queue(db, fetcher_factory, workers=2, retries=3, backoff=10.0, max_attempts=5, limit=None,
-                 wait_minutes: float = 10) -> ScrapeReport:
+                 wait_minutes: float = 10, failsafe: Failsafe | None = None) -> ScrapeReport:
     """Scrape everything due in the queue: new matches, retries and matches waiting for stats."""
     todo = db.pending(max_attempts=max_attempts, limit=limit)
     if todo:
         log.info("%d matches to scrape (new, retries and waiting for stats)", len(todo))
     return scrape_matches(
         todo, fetcher_factory, _store(db), workers, retries=retries, backoff=backoff,
-        on_failure=db.mark_failed, on_waiting=lambda mid, why: db.mark_waiting(mid, why, wait_minutes),
+        on_failure=_on_failure(db, failsafe), on_waiting=lambda mid, why: db.mark_waiting(mid, why, wait_minutes),
     )
 
 
@@ -263,6 +335,7 @@ def update(
     max_attempts: int = 5,
     limit: int | None = None,
     upcoming: bool = True,
+    failsafe: Failsafe | None = None,
 ) -> ScrapeReport:
     """One full pass: rankings, upcoming schedule, results -> queue -> match pages.
 
@@ -273,19 +346,24 @@ def update(
     """
     reparse_outdated(db)
     revalidate(db)
-    with fetcher_factory() as fetcher:
-        rankings = scrape_rankings(fetcher)
-        db.save_rankings(rankings)
-        log.info("saved %d ranked teams", len(rankings))
-        if upcoming:
-            refresh_upcoming(db, fetcher)
+    try:
+        with fetcher_factory() as fetcher:
+            rankings = scrape_rankings(fetcher)
+            db.save_rankings(rankings)
+            log.info("saved %d ranked teams", len(rankings))
+            if upcoming:
+                refresh_upcoming(db, fetcher)
 
-        team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
-        known = db.known_match_ids() | db.queued_match_ids()
-        found = collect_results(fetcher, team_names, known, max_pages, stop_when_caught_up, start, end)
-        log.info("queued %d new matches", db.enqueue(found))
+            team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
+            known = db.known_match_ids() | db.queued_match_ids()
+            found = collect_results(fetcher, team_names, known, max_pages, stop_when_caught_up, start, end)
+            log.info("queued %d new matches", db.enqueue(found))
+    except Exception:
+        if failsafe is None or not failsafe.listings(top, db.known_match_ids() | db.queued_match_ids()):
+            raise
+        log.exception("HLTV listings failed; continued with the failsafe API")
 
-    report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit)
+    report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit, failsafe=failsafe)
     log.info("done: %d scraped, %d waiting for stats, %d failed",
              len(report.scraped), len(report.waiting), len(report.failed))
     return report
@@ -348,6 +426,7 @@ def watch(
     max_attempts: int = 5,
     stop: threading.Event | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    failsafe: Failsafe | None = None,
 ) -> tuple[int, int]:
     """Continuously follow HLTV: live/upcoming schedule, finished matches, stats.
 
@@ -371,35 +450,45 @@ def watch(
     revalidate(db)
     while not stop.is_set():
         cycle_start = time.monotonic()
+        if failsafe is not None:
+            failsafe.matches_used = 0
         try:
-            with fetcher_factory() as fetcher:
-                if cycle_start - last_rankings >= rankings_every:
-                    rankings = scrape_rankings(fetcher)
-                    db.save_rankings(rankings)
-                    team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
-                    last_rankings = cycle_start
+            try:
+                with fetcher_factory() as fetcher:
+                    if cycle_start - last_rankings >= rankings_every:
+                        rankings = scrape_rankings(fetcher)
+                        db.save_rankings(rankings)
+                        team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
+                        last_rankings = cycle_start
 
-                upcoming = refresh_upcoming(db, fetcher)
-                live_now = {m.match_id: m for m in upcoming if m.live}
-                listed = {m.match_id for m in upcoming}
-                finished = [m for mid, m in live_before.items() if mid not in listed]
-                live_before = live_now
+                    upcoming = refresh_upcoming(db, fetcher)
+                    live_now = {m.match_id: m for m in upcoming if m.live}
+                    listed = {m.match_id for m in upcoming}
+                    finished = [m for mid, m in live_before.items() if mid not in listed]
+                    live_before = live_now
 
-                known = db.known_match_ids() | db.queued_match_ids()
-                just_finished = [
-                    Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
-                    for m in finished
-                    if m.match_id not in known
-                    and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
-                ]
-                if just_finished:
-                    log.info("%d live matches just finished", db.enqueue(just_finished))
-                found = collect_results(fetcher, team_names, known | {r.match_id for r in just_finished},
-                                        max_pages=1)
-                if found:
-                    log.info("queued %d new results", db.enqueue(found))
+                    known = db.known_match_ids() | db.queued_match_ids()
+                    just_finished = [
+                        Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
+                        for m in finished
+                        if m.match_id not in known
+                        and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
+                    ]
+                    if just_finished:
+                        log.info("%d live matches just finished", db.enqueue(just_finished))
+                    found = collect_results(fetcher, team_names, known | {r.match_id for r in just_finished},
+                                            max_pages=1)
+                    if found:
+                        log.info("queued %d new results", db.enqueue(found))
+            except Exception:
+                if failsafe is None or not failsafe.listings(top, db.known_match_ids() | db.queued_match_ids()):
+                    raise
+                log.exception("HLTV listings failed; used the failsafe API")
 
-            scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts, wait_minutes=wait_minutes)
+            report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
+                                  wait_minutes=wait_minutes, failsafe=failsafe)
+            if report.failed and not report.scraped and failsafe is None:
+                raise RuntimeError(f"every match page failed this cycle ({len(report.failed)})")
         except Exception:
             failed += 1
             log.exception("watch cycle failed; trying again next cycle")

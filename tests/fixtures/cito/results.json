@@ -1,0 +1,687 @@
+{
+ "success": true,
+ "data": [
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398326",
+   "eventId": "cs2-event-9410",
+   "eventName": "CROSSFIRE Season 6",
+   "eventSlug": "crossfire-season-6",
+   "stageName": null,
+   "startsAt": "2026-09-30T00:00:00.000Z",
+   "endsAt": "2026-09-30T01:31:51.345Z",
+   "bestOf": 3,
+   "status": "completed",
+   "team1Id": "cs2-team-13857",
+   "team2Id": "cs2-team-6914",
+   "team1Name": "Iowa Stormboar",
+   "team2Name": "Without a Roof",
+   "team1Score": 0,
+   "team2Score": 2,
+   "winnerTeamId": "cs2-team-6914",
+   "lastSyncedAt": "2026-09-30T03:22:59.783Z",
+   "lastVerified": "2026-09-30T03:22:59.783Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9410",
+    "name": "CROSSFIRE Season 6",
+    "slug": "crossfire-season-6",
+    "imageUrl": null,
+    "prizePool": 10000,
+    "currency": "USD",
+    "tier": "A",
+    "prestigeScore": 75,
+    "status": "live",
+    "region": null,
+    "startsAt": "2026-09-15T00:00:00.000Z",
+    "endsAt": "2026-10-11T23:59:59.000Z",
+    "eventId": "cs2-event-9410",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/8cdf74d32db95514d3dc287ea44a5fa4.webp",
+    "bannerImageUrl": null
+   },
+   "team1": {
+    "id": "cs2-team-13857",
+    "name": "Iowa Stormboar",
+    "slug": "iowa-stormboar",
+    "teamTag": "IS",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/c875a66adefc7e50e0b34ba4b97bed5c.webp",
+    "countryName": "United States",
+    "countryCode": "US",
+    "worldRanking": 169
+   },
+   "team2": {
+    "id": "cs2-team-6914",
+    "name": "Without a Roof",
+    "slug": "without-a-roof",
+    "teamTag": "WAR",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/aa31b91c6baddec8f1cd70ccf90a7169.svg",
+    "countryName": "United States",
+    "countryCode": "US",
+    "worldRanking": 90
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398326-map-1",
+     "matchId": "cs2-match-2398326",
+     "mapNumber": 1,
+     "mapName": "Dust2",
+     "status": "completed",
+     "team1Score": 2,
+     "team2Score": 13,
+     "team1Halves": [
+      2,
+      0
+     ],
+     "team2Halves": [
+      10,
+      3
+     ],
+     "winnerTeamId": "cs2-team-6914",
+     "durationRounds": 15,
+     "lastSyncedAt": "2026-09-30T03:23:13.108Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Dust2",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398326-map-2",
+     "matchId": "cs2-match-2398326",
+     "mapNumber": 2,
+     "mapName": "Mirage",
+     "status": "completed",
+     "team1Score": 9,
+     "team2Score": 13,
+     "team1Halves": [
+      7
+     ],
+     "team2Halves": [
+      5
+     ],
+     "winnerTeamId": "cs2-team-6914",
+     "durationRounds": 22,
+     "lastSyncedAt": "2026-09-30T03:23:47.896Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/mirage.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Mirage",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/mirage.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/mirage.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398326-map-3",
+     "matchId": "cs2-match-2398326",
+     "mapNumber": 3,
+     "mapName": "Nuke",
+     "status": "map_not_played",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:23:50.060Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Nuke",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/8cdf74d32db95514d3dc287ea44a5fa4.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": null,
+   "availableSubresources": [
+    "maps"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "live_state",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "played",
+   "resultStatus": "completed",
+   "isForfeit": false,
+   "statsEligible": true,
+   "unavailableReason": null,
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_yet_indexed"
+    }
+   }
+  },
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398579",
+   "eventId": "cs2-event-9425",
+   "eventName": "CCT 2026 South America Series 6",
+   "eventSlug": "cct-2026-south-america-series-6",
+   "stageName": null,
+   "startsAt": "2026-09-29T22:00:00.000Z",
+   "endsAt": "2026-09-29T23:48:51.148Z",
+   "bestOf": 3,
+   "status": "completed",
+   "team1Id": "cs2-team-13938",
+   "team2Id": "cs2-team-13756",
+   "team1Name": "MEIA NOITE",
+   "team2Name": "ALKA",
+   "team1Score": 0,
+   "team2Score": 2,
+   "winnerTeamId": "cs2-team-13756",
+   "lastSyncedAt": "2026-09-30T03:22:58.680Z",
+   "lastVerified": "2026-09-30T03:22:58.680Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9425",
+    "name": "CCT 2026 South America Series 6",
+    "slug": "cct-2026-south-america-series-6",
+    "imageUrl": null,
+    "prizePool": 15000,
+    "currency": "USD",
+    "tier": "B",
+    "prestigeScore": 55,
+    "status": "live",
+    "region": null,
+    "startsAt": "2026-09-22T00:00:00.000Z",
+    "endsAt": "2026-10-04T23:59:59.000Z",
+    "eventId": "cs2-event-9425",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/6576d7901af03eaa076d5fb65af3cc14.webp",
+    "bannerImageUrl": null
+   },
+   "team1": {
+    "id": "cs2-team-13938",
+    "name": "MEIA NOITE",
+    "slug": "meia-noite",
+    "teamTag": "MN",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/965155cff62ce9ac5394a849b0397b9e.webp",
+    "countryName": "Brazil",
+    "countryCode": "BR",
+    "worldRanking": null
+   },
+   "team2": {
+    "id": "cs2-team-13756",
+    "name": "ALKA",
+    "slug": "alka",
+    "teamTag": "ALKA",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/4a8cae4bb78f1e552133a396f44eea7e.webp",
+    "countryName": "Brazil",
+    "countryCode": "BR",
+    "worldRanking": 114
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398579-map-1",
+     "matchId": "cs2-match-2398579",
+     "mapNumber": 1,
+     "mapName": "Nuke",
+     "status": "completed",
+     "team1Score": 7,
+     "team2Score": 13,
+     "team1Halves": [
+      4,
+      3
+     ],
+     "team2Halves": [
+      8,
+      5
+     ],
+     "winnerTeamId": "cs2-team-13756",
+     "durationRounds": 20,
+     "lastSyncedAt": "2026-09-30T03:20:01.150Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Nuke",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/nuke.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398579-map-2",
+     "matchId": "cs2-match-2398579",
+     "mapNumber": 2,
+     "mapName": "Dust2",
+     "status": "completed",
+     "team1Score": 9,
+     "team2Score": 13,
+     "team1Halves": [
+      2,
+      7
+     ],
+     "team2Halves": [
+      10,
+      3
+     ],
+     "winnerTeamId": "cs2-team-13756",
+     "durationRounds": 22,
+     "lastSyncedAt": "2026-09-30T03:20:44.541Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Dust2",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398579-map-3",
+     "matchId": "cs2-match-2398579",
+     "mapNumber": 3,
+     "mapName": "Ancient",
+     "status": "map_not_played",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:20:46.289Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Ancient",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/6576d7901af03eaa076d5fb65af3cc14.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": null,
+   "availableSubresources": [
+    "maps"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "live_state",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "played",
+   "resultStatus": "completed",
+   "isForfeit": false,
+   "statsEligible": true,
+   "unavailableReason": null,
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_yet_indexed"
+    }
+   }
+  },
+  {
+   "entityType": "cs2_match",
+   "id": "cs2-match-2398519",
+   "eventId": "cs2-event-9355",
+   "eventName": "ESL Challenger League Season 52 South America Cup 2",
+   "eventSlug": "esl-challenger-league-season-52-south-america-cup-2",
+   "stageName": null,
+   "startsAt": "2026-09-29T21:00:00.000Z",
+   "endsAt": "2026-09-29T23:09:50.164Z",
+   "bestOf": 3,
+   "status": "completed",
+   "team1Id": "cs2-team-10997",
+   "team2Id": "cs2-team-9686",
+   "team1Name": "Procyon",
+   "team2Name": "Turma do Pagode",
+   "team1Score": 0,
+   "team2Score": 2,
+   "winnerTeamId": "cs2-team-9686",
+   "lastSyncedAt": "2026-09-30T03:31:13.183Z",
+   "lastVerified": "2026-09-30T03:31:13.183Z",
+   "confidence": "high",
+   "event": {
+    "id": "cs2-event-9355",
+    "name": "ESL Challenger League Season 52 South America Cup 2",
+    "slug": "esl-challenger-league-season-52-south-america-cup-2",
+    "imageUrl": null,
+    "prizePool": 17500,
+    "currency": "USD",
+    "tier": "A",
+    "prestigeScore": 80,
+    "status": "live",
+    "region": "South America",
+    "startsAt": "2026-09-22T00:00:00.000Z",
+    "endsAt": "2026-09-29T23:59:59.000Z",
+    "eventId": "cs2-event-9355",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/26b7ff4045ff125bfdc946944e25739d.webp",
+    "bannerImageUrl": null
+   },
+   "team1": {
+    "id": "cs2-team-10997",
+    "name": "Procyon",
+    "slug": "procyon",
+    "teamTag": "PROCYON",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/cb1dc839ffc649c235e380aab45d7e14.webp",
+    "countryName": "Argentina",
+    "countryCode": "AR",
+    "worldRanking": 127
+   },
+   "team2": {
+    "id": "cs2-team-9686",
+    "name": "Turma do Pagode",
+    "slug": "turma-do-pagode",
+    "teamTag": "TDP",
+    "logoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/4e0d0ff2c45c6f233a65c363713eaadd.webp",
+    "countryName": "Brazil",
+    "countryCode": "BR",
+    "worldRanking": 106
+   },
+   "maps": [
+    {
+     "id": "cs2-match-2398519-map-1",
+     "matchId": "cs2-match-2398519",
+     "mapNumber": 1,
+     "mapName": "Dust2",
+     "status": "completed",
+     "team1Score": 10,
+     "team2Score": 13,
+     "team1Halves": [
+      8,
+      2
+     ],
+     "team2Halves": [
+      4,
+      9
+     ],
+     "winnerTeamId": "cs2-team-9686",
+     "durationRounds": 23,
+     "lastSyncedAt": "2026-09-30T03:31:13.635Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Dust2",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/dust2.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398519-map-2",
+     "matchId": "cs2-match-2398519",
+     "mapNumber": 2,
+     "mapName": "Ancient",
+     "status": "completed",
+     "team1Score": 5,
+     "team2Score": 13,
+     "team1Halves": [
+      3,
+      2
+     ],
+     "team2Halves": [
+      9,
+      4
+     ],
+     "winnerTeamId": "cs2-team-9686",
+     "durationRounds": 18,
+     "lastSyncedAt": "2026-09-30T03:31:13.714Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Ancient",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/ancient.png",
+     "resultType": "played",
+     "resultStatus": "completed",
+     "isForfeit": false,
+     "statsEligible": true,
+     "unavailableReason": null,
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "not_yet_indexed"
+      }
+     }
+    },
+    {
+     "id": "cs2-match-2398519-map-3",
+     "matchId": "cs2-match-2398519",
+     "mapNumber": 3,
+     "mapName": "Inferno",
+     "status": "map_not_played",
+     "team1Score": null,
+     "team2Score": null,
+     "team1Halves": null,
+     "team2Halves": null,
+     "winnerTeamId": null,
+     "durationRounds": null,
+     "lastSyncedAt": "2026-09-30T03:31:13.748Z",
+     "mapImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/inferno.png",
+     "pickTeamId": null,
+     "objectiveStats": {
+      "dataAvailable": false,
+      "unavailableReason": "not_yet_indexed",
+      "confidence": {
+       "plants": "high",
+       "defuses": "high",
+       "explosions": "high",
+       "clutchDefuse": "medium"
+      },
+      "teamStats": [],
+      "roundEvents": []
+     },
+     "mapNameCanonical": "Inferno",
+     "imageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/inferno.png",
+     "coverImageUrl": "https://api.citoapi.com/api/v1/public/images/cs2/maps/inferno.png",
+     "resultType": "not_played",
+     "resultStatus": "not_played",
+     "isForfeit": false,
+     "statsEligible": false,
+     "unavailableReason": "map_not_played",
+     "dataAvailability": {
+      "playerStats": {
+       "dataAvailable": false,
+       "unavailableReason": "map_not_played",
+       "message": "This map was listed as a placeholder or was not played, so player stat rows are not expected."
+      }
+     }
+    }
+   ],
+   "eventLogoUrl": "https://api.citoapi.com/api/v1/public/images/cs2/logos/26b7ff4045ff125bfdc946944e25739d.webp",
+   "eventImageUrl": null,
+   "eventBannerImageUrl": null,
+   "availableSubresources": [
+    "maps"
+   ],
+   "unavailableSubresources": [
+    "player_stats",
+    "live_state",
+    "objective_stats"
+   ],
+   "unavailableFields": {},
+   "dataQuality": "complete",
+   "confidenceScore": 0.95,
+   "resultType": "played",
+   "resultStatus": "completed",
+   "isForfeit": false,
+   "statsEligible": true,
+   "unavailableReason": null,
+   "dataAvailability": {
+    "playerStats": {
+     "dataAvailable": false,
+     "unavailableReason": "not_yet_indexed"
+    }
+   }
+  }
+ ],
+ "meta": {
+  "count": 3,
+  "limit": 3,
+  "total": 3,
+  "page": 1,
+  "totalPages": 1,
+  "hasNext": false,
+  "hasPrev": false
+ }
+}
