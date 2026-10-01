@@ -93,3 +93,34 @@ def test_map_names(raw, expected):
 @pytest.mark.parametrize("raw,expected", [("+2.33%", 2.33), ("-1.35%", -1.35), ("76.8%", 76.8), ("-", None), ("1,234", 1234.0)])
 def test_parse_number(raw, expected):
     assert parse_number(raw) == expected
+
+
+def test_match_map_order_and_mapstats_ids(match):
+    from hltv_scraper.models import MapPlayed
+    assert match.maps == [
+        MapPlayed("Overpass", 1, 231120, "/stats/matches/mapstatsid/231120/tyloo-vs-9z"),
+        MapPlayed("Inferno", 2, 231123, "/stats/matches/mapstatsid/231123/9z-vs-tyloo"),
+    ]
+
+
+MAPSTATS = """<table class="stats-table totalstats"><thead><tr><th>Team</th><th>K (hs)</th></tr></thead><tbody>
+<tr><td class="st-player"><a href="/stats/players/20709/r3salt">r3salt</a></td>
+<td class="st-kills traditional-data">17<span class="gtSmartphone-only"> (9)</span></td>
+<td class="st-kills eco-adjusted-data hidden">15<span> (8)</span></td></tr>
+<tr><td class="st-player"><a href="/stats/players/18287/n0rb3r7">n0rb3r7</a></td>
+<td class="st-kills traditional-data">13 (6)</td></tr></tbody></table>
+<table class="stats-table ctstats hidden"><tbody><tr><td class="st-player"><a href="/stats/players/20709/r3salt">r3salt</a></td>
+<td class="st-kills">8 (4)</td></tr></tbody></table>"""
+
+
+def test_mapstats_headshots():
+    from hltv_scraper.models import MapHeadshots
+    from hltv_scraper.parsers import parse_mapstats
+    assert parse_mapstats(MAPSTATS) == [MapHeadshots(20709, 17, 9), MapHeadshots(18287, 13, 6)]
+
+
+def test_mapstats_layout_change_raises():
+    from hltv_scraper.parsers import parse_mapstats
+    from hltv_scraper.parsers.mapstats import MapStatsParseError
+    with pytest.raises(MapStatsParseError):
+        parse_mapstats("<table class='stats-table'><tr><td>nothing</td></tr></table>")

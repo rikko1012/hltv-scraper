@@ -189,7 +189,7 @@ class Database:
                  match.forfeited_maps),
             )
             # A re-save (re-scrape, reparse, HLTV correction) replaces the match's rows wholesale.
-            for table in ("data_issues", "player_stats", "matches"):
+            for table in ("data_issues", "player_stats", "matches", "match_maps"):
                 cur.execute(f"DELETE FROM {table} WHERE matchid = %s", (match.match_id,))
             if issues:
                 execute_values(
@@ -240,6 +240,62 @@ class Database:
                     "kast = EXCLUDED.kast, ekast = EXCLUDED.ekast, rating = EXCLUDED.rating",
                     [(*k, *v) for k, v in stat_rows.items()],
                 )
+            if match.maps:
+                execute_values(
+                    cur,
+                    "INSERT INTO match_maps (matchid, number, mapid, mapstatsid, url) VALUES %s",
+                    [(match.match_id, m.number, self._map_id(cur, m.map), m.mapstats_id, m.mapstats_url)
+                     for m in match.maps],
+                )
+
+    # -- headshots (map-stats pages) ----------------------------------------------
+
+    def headshots_todo(self, limit: int = 80, days: int = 45, max_attempts: int = 5) -> list[tuple]:
+        """Played maps from the last ``days`` whose map-stats page is not stored yet, newest first:
+        (matchid, mapstatsid, url, mapid)."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
+                   FROM match_maps mm
+                   JOIN match_overview mo USING (matchid)
+                   LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid
+                   LEFT JOIN mapstats_status st ON st.mapstatsid = mm.mapstatsid
+                   WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
+                     AND mo.date >= current_date - %s
+                     AND coalesce(st.attempts, 0) < %s AND (st.not_before IS NULL OR st.not_before <= now())
+                   GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
+                   ORDER BY mo.date DESC, mm.matchid DESC, mm.mapstatsid
+                   LIMIT %s""",
+                (days, max_attempts, limit),
+            )
+            return cur.fetchall()
+
+    def map_kills(self, match_id: int, map_id: int) -> dict[int, int]:
+        """Kills per player on one map (all sides) as stored from the match page."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT playerid, k FROM player_stats WHERE matchid = %s AND mapid = %s AND sideid = %s",
+                        (match_id, map_id, SIDE_IDS["total"]))
+            return dict(cur.fetchall())
+
+    def save_headshots(self, match_id: int, mapstats_id: int, rows) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM map_headshots WHERE mapstatsid = %s", (mapstats_id,))
+            execute_values(
+                cur,
+                "INSERT INTO map_headshots (mapstatsid, matchid, playerid, k, hs) VALUES %s",
+                [(mapstats_id, match_id, r.player_id, r.k, r.hs) for r in rows],
+            )
+            cur.execute("DELETE FROM mapstats_status WHERE mapstatsid = %s", (mapstats_id,))
+
+    def mark_headshots_failed(self, mapstats_id: int, error: str, minutes: float = 60) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO mapstats_status (mapstatsid, attempts, last_error, not_before) "
+                "VALUES (%s, 1, %s, now() + make_interval(mins => %s)) "
+                "ON CONFLICT (mapstatsid) DO UPDATE SET attempts = mapstats_status.attempts + 1, "
+                "last_error = EXCLUDED.last_error, not_before = EXCLUDED.not_before, updated_at = now()",
+                (mapstats_id, error[:500], minutes),
+            )
 
     # -- scrape queue & raw page archive ---------------------------------------
 
