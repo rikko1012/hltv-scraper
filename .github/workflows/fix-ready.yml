@@ -61,7 +61,7 @@ jobs:
           started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
           age=$(( $(date -u +%s) - started ))
           echo "last scan: $last (${age}s ago)"
-          if [ "$age" -gt 6000 ] && [ "${last##* }" = completed ]; then
+          if [ "$age" -gt 3600 ] && [ "${last##* }" = completed ]; then
             gh workflow run watch.yml --ref "$MAIN" -f backfill_pages=0
           fi
       - name: Delete the heartbeat branch
