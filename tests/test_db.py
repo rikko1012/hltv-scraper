@@ -232,3 +232,27 @@ def test_queue_shards_split_without_overlap(db):
     shards = [{r.match_id for r in db.pending(shard=(i, 4))} for i in range(4)]
     assert sum(len(s) for s in shards) == 100 and len(set().union(*shards)) == 100
     assert len(db.pending()) == 100
+
+
+def test_map_order_and_headshots(db):
+    from conftest import FakeFetcher
+    from hltv_scraper import pipeline
+
+    seeded(db)
+    assert db.frame("SELECT number, mapstatsid FROM match_maps ORDER BY number").values.tolist() == [[1, 231120], [2, 231123]]
+    todo = db.headshots_todo(days=100000)
+    assert [t[1] for t in todo] == [231120, 231123]
+
+    def page(match_id, map_id, bump=0):
+        rows = "".join(f'<tr><td><a href="/stats/players/{p}/x">x</a></td><td class="st-kills traditional-data">'
+                       f"{k + bump} ({k // 2})</td></tr>" for p, k in db.map_kills(match_id, map_id).items())
+        return f'<table class="stats-table totalstats">{rows}</table>'
+
+    (m1, s1, u1, map1), (m2, s2, u2, map2) = todo
+    pages = {pipeline.HLTV + u1: page(m1, map1), pipeline.HLTV + u2: page(m2, map2, bump=1)}  # map 2 disagrees
+    stored, failed = pipeline.scrape_headshots(db, lambda: FakeFetcher(pages), days=100000)
+    assert (stored, failed) == (1, 1)
+    assert count(db, "map_headshots") == 10
+    assert db.frame("SELECT attempts FROM mapstats_status")["attempts"].tolist() == [1]
+    db.save_match(seeded(db))  # a re-save keeps map order and stored headshots
+    assert count(db, "match_maps") == 2 and count(db, "map_headshots") == 10

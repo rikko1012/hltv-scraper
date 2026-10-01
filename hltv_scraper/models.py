@@ -86,6 +86,25 @@ class PlayerStat:
     rating: float | None = None
 
 
+@dataclass(frozen=True)
+class MapPlayed:
+    """A played map in veto order (number 1 = Map 1) and its map-stats page."""
+
+    map: str
+    number: int
+    mapstats_id: int | None = None
+    mapstats_url: str | None = None
+
+
+@dataclass(frozen=True)
+class MapHeadshots:
+    """One player's kills and headshot kills on one map (from the map-stats page)."""
+
+    player_id: int
+    k: int
+    hs: int
+
+
 @dataclass
 class Match:
     match_id: int
@@ -96,6 +115,7 @@ class Match:
     scores: list[MapScore] = field(default_factory=list)
     player_stats: list[PlayerStat] = field(default_factory=list)
     players: dict[int, str] = field(default_factory=dict)
+    maps: list[MapPlayed] = field(default_factory=list)  # played maps in veto order
     forfeited_maps: int = 0  # maps awarded by forfeit ("Default" on HLTV): count in the series score only
 
 

@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
-from ..models import Match, MapScore, PlayerStat, Team
+from ..models import Match, MapPlayed, MapScore, PlayerStat, Team
 from .common import (
     canonical_map_name,
     map_key,
@@ -52,8 +52,14 @@ def parse_match(html: str, match_id: int) -> Match:
             MapScore(team1.team_id, "All", "total", score1),
             MapScore(team2.team_id, "All", "total", score2),
         ]
-    for holder in soup.select(".mapholder"):
-        match.scores += _map_scores(holder, team1, team2)
+    for number, holder in enumerate(soup.select(".mapholder"), 1):
+        rows = _map_scores(holder, team1, team2)
+        match.scores += rows
+        if rows:  # played: keep its place in the series (Map 1, 2, 3) and its stats page
+            link = holder.select_one('a[href*="/mapstatsid/"]')
+            href = link.get("href") if link else None
+            sid = re.search(r"/mapstatsid/(\d+)", href or "")
+            match.maps.append(MapPlayed(rows[-1].map, number, int(sid.group(1)) if sid else None, href))
         if map_key(text(holder.select_one(".mapname"))) == "default":
             match.forfeited_maps += 1
 

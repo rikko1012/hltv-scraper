@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .browser import Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
-from .parsers import parse_match, parse_rankings, parse_results, parse_upcoming
+from .parsers import parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 from .validate import RETRY, validate_match
 
@@ -231,6 +231,46 @@ def scrape_matches(
     return report
 
 
+HLTV = "https://www.hltv.org"
+
+
+def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 80, days: int = 45,
+                     give_up_after: int = 3) -> tuple[int, int]:
+    """Headshot kills per player and map from the map-stats pages of recently stored matches.
+
+    A page is only stored when its kills match the match page exactly (same 10 players, same
+    kills), so a half-loaded or changed page never writes wrong numbers; it is retried later.
+    Stops early after ``give_up_after`` failures in a row (blocked). Returns (stored, failed).
+    """
+    todo = db.headshots_todo(limit=limit, days=days)
+    if not todo:
+        return 0, 0
+    log.info("headshots: %d map-stats pages to read", len(todo))
+    stored = failed = streak = 0
+    with fetcher_factory() as fetcher:
+        for match_id, mapstats_id, url, map_id in todo:
+            try:
+                rows = parse_mapstats(fetcher.get(url if url.startswith("http") else HLTV + url,
+                                                  wait_for=".stats-table"))
+                kills = db.map_kills(match_id, map_id)
+                got = {r.player_id: r.k for r in rows}
+                if not kills or got != kills:
+                    raise ValueError(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
+                db.save_headshots(match_id, mapstats_id, rows)
+                stored += 1
+                streak = 0
+            except Exception as e:
+                failed += 1
+                streak += 1
+                db.mark_headshots_failed(mapstats_id, _short(e))
+                log.info("headshots %s (match %s) not stored: %s", mapstats_id, match_id, _short(e))
+                if streak >= give_up_after:
+                    log.warning("headshots: %d failures in a row - stopping for this cycle", streak)
+                    break
+    log.info("headshots: %d maps stored, %d failed", stored, failed)
+    return stored, failed
+
+
 class Failsafe:
     """Backup data source (the Cito API) for when HLTV cannot be scraped.
 
@@ -381,6 +421,10 @@ def update(
     report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit, failsafe=failsafe)
     log.info("done: %d scraped, %d waiting for stats, %d failed",
              len(report.scraped), len(report.waiting), len(report.failed))
+    try:
+        scrape_headshots(db, fetcher_factory)
+    except Exception as e:  # headshots are extra: never fail the pass for them
+        log.warning("headshots failed: %s", _short(e))
     return report
 
 
@@ -547,6 +591,10 @@ def watch(
 
             report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
                                   wait_minutes=wait_minutes, failsafe=failsafe)
+            try:
+                scrape_headshots(db, fetcher_factory)
+            except Exception as e:  # headshots are extra: never fail the cycle for them
+                log.warning("headshots failed this cycle: %s", _short(e))
             if report.failed and not report.scraped and failsafe is None:
                 raise RuntimeError(f"every match page failed this cycle ({len(report.failed)})")
             if listings_down:

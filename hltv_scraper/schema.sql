@@ -163,3 +163,32 @@ CREATE TABLE IF NOT EXISTS scraper_state (
 
 -- Maps awarded by forfeit ("Default" on HLTV): part of the series score, no map row.
 ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS forfeited_maps INT NOT NULL DEFAULT 0;
+
+-- Played maps in veto order (number 1 = Map 1) with their map-stats page.
+CREATE TABLE IF NOT EXISTS match_maps (
+    matchid    INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    number     INT NOT NULL,
+    mapid      INT NOT NULL REFERENCES maps (mapid),
+    mapstatsid INT,
+    url        TEXT,
+    PRIMARY KEY (matchid, number)
+);
+
+-- Kills and headshot kills per player and map, from the map-stats pages.
+CREATE TABLE IF NOT EXISTS map_headshots (
+    mapstatsid INT NOT NULL,
+    matchid    INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    playerid   INT NOT NULL,
+    k          INT NOT NULL,
+    hs         INT NOT NULL,
+    PRIMARY KEY (mapstatsid, playerid)
+);
+
+-- Map-stats pages that failed to load or parse: retried later, a few times.
+CREATE TABLE IF NOT EXISTS mapstats_status (
+    mapstatsid INT PRIMARY KEY,
+    attempts   INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    not_before TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
