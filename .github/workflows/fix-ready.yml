@@ -12,7 +12,7 @@ name: fix-ready
 
 on:
   push:
-    branches: ["claude/**", "!claude/hltv-scraper-recreation-t4oiso"]
+    branches: ["claude/dreamy-lovelace**"]  # the routine's own branches only
 
 concurrency:
   group: fix-ready-${{ github.ref }}
@@ -78,7 +78,7 @@ jobs:
         env:
           HLTV_TEST_DSN: host=localhost port=5432 dbname=hltv_test user=postgres password=postgres
         run: |
-          pip install -q -e ".[dev,spreadsheet]"
+          pip install -q -e ".[dev,spreadsheet]" pyyaml
           python -c "import yaml, glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
           pytest -q
       - name: Ask for review
