@@ -1,0 +1,71 @@
+# Writes a plain-file status report to the `status` branch after every run of the
+# other workflows, so the auto-repair routine (which can use git but not the
+# GitHub API) can see what failed and why:
+#   status/<workflow>.md   last run: result, time, link, failed-step log tail
+#   status/alerts.md       open "scraper-alert" issues
+#   status/last-scan.txt   start time (UTC, epoch seconds) of the newest scan
+name: status
+
+on:
+  workflow_run:
+    workflows: [watch, live-check, tests, backfill]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: status
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+  issues: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
+    steps:
+      - name: Build report
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          mkdir -p out/status && cd out
+          if git clone -q --depth 1 --branch status "https://x-access-token:${GH_TOKEN}@github.com/${R}.git" prev 2>/dev/null; then
+            cp -r prev/status/. status/ 2>/dev/null || true
+          fi
+          if [ -n "${RUN_ID:-}" ]; then
+            gh run view "$RUN_ID" -R "$R" --json conclusion,createdAt,url,headSha,event,jobs \
+              --jq '"# \(env.WORKFLOW)\n\n- result: \(.conclusion)\n- started: \(.createdAt)\n- trigger: \(.event)\n- commit: \(.headSha)\n- run: \(.url)\n\n## Jobs\n" + ([.jobs[] | "- \(.name): \(.conclusion)" + ([.steps[] | select(.conclusion == "failure") | " (failed step: \(.name))"] | join(""))] | join("\n"))' \
+              > "status/${WORKFLOW}.md"
+            if [ "$(gh run view "$RUN_ID" -R "$R" --json conclusion --jq .conclusion)" = failure ]; then
+              {
+                printf '\n## Failed step log (last 250 lines)\n\n```\n'
+                gh run view "$RUN_ID" -R "$R" --log-failed 2>&1 | tail -n 250 | sed -E 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]+ //'
+                printf '```\n'
+              } >> "status/${WORKFLOW}.md"
+            fi
+          fi
+          gh run list -R "$R" --workflow watch.yml --limit 1 --json createdAt --jq '.[0].createdAt // ""' \
+            | xargs -r -I{} date -u -d {} +%s > status/last-scan.txt || true
+          {
+            echo "# Open scraper alerts"
+            echo
+            gh issue list -R "$R" --label scraper-alert --state open --json number,title,url \
+              --jq '.[] | "- #\(.number) \(.title) (\(.url))"'
+          } > status/alerts.md
+          printf 'Updated %s by the status workflow.\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > status/README.md
+
+      - name: Publish to the status branch
+        run: |
+          set -euo pipefail
+          cd out/status
+          git init -q -b status
+          mkdir -p status && find . -maxdepth 1 -type f -exec mv {} status/ \;
+          git add -A
+          git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Status $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" status
