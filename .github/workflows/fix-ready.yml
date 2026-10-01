@@ -1,0 +1,104 @@
+# Handles pushes from the auto-repair routine, which works on its own claude/*
+# branch. A person always decides whether a fix goes live:
+#   - fix pushed  -> run the full tests on it; if they pass, open a pull request
+#                    (one tap to merge; GitHub emails you). If GitHub does not
+#                    allow Actions to open pull requests, an alert issue with a
+#                    compare link is opened instead.
+#   - tests fail  -> alert issue; the routine tries again on its next run.
+#   - no changes  -> a "heartbeat" from the routine: start a scan if the last one
+#                    is overdue (GitHub sometimes skips scheduled runs), then
+#                    delete the branch.
+name: fix-ready
+
+on:
+  push:
+    branches: ["claude/**", "!claude/hltv-scraper-recreation-t4oiso"]
+
+concurrency:
+  group: fix-ready-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+  pull-requests: write
+
+env:
+  MAIN: claude/hltv-scraper-recreation-t4oiso
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hltv_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What changed
+        id: diff
+        run: |
+          git fetch -q origin "$MAIN"
+          files=$(git diff --name-only "origin/$MAIN...HEAD")
+          echo "$files"
+          if [ -z "$files" ]; then echo "changes=false" >> "$GITHUB_OUTPUT"; else echo "changes=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Start a scan if the last one is overdue
+        if: steps.diff.outputs.changes == 'false'
+        run: |
+          last=$(gh run list --workflow watch.yml --limit 1 --json createdAt,status \
+                 --jq '.[0] | "\(.createdAt) \(.status)"' || true)
+          started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
+          age=$(( $(date -u +%s) - started ))
+          echo "last scan: $last (${age}s ago)"
+          if [ "$age" -gt 6000 ] && [ "${last##* }" = completed ]; then
+            gh workflow run watch.yml --ref "$MAIN" -f backfill_pages=0
+          fi
+      - name: Delete the heartbeat branch
+        if: steps.diff.outputs.changes == 'false'
+        run: git push -q origin --delete "$GITHUB_REF_NAME" || true
+
+      - uses: actions/setup-python@v5
+        if: steps.diff.outputs.changes == 'true'
+        with:
+          python-version: "3.12"
+      - name: Tests
+        id: tests
+        if: steps.diff.outputs.changes == 'true'
+        env:
+          HLTV_TEST_DSN: host=localhost port=5432 dbname=hltv_test user=postgres password=postgres
+        run: |
+          pip install -q -e ".[dev,spreadsheet]"
+          python -c "import yaml, glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
+          pytest -q
+      - name: Ask for review
+        if: steps.diff.outputs.changes == 'true'
+        run: |
+          bash scripts/alert.sh close fixfailed
+          subject=$(git log -1 --format=%s)
+          details=$(git log --format='- %s' "origin/$MAIN..HEAD")
+          body=$(printf 'The auto-repair routine fixed a scraper problem. The full test suite passed on this change.\n\n%s\n\nMerge it to put the fix live. The next scan picks it up.' "$details")
+          existing=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr comment "$existing" --body "Updated - tests pass again on $(git rev-parse --short HEAD)."
+          elif ! gh pr create --base "$MAIN" --head "$GITHUB_REF_NAME" --title "Auto-repair: $subject" --body "$body"; then
+            printf '%s\n\nGitHub does not let Actions open pull requests in this repository, so open one here and merge it, then close this issue:\n%s/%s/compare/%s...%s\n' \
+              "$body" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$MAIN" "$GITHUB_REF_NAME" > review.md
+            bash scripts/alert.sh open fixready "HLTV scraper: a fix is ready to merge" review.md
+          fi
+
+      - name: Alert when the fix fails its tests
+        if: failure() && steps.tests.outcome == 'failure'
+        run: |
+          printf 'The auto-repair routine pushed a fix on branch `%s`, but it failed the test suite, so it was not offered for merging. The routine will try again on its next run.\n' "$GITHUB_REF_NAME" > body.md
+          bash scripts/alert.sh open fixfailed "HLTV scraper: an automatic fix failed its tests" body.md

@@ -8,7 +8,7 @@ name: status
 
 on:
   workflow_run:
-    workflows: [watch, live-check, tests, backfill]
+    workflows: [watch, live-check, tests, backfill, fix-ready]
     types: [completed]
   workflow_dispatch:
 
