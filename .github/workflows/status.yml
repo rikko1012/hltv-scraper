@@ -2,7 +2,7 @@
 # other workflows, so the auto-repair routine (which can use git but not the
 # GitHub API) can see what failed and why:
 #   status/<workflow>.md   last run: result, time, link, failed-step log tail
-#   status/alerts.md       open "scraper-alert" issues
+#   status/alerts.md       open "scraper-alert" issues and fixes waiting to be merged
 #   status/last-scan.txt   start time (UTC, epoch seconds) of the newest scan
 name: status
 
@@ -20,6 +20,7 @@ permissions:
   contents: write
   actions: read
   issues: read
+  pull-requests: read
 
 jobs:
   report:
@@ -57,6 +58,11 @@ jobs:
             echo
             gh issue list -R "$R" --label scraper-alert --state open --json number,title,url \
               --jq '.[] | "- #\(.number) \(.title) (\(.url))"'
+            echo
+            echo "# Fixes waiting to be merged"
+            echo
+            gh pr list -R "$R" --state open --json number,title,headRefName \
+              --jq '.[] | "- #\(.number) \(.title) (branch \(.headRefName))"'
           } > status/alerts.md
           printf 'Updated %s by the status workflow.\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > status/README.md
 
