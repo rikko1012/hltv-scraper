@@ -249,7 +249,11 @@ offered).
 hltv-scraper props --tz America/New_York -o data/cs2_props.csv
 hltv-scraper props --market headshots
 hltv-scraper props -o data/cs2_props.csv --watch 5   # refresh every 5 minutes
+hltv-scraper props --history data/props              # latest.csv + history.csv (new or moved lines)
 ```
+
+The `props` workflow runs this every hour on GitHub Actions and saves `latest.csv` and
+`history.csv` to the `props-data` branch; a failed run opens a `scraper-alert` issue.
 
 ## GitHub Actions
 

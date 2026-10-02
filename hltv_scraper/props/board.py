@@ -28,3 +28,30 @@ def select(props: list[Prop], sports: list[str] | None = None, esports: bool = F
             if (not wanted or p.sport in wanted) and (not standard_only or p.odds_type == "standard")
             and (not wanted_markets or p.market in wanted_markets)
             and (not maps or p.maps in maps)]
+
+
+HISTORY_KEY = ["line_id", "line", "higher", "lower"]
+
+
+def append_history(df: pd.DataFrame, path, seen_at: str) -> int:
+    """Append lines that are new, or whose line/payouts moved, to the CSV at ``path``.
+
+    Each row gets ``seen_at`` (when the scrape saw it). Returns the number of rows added.
+    """
+    from pathlib import Path
+
+    path = Path(path)
+    rows = df.assign(seen_at=seen_at)
+    if path.exists() and path.stat().st_size:
+        old = pd.read_csv(path, dtype={"line_id": str})
+        last = old.drop_duplicates("line_id", keep="last").set_index("line_id")[HISTORY_KEY[1:]]
+        current = rows.set_index("line_id")[HISTORY_KEY[1:]]
+        common = current.index.intersection(last.index)
+        same = pd.Series(False, index=current.index)
+        same[common] = (current.loc[common].astype(str) == last.loc[common].astype(str)).all(axis=1)
+        rows = rows[~same.reindex(rows["line_id"]).to_numpy()]
+        rows.to_csv(path, mode="a", header=False, index=False, columns=list(old.columns))
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows.to_csv(path, index=False)
+    return len(rows)

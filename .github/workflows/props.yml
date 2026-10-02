@@ -1,0 +1,68 @@
+# Scheduled Underdog CS2 prop snapshot (kills and headshots on Maps 1-2).
+#
+# Saved to the `props-data` branch (separate from the HLTV `data` branch, which
+# the watch workflow replaces on every run):
+#   latest.csv   - the board as of the last run
+#   history.csv  - every line the first time it was seen, plus a new row each
+#                  time its line or payouts moved (`seen_at`, UTC)
+#
+# Cadence: every hour at :41 (the HLTV watch scan starts at :07 on even hours).
+# One run takes about a minute of Actions time (~720 minutes a month).
+# A failed scrape opens a "scraper-alert" issue, closed again on the next good run.
+name: props
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: props
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # props-data branch
+  issues: write    # alerts
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+
+      - name: Restore history from the props-data branch
+        run: |
+          mkdir -p /tmp/props
+          if git fetch --depth 1 origin props-data 2>/dev/null; then
+            git show origin/props-data:history.csv > /tmp/props/history.csv || true
+          else
+            echo "No props-data branch yet - starting a new history."
+          fi
+
+      - name: Scrape Underdog CS2 props
+        id: scrape
+        run: hltv-scraper props --history /tmp/props --tz America/New_York
+
+      - name: Save to the props-data branch
+        run: |
+          cd /tmp/props
+          printf '# Underdog CS2 props\n\nUpdated %s by the props workflow.\n\n- `latest.csv`: current CS2 kills/headshots lines on Maps 1-2 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
+          git init -q -b props-data && git add -A
+          git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Props update $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" props-data
+
+      - name: Alert on failure
+        if: failure()
+        run: |
+          echo "The Underdog CS2 props snapshot failed - Underdog may be down or its API changed. See the run log." > body.md
+          scripts/alert.sh open props "Props scraper: Underdog snapshot failed" body.md
+      - name: Close alert when healthy
+        if: success()
+        run: scripts/alert.sh close props

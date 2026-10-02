@@ -392,7 +392,18 @@ def _props_once(args, tz) -> int:
     props = select(props, SPORTS, standard_only=args.standard_only, markets=markets,
                    maps=None if "all" in args.maps else args.maps)
     log.info("%d lines after filters", len(props))
-    _write(frame(props, tz), args.output)
+    df = frame(props, tz)
+    if args.history:
+        from datetime import datetime, timezone
+
+        from .props.board import append_history
+
+        out = Path(args.history)
+        _write(df, str(out / "latest.csv"))
+        added = append_history(df, out / "history.csv", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
+        log.info("history: %d new or moved lines", added)
+    else:
+        _write(df, args.output)
     return 0
 
 
@@ -571,6 +582,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--standard-only", action="store_true", help="drop alternate-payout lines")
     p.add_argument("--tz", help="time zone for start times, e.g. America/New_York (default: UTC)")
     p.add_argument("--output", "-o", help="CSV file to write (default: print)")
+    p.add_argument("--history", metavar="DIR",
+                   help="write DIR/latest.csv and append new or moved lines to DIR/history.csv")
     p.add_argument("--watch", type=float, metavar="MINUTES", help="keep refreshing every MINUTES")
     p.set_defaults(func=cmd_props)
 

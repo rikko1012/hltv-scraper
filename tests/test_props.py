@@ -107,3 +107,21 @@ def test_props_command_fails_when_underdog_is_unreachable(monkeypatch):
 
     monkeypatch.setattr(underdog, "fetch", blocked)
     assert cli.main(["props"]) == 1
+
+
+def test_props_history_records_new_and_moved_lines_only(monkeypatch, tmp_path):
+    body = copy.deepcopy(UD)
+    monkeypatch.setattr(underdog, "fetch", lambda *a, **k: body)
+    assert cli.main(["props", "--history", str(tmp_path)]) == 0
+    first = (tmp_path / "history.csv").read_text().splitlines()
+    assert first[0].endswith(",seen_at") and len(first) == 1 + 4  # header + 4 CS2 kills lines
+    assert (tmp_path / "latest.csv").read_text().count("\n") == 5
+
+    assert cli.main(["props", "--history", str(tmp_path)]) == 0  # nothing changed
+    assert (tmp_path / "history.csv").read_text().splitlines() == first
+
+    zywoo = next(line for line in body["over_under_lines"] if "ZywOo" in line["over_under"]["title"])
+    zywoo["stat_value"] = "35.5"
+    assert cli.main(["props", "--history", str(tmp_path)]) == 0
+    rows = (tmp_path / "history.csv").read_text().splitlines()
+    assert len(rows) == len(first) + 1 and ",35.5," in rows[-1] and "ZywOo" in rows[-1]
