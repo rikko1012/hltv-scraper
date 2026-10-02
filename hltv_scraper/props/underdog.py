@@ -16,7 +16,14 @@ URL = "https://api.underdogfantasy.com/v1/over_under_lines"
 BOOK = "underdog"
 
 
-def fetch(url: str = URL, timeout: float = 90.0) -> dict:
+# Our sport names -> Underdog's `sport_id`; `?sport_id=CS` returns ~50 KB instead of the ~30 MB board
+SPORT_IDS = {"CS2": "CS", "LOL": "LOL", "VAL": "VAL", "DOTA2": "DOTA2", "COD": "COD", "R6": "R6",
+             "SOCCER": "FIFA"}
+
+
+def fetch(url: str = URL, timeout: float = 90.0, sport: str | None = None) -> dict:
+    if sport:
+        url = f"{url}?sport_id={SPORT_IDS.get(normalize_sport(sport), normalize_sport(sport))}"
     return get_json(url, timeout=timeout, headers={"Origin": "https://underdogfantasy.com",
                                                     "Referer": "https://underdogfantasy.com/"})
 
@@ -90,5 +97,14 @@ def parse(body: dict) -> list[Prop]:
     return props
 
 
-def scrape(url: str = URL) -> list[Prop]:
-    return parse(fetch(url))
+def scrape(sports: list[str] | None = None, url: str = URL) -> list[Prop]:
+    """The whole board, or only ``sports`` (one small request each)."""
+    if not sports:
+        return parse(fetch(url))
+    props, seen = [], set()
+    for sport in sports:
+        for prop in parse(fetch(url, sport=sport)):
+            if prop.line_id not in seen:
+                seen.add(prop.line_id)
+                props.append(prop)
+    return props

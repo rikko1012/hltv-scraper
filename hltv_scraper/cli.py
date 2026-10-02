@@ -375,6 +375,9 @@ def cmd_export(args) -> int:
     return 0
 
 
+SPORTS = ["CS2"]
+
+
 def _props_once(args, tz) -> int:
     from .props import BlockedError as PropsBlocked, prizepicks, underdog
     from .props.board import compare, frame, select
@@ -384,10 +387,9 @@ def _props_once(args, tz) -> int:
     for book in books:
         try:
             if book == "underdog":
-                rows = underdog.scrape()
+                rows = underdog.scrape(SPORTS)
             else:
-                rows = prizepicks.scrape(args.pp_method, league_id=args.pp_league, file=args.pp_file,
-                                         apify_leagues=args.sport or None)
+                rows = prizepicks.scrape(args.pp_method, file=args.pp_file, sports=SPORTS)
         except (PropsBlocked, OSError) as e:
             log.error("%s: %s", book, e)
             failed.append(book)
@@ -395,7 +397,8 @@ def _props_once(args, tz) -> int:
         log.info("%s: %d lines", book, len(rows))
         props += rows
 
-    props = select(props, args.sport, esports=args.esports, standard_only=args.standard_only)
+    markets = None if "all" in args.market else args.market
+    props = select(props, SPORTS, standard_only=args.standard_only, markets=markets)
     log.info("%d lines after filters", len(props))
     if args.dir:
         out = Path(args.dir)
@@ -578,11 +581,10 @@ def build_parser() -> argparse.ArgumentParser:
     _db_args(p)
     p.set_defaults(func=cmd_performance)
 
-    p = sub.add_parser("props", help="pick'em lines from PrizePicks and Underdog (CSV, side-by-side compare)")
+    p = sub.add_parser("props", help="CS2 pick'em lines from PrizePicks and Underdog (CSV, side-by-side compare)")
     p.add_argument("--book", default="all", choices=["all", "prizepicks", "underdog"])
-    p.add_argument("--sport", "-s", action="append", metavar="SPORT",
-                   help="only this sport, repeatable: CS2, LOL, VAL, DOTA2, NFL, NBA, ... (default: all)")
-    p.add_argument("--esports", action="store_true", help="only esports (CS2, LoL, Valorant, Dota 2, CoD, ...)")
+    p.add_argument("--market", "-m", nargs="+", default=["kills", "headshots"], metavar="MARKET",
+                   help="kills, headshots, ... or all (default: kills headshots)")
     p.add_argument("--standard-only", action="store_true",
                    help="drop PrizePicks goblins/demons and Underdog alternate-payout lines")
     p.add_argument("--compare", action="store_true",
@@ -595,8 +597,6 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "apify", "file"],
                    help="auto: plain request, then Apify (if APIFY_API_TOKEN is set), then a Chrome window")
     g.add_argument("--pp-file", metavar="JSON", help="use a projections JSON you saved from your browser")
-    g.add_argument("--pp-league", metavar="LEAGUE",
-                   help="ask PrizePicks for one league only (name like LOL, VAL, NFL, or its number)")
     p.set_defaults(func=cmd_props)
 
     p = sub.add_parser("export", help="dump every table to CSV")

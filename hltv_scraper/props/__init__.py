@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import re
 import time
 import unicodedata
 import urllib.error
@@ -34,6 +35,25 @@ SPORT_ALIASES = {
     "FIFA": "SOCCER", "SOCCER": "SOCCER",
 }
 ESPORTS = {"CS2", "LOL", "VAL", "DOTA2", "COD", "R6", "APEX", "HALO"}
+
+
+MARKETS = {"headshot": "headshots", "kill": "kills", "assist": "assists", "death": "deaths",
+           "fantasy": "fantasy points"}
+
+
+def market_of(stat: str) -> tuple[str, str]:
+    """"Kills on Maps 1+2" / "MAPS 1-2 Kills" -> ("kills", "1-2"); "MAP 3 Headshots" -> ("headshots", "3")."""
+    text = plain(stat).lower()
+    maps = ""
+    found = re.search(r"maps?\s*(\d)((?:\s*[-+]\s*\d)*)", text)
+    if found:
+        numbers = [found.group(1)] + re.findall(r"\d", found.group(2))
+        maps = numbers[0] if len(numbers) == 1 else f"{numbers[0]}-{numbers[-1]}"
+        text = (text[:found.start()] + text[found.end():])
+    for word, market in MARKETS.items():
+        if word in text:
+            return market, maps
+    return re.sub(r"\s+", " ", re.sub(r"\b(on|in|the)\b", " ", text)).strip(), maps
 
 
 def normalize_sport(name: str | None) -> str:
@@ -64,10 +84,18 @@ class Prop:
     start_time: datetime | None  # UTC
     line_id: str
     updated_at: str = ""
+    market: str = ""      # kills | headshots | assists | deaths | fantasy points | <stat>, from `stat`
+    maps: str = ""        # map scope from `stat`: "1-2", "1", "3", "1-3" ("" = whole match)
+
+    def __post_init__(self):
+        if not self.market:
+            self.market, self.maps = market_of(self.stat)
 
     @classmethod
     def columns(cls) -> list[str]:
-        return [f.name for f in fields(cls)]
+        names = [f.name for f in fields(cls) if f.name not in ("market", "maps")]
+        at = names.index("stat") + 1
+        return names[:at] + ["market", "maps"] + names[at:]
 
 
 class BlockedError(RuntimeError):

@@ -9,7 +9,7 @@ from datetime import timezone, tzinfo
 
 import pandas as pd
 
-from . import ESPORTS, Prop, normalize_sport, plain
+from . import ESPORTS, MARKETS, Prop, normalize_sport, plain
 
 log = logging.getLogger(__name__)
 
@@ -43,21 +43,29 @@ def frame(props: list[Prop], tz: tzinfo = timezone.utc) -> pd.DataFrame:
 
 
 def select(props: list[Prop], sports: list[str] | None = None, esports: bool = False,
-           standard_only: bool = False) -> list[Prop]:
+           standard_only: bool = False, markets: list[str] | None = None) -> list[Prop]:
     wanted = {normalize_sport(s) for s in sports or []}
     if esports:
         wanted |= ESPORTS
+    wanted_markets = {m.strip().lower() for m in markets or []}
     return [p for p in props
-            if (not wanted or p.sport in wanted) and (not standard_only or p.odds_type == "standard")]
+            if (not wanted or p.sport in wanted) and (not standard_only or p.odds_type == "standard")
+            and (not wanted_markets or p.market in wanted_markets)]
+
+
+def _key(p: Prop) -> tuple:
+    """Same prop on both books: player + market + map scope (falls back to the full stat name)."""
+    stat = (p.market, p.maps) if p.market in MARKETS.values() else stat_key(p.stat)
+    return p.sport, player_key(p.player), stat
 
 
 def compare(props: list[Prop], tz: tzinfo = timezone.utc) -> pd.DataFrame:
-    """One row per (sport, player, stat) offered on both books with a standard line."""
+    """One row per (player, market, maps) offered on both books with a standard line."""
     by_book: dict[str, dict[tuple, Prop]] = {}
     for p in props:
         if p.odds_type != "standard":
             continue
-        by_book.setdefault(p.book, {})[(p.sport, player_key(p.player), stat_key(p.stat))] = p
+        by_book.setdefault(p.book, {})[_key(p)] = p
     pp, ud = by_book.get("prizepicks", {}), by_book.get("underdog", {})
     rows = []
     for key in pp.keys() & ud.keys():
@@ -67,17 +75,19 @@ def compare(props: list[Prop], tz: tzinfo = timezone.utc) -> pd.DataFrame:
             "sport": a.sport,
             "start_time": start.astimezone(tz).strftime("%Y-%m-%d %H:%M") if start else "",
             "player": a.player or b.player,
-            "team": a.team or b.team,
-            "opponent": b.opponent or a.opponent,
-            "stat": a.stat,
+            # team and opponent from one book: Underdog has full names, PrizePicks codes
+            "team": b.team if b.team else a.team,
+            "opponent": b.opponent if b.team else a.opponent,
+            "market": a.market,
+            "maps": a.maps,
             "prizepicks": a.line,
             "underdog": b.line,
             "diff": round(b.line - a.line, 2),
             "ud_higher": b.higher,
             "ud_lower": b.lower,
         })
-    df = pd.DataFrame(rows, columns=["sport", "start_time", "player", "team", "opponent", "stat",
-                                     "prizepicks", "underdog", "diff", "ud_higher", "ud_lower"])
+    df = pd.DataFrame(rows, columns=["sport", "start_time", "player", "team", "opponent", "market",
+                                     "maps", "prizepicks", "underdog", "diff", "ud_higher", "ud_lower"])
     df["_gap"] = df["diff"].abs()
     return (df.sort_values(["_gap", "sport", "player"], ascending=[False, True, True])
             .drop(columns="_gap").reset_index(drop=True))

@@ -33,8 +33,10 @@ API = "https://api.prizepicks.com/projections"
 APIFY_URL = "https://api.apify.com/v2/acts/zen-studio~prizepicks-player-props/run-sync-get-dataset-items"
 BOOK = "prizepicks"
 # PrizePicks league ids (from github.com/lilfourn/PrizePicksAPI). PrizePicks adds and renumbers
-# leagues - CS2 replaced CSGO (124) under a new number not listed here - so a number can be passed
-# directly too: find it in the `league` entries of a saved projections JSON.
+# leagues - CS2 replaced CSGO (124) under a new number not listed here - so every full board that
+# is read also records the ids it contains in LEAGUE_CACHE; after the first full pull,
+# `--sport CS2` asks PrizePicks for the CS2 league alone.
+LEAGUE_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "hltv-scraper" / "prizepicks_leagues.json"
 LEAGUE_IDS = {
     "PGA": 1, "MLB": 2, "WNBA": 3, "NASCAR": 4, "TENNIS": 5, "MLS": 6, "NBA": 7, "NHL": 8, "NFL": 9,
     "CFL": 11, "MMA": 12, "EPL": 14, "CFB": 15, "CBB": 20, "UCL": 79, "SOCCER": 82, "LOL": 121,
@@ -42,18 +44,43 @@ LEAGUE_IDS = {
 }
 
 
-def resolve_league(name_or_id: str | int | None) -> str | None:
-    """"LoL" / "valorant" / "121" -> "121"; unknown names raise so typos don't scrape everything."""
+def learned_leagues() -> dict[str, int]:
+    try:
+        return {k: int(v) for k, v in json.loads(LEAGUE_CACHE.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def learn_leagues(body: dict) -> None:
+    """Remember the league ids of a full board (``league`` entries in ``included``)."""
+    found = {normalize_sport(plain((r.get("attributes") or {}).get("name"))): int(r["id"])
+             for r in body.get("included") or []
+             if r.get("type") == "league" and str(r.get("id", "")).isdigit()}
+    found.pop("", None)
+    known = learned_leagues()
+    if found and any(known.get(k) != v for k, v in found.items()):
+        try:
+            LEAGUE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            LEAGUE_CACHE.write_text(json.dumps({**known, **found}, indent=1, sort_keys=True))
+        except OSError as e:
+            log.debug("could not save league ids: %s", e)
+
+
+def resolve_league(name_or_id: str | int | None, strict: bool = True) -> str | None:
+    """"LoL" / "valorant" / "121" -> "121". Unknown names raise (``strict``) or give None."""
     if name_or_id in (None, ""):
         return None
     text = str(name_or_id).strip()
     if text.isdigit():
         return text
     key = normalize_sport(text)
-    if key not in LEAGUE_IDS:
+    ids = {**LEAGUE_IDS, **learned_leagues()}
+    if key not in ids:
+        if not strict:
+            return None
         raise ValueError(f"unknown PrizePicks league {text!r}: pass its number "
-                         f"(known: {', '.join(sorted(LEAGUE_IDS))})")
-    return str(LEAGUE_IDS[key])
+                         f"(known: {', '.join(sorted(ids))})")
+    return str(ids[key])
 
 
 HEADERS = {
@@ -105,6 +132,8 @@ def fetch_http(league_id=None, max_pages: int = 10, delay: float = 1.5) -> dict:
         if not isinstance(body.get("data"), list):
             raise BlockedError(f"PrizePicks: unexpected response {str(body)[:200]}")
         pages.append(body)
+        if not league_id:
+            learn_leagues(body)
         page = _next_page(body, page)
         if page:
             time.sleep(delay)
@@ -187,6 +216,13 @@ def parse_apify(rows: list[dict]) -> list[Prop]:
     return props
 
 
+def _browser(league_id) -> dict:
+    body = fetch_browser(league_id)
+    if not league_id:
+        learn_leagues(body)
+    return body
+
+
 def fetch_file(path: str) -> dict:
     return parse_json(Path(path).read_bytes(), path)
 
@@ -251,18 +287,27 @@ def parse(body: dict, include_live: bool = False) -> list[Prop]:
 
 
 def scrape(method: str = "auto", league_id=None, file: str | None = None,
-           apify_leagues: list[str] | None = None) -> list[Prop]:
+           sports: list[str] | None = None) -> list[Prop]:
     """``method``: auto | http | browser | apify | file.
 
     ``auto`` tries the plain request, then Apify (if ``APIFY_API_TOKEN`` is set), then Chrome.
+    With a single sport in ``sports`` and its league id known, only that league is requested.
     """
     if file or method == "file":
         if not file:
             raise ValueError("method 'file' needs a file path")
         body = fetch_file(file)
-        return parse_apify(body) if isinstance(body, list) else parse(body)
+        if isinstance(body, list):
+            return parse_apify(body)
+        learn_leagues(body)
+        return parse(body)
+    if league_id is None and sports and len(sports) == 1:
+        league_id = resolve_league(sports[0], strict=False)
+        if league_id:
+            log.info("PrizePicks: %s only (league %s)", sports[0], league_id)
+    apify_leagues = [normalize_sport(s) for s in sports] if sports else None
     if method == "browser":
-        return parse(fetch_browser(league_id))
+        return parse(_browser(league_id))
     if method == "apify":
         return parse_apify(fetch_apify(apify_leagues))
     try:
@@ -279,7 +324,7 @@ def scrape(method: str = "auto", league_id=None, file: str | None = None,
             log.warning("%s", e)
     log.info("opening a Chrome window for PrizePicks")
     try:
-        return parse(fetch_browser(league_id))
+        return parse(_browser(league_id))
     except Exception as e:
         raise BlockedError(
             f"PrizePicks: every method failed (last: {e}). Open {url()} in your browser, save the page "

@@ -6,7 +6,7 @@ import pytest
 
 from conftest import FIXTURES
 from hltv_scraper import cli
-from hltv_scraper.props import BlockedError, parse_json, prizepicks, underdog
+from hltv_scraper.props import BlockedError, market_of, parse_json, prizepicks, underdog
 from hltv_scraper.props.board import compare, frame, select, stat_key
 
 UD = json.loads((FIXTURES / "props" / "underdog.json").read_text())
@@ -99,10 +99,11 @@ def test_stat_names_match_across_books():
 def test_compare_and_filters():
     props = underdog.parse(UD) + prizepicks.parse(PP)
     df = compare(props)
-    rows = {(r.player, r.stat): r for r in df.itertuples()}
-    zywoo = rows[("ZywOo", "MAPS 1-2 Kills")]
+    rows = {(r.player, r.market, r.maps): r for r in df.itertuples()}
+    zywoo = rows[("ZywOo", "kills", "1-2")]
     assert (zywoo.prizepicks, zywoo.underdog, zywoo.diff) == (36.5, 34.5, -2.0)
-    assert ("donk", "MAPS 1-2 Kills") in rows
+    assert (zywoo.team, zywoo.opponent) == ("Team Vitality", "1w Team")
+    assert ("donk", "kills", "1-2") in rows
     assert df["diff"].abs().is_monotonic_decreasing
 
     esports = select(props, esports=True)
@@ -112,17 +113,33 @@ def test_compare_and_filters():
     assert list(frame(esports).columns)[:4] == ["book", "sport", "league", "player"]
 
 
-def test_props_command(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(underdog, "fetch", lambda *a, **k: UD)
-    monkeypatch.setattr(prizepicks, "fetch_http", lambda *a, **k: PP)
-    assert cli.main(["props", "--esports", "--dir", str(tmp_path), "--tz", "America/New_York"]) == 0
-    assert {f.name for f in tmp_path.iterdir()} == {"prizepicks.csv", "underdog.csv", "compare.csv"}
-    assert "ZywOo" in (tmp_path / "compare.csv").read_text()
-    assert "2026-10-03 07:30" in (tmp_path / "prizepicks.csv").read_text()
+def test_market_and_maps_from_stat():
+    (zywoo,) = by(underdog.parse(UD), "ZywOo")
+    assert (zywoo.market, zywoo.maps) == ("kills", "1-2")
+    pp = prizepicks.parse(PP)
+    assert {(p.market, p.maps) for p in by(pp, "ZywOo")} == {("kills", "1-2"), ("headshots", "1-2")}
+    assert market_of("MAP 3 Headshots") == ("headshots", "3")
+    assert market_of("Kills on Map 1") == ("kills", "1")
 
-    assert cli.main(["props", "--book", "underdog", "--sport", "NFL"]) == 0
+
+def test_props_command_is_cs2_kills_and_headshots(monkeypatch, tmp_path, capsys):
+    asked = []
+    monkeypatch.setattr(underdog, "fetch", lambda *a, sport=None, **k: asked.append(sport) or UD)
+    monkeypatch.setattr(prizepicks, "fetch_http", lambda *a, **k: PP)
+    assert cli.main(["props", "--dir", str(tmp_path), "--tz", "America/New_York"]) == 0
+    assert asked == ["CS2"]  # Underdog is asked for CS only
+    assert {f.name for f in tmp_path.iterdir()} == {"prizepicks.csv", "underdog.csv", "compare.csv"}
+    compared = (tmp_path / "compare.csv").read_text()
+    assert "ZywOo,Team Vitality,1w Team,kills,1-2,36.5,34.5,-2.0" in compared
+    assert "2026-10-03 07:30" in (tmp_path / "prizepicks.csv").read_text()
+    for name in ("prizepicks.csv", "underdog.csv"):
+        text = (tmp_path / name).read_text()
+        assert "Derrick Henry" not in text and "Clear" not in text  # NFL, LoL dropped
+
+    capsys.readouterr()
+    assert cli.main(["props", "--book", "prizepicks", "--market", "headshots"]) == 0
     out = capsys.readouterr().out
-    assert "Derrick Henry" in out and "ZywOo" not in out
+    assert "MAPS 1-2 Headshots" in out and "MAPS 1-2 Kills" not in out
 
 
 def test_props_command_keeps_going_when_one_book_is_blocked(monkeypatch, tmp_path):
@@ -135,3 +152,12 @@ def test_props_command_keeps_going_when_one_book_is_blocked(monkeypatch, tmp_pat
     assert cli.main(["props", "--pp-method", "http", "-o", str(out)]) == 0
     assert "underdog" in out.read_text() and "prizepicks" not in out.read_text()
     assert cli.main(["props", "--book", "prizepicks", "--pp-method", "http"]) == 1
+
+
+def test_prizepicks_learns_league_ids(monkeypatch, tmp_path):
+    monkeypatch.setattr(prizepicks, "LEAGUE_CACHE", tmp_path / "leagues.json")
+    with pytest.raises(ValueError):
+        prizepicks.resolve_league("CS2")
+    prizepicks.learn_leagues(PP)
+    assert prizepicks.resolve_league("CS2") == "265"
+    assert "league_id=265" in prizepicks.url("cs2")
