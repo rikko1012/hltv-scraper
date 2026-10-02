@@ -110,6 +110,26 @@ class FakeDb:
         self.upcoming = matches
 
 
+def test_blocked_page_is_left_for_the_next_run():
+    # seen live: one page Cloudflare kept blocking cost ~21 minutes, because every in-run
+    # retry re-ran all challenge retries; a blocked page now fails fast and is retried next run
+    from hltv_scraper.browser import BlockedError
+
+    class Blocked(FakeFetcher):
+        def get(self, url, wait_for=None):
+            self.requested.append(url)
+            if url == MATCH_URL:
+                raise BlockedError("challenge timeout")
+            return super().get(url, wait_for)
+
+    fetcher = Blocked(pages())
+    db = FakeDb()
+    db.enqueue([pipeline.Result(2394892, "TYLOO", 2, "9z", 1, "", MATCH_URL, "bo3")])
+    report = pipeline.scrape_queue(db, lambda: fetcher, retries=3, backoff=0)
+    assert list(report.failed) == [2394892] and db.failures == {2394892: 1}
+    assert fetcher.requested.count(MATCH_URL) == 1  # no in-run retries
+
+
 def test_update_end_to_end_records_failures():
     # the bo1 page is missing -> reported as failed, the rest still saved
     fetcher = FakeFetcher(pages())

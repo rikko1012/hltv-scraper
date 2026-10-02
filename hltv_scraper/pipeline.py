@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
-from .browser import Fetcher
+from .browser import BlockedError, Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
@@ -187,7 +187,9 @@ def scrape_matches(
                 match = build_match(html, result)
                 break
             except Exception as e:
-                if attempt == retries:
+                # Blocked means every backend already retried the challenge (minutes each);
+                # trying again right away rarely helps, so leave it for the next run.
+                if attempt == retries or isinstance(e, BlockedError):
                     raise
                 log.info("%s: %s - retry %d/%d with a fresh browser", result.match_id, e, attempt + 1, retries)
                 drop_fetcher()
