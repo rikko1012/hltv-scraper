@@ -192,8 +192,11 @@ def fetch_apify(leagues: list[str] | None = None, token: str | None = None, time
     return rows
 
 
-def parse_apify(rows: list[dict]) -> list[Prop]:
-    """Rows from the Apify actor (already flattened: player_name, stat, line, home_team, ...)."""
+def parse_apify(rows: list[dict], league: str = "") -> list[Prop]:
+    """Rows from the Apify actor (already flattened: player_name, stat, line, home_team, ...).
+
+    Rows don't always name their league; ``league`` is used for those (the one that was asked for).
+    """
     props = []
     for row in rows:
         line = to_float(row.get("line"))
@@ -203,9 +206,9 @@ def parse_apify(rows: list[dict]) -> list[Prop]:
         opponent = away if team and team == home else home if team and team == away else ""
         odds_type = str(row.get("odds_tier") or row.get("odds_type") or "standard").lower()
         odds_type = odds_type if odds_type in ("goblin", "demon") else "standard"
-        league = plain(row.get("league") or row.get("league_name") or "")
+        row_league = plain(row.get("league") or row.get("league_name") or "") or league
         props.append(Prop(
-            book=BOOK, sport=normalize_sport(league), league=league,
+            book=BOOK, sport=normalize_sport(row_league), league=row_league,
             player=plain(row.get("player_name") or ""), team=team, opponent=opponent,
             matchup=f"{away} @ {home}" if home and away else "",
             stat=plain(row.get("stat") or ""), line=line, odds_type=odds_type,
@@ -293,23 +296,24 @@ def scrape(method: str = "auto", league_id=None, file: str | None = None,
     ``auto`` tries the plain request, then Apify (if ``APIFY_API_TOKEN`` is set), then Chrome.
     With a single sport in ``sports`` and its league id known, only that league is requested.
     """
+    apify_leagues = [normalize_sport(s) for s in sports] if sports else None
+    one_league = apify_leagues[0] if apify_leagues and len(apify_leagues) == 1 else ""
     if file or method == "file":
         if not file:
             raise ValueError("method 'file' needs a file path")
         body = fetch_file(file)
         if isinstance(body, list):
-            return parse_apify(body)
+            return parse_apify(body, one_league)
         learn_leagues(body)
         return parse(body)
     if league_id is None and sports and len(sports) == 1:
         league_id = resolve_league(sports[0], strict=False)
         if league_id:
             log.info("PrizePicks: %s only (league %s)", sports[0], league_id)
-    apify_leagues = [normalize_sport(s) for s in sports] if sports else None
     if method == "browser":
         return parse(_browser(league_id))
     if method == "apify":
-        return parse_apify(fetch_apify(apify_leagues))
+        return parse_apify(fetch_apify(apify_leagues), one_league)
     try:
         return parse(fetch_http(league_id))
     except BlockedError as e:
@@ -319,7 +323,7 @@ def scrape(method: str = "auto", league_id=None, file: str | None = None,
     if os.environ.get("APIFY_API_TOKEN"):
         log.info("trying the Apify actor")
         try:
-            return parse_apify(fetch_apify(apify_leagues))
+            return parse_apify(fetch_apify(apify_leagues), one_league)
         except BlockedError as e:
             log.warning("%s", e)
     log.info("opening a Chrome window for PrizePicks")

@@ -84,6 +84,16 @@ def test_prizepicks_apify_rows():
     assert (b.odds_type, b.lower) == ("demon", None)
 
 
+def test_apify_rows_without_league_are_kept(monkeypatch, capsys):
+    rows = [{"player_name": "ZywOo", "player_team": "VIT", "home_team": "1WIN", "away_team": "VIT",
+             "line": 36.5, "stat": "MAPS 1-2 Kills", "projection_id": "1"}]
+    asked = []
+    monkeypatch.setattr(prizepicks, "fetch_apify", lambda leagues, *a, **k: asked.append(leagues) or rows)
+    assert cli.main(["props", "--book", "prizepicks", "--pp-method", "apify"]) == 0
+    assert asked == [["CS2"]]
+    assert "ZywOo" in capsys.readouterr().out
+
+
 def test_challenge_page_is_reported_as_blocked():
     with pytest.raises(BlockedError, match="not JSON"):
         parse_json(b"<html><p>Please enable JS and disable any ad blocker</p></html>", "pp")
