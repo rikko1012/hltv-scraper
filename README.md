@@ -257,6 +257,8 @@ hltv-scraper props --esports -d data/props --watch 5               # refresh eve
   (if PrizePicks shows a check, complete it there). Or open the URL in your own browser, save the JSON
   and pass `--pp-file projections.json`. Goblins/demons are kept and tagged in `odds_type`
   (`lower` empty: more only); `--standard-only` drops them and Underdog alt lines.
+  `--pp-league LOL` (or VAL, DOTA2, COD, NFL, NBA, ... or a league number) asks PrizePicks for one
+  league instead of the whole ~20 MB board.
 
 If one book can't be reached the other is still written; the command exits 1 only when every book failed.
 

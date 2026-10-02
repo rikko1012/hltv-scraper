@@ -386,7 +386,7 @@ def _props_once(args, tz) -> int:
             if book == "underdog":
                 rows = underdog.scrape()
             else:
-                rows = prizepicks.scrape(args.pp_method, league_id=args.pp_league_id, file=args.pp_file,
+                rows = prizepicks.scrape(args.pp_method, league_id=args.pp_league, file=args.pp_file,
                                          apify_leagues=args.sport or None)
         except (PropsBlocked, OSError) as e:
             log.error("%s: %s", book, e)
@@ -595,7 +595,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "apify", "file"],
                    help="auto: plain request, then Apify (if APIFY_API_TOKEN is set), then a Chrome window")
     g.add_argument("--pp-file", metavar="JSON", help="use a projections JSON you saved from your browser")
-    g.add_argument("--pp-league-id", help="only this PrizePicks league id")
+    g.add_argument("--pp-league", metavar="LEAGUE",
+                   help="ask PrizePicks for one league only (name like LOL, VAL, NFL, or its number)")
     p.set_defaults(func=cmd_props)
 
     p = sub.add_parser("export", help="dump every table to CSV")

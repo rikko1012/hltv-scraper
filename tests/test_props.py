@@ -64,6 +64,16 @@ def test_prizepicks_pages_are_merged():
     assert prizepicks._next_page({"links": {}, "data": [1]}, 1) is None
 
 
+def test_prizepicks_league_ids():
+    assert prizepicks.resolve_league("valorant") == "159"
+    assert prizepicks.resolve_league("LoL") == "121"
+    assert prizepicks.resolve_league("265") == "265"
+    assert prizepicks.resolve_league(None) is None
+    assert "league_id=174" in prizepicks.url("dota")
+    with pytest.raises(ValueError, match="pass its number"):
+        prizepicks.resolve_league("CS2")
+
+
 def test_prizepicks_apify_rows():
     rows = [{"player_name": "ZywOo", "player_team": "VIT", "home_team": "1WIN", "away_team": "VIT",
              "line": 36.5, "stat": "MAPS 1-2 Kills", "league": "CS2", "odds_tier": "standard",

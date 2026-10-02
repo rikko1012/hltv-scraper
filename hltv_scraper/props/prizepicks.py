@@ -32,6 +32,30 @@ log = logging.getLogger(__name__)
 API = "https://api.prizepicks.com/projections"
 APIFY_URL = "https://api.apify.com/v2/acts/zen-studio~prizepicks-player-props/run-sync-get-dataset-items"
 BOOK = "prizepicks"
+# PrizePicks league ids (from github.com/lilfourn/PrizePicksAPI). PrizePicks adds and renumbers
+# leagues - CS2 replaced CSGO (124) under a new number not listed here - so a number can be passed
+# directly too: find it in the `league` entries of a saved projections JSON.
+LEAGUE_IDS = {
+    "PGA": 1, "MLB": 2, "WNBA": 3, "NASCAR": 4, "TENNIS": 5, "MLS": 6, "NBA": 7, "NHL": 8, "NFL": 9,
+    "CFL": 11, "MMA": 12, "EPL": 14, "CFB": 15, "CBB": 20, "UCL": 79, "SOCCER": 82, "LOL": 121,
+    "F1": 125, "COD": 145, "VAL": 159, "RL": 161, "CRICKET": 162, "AFL": 165, "DOTA2": 174,
+}
+
+
+def resolve_league(name_or_id: str | int | None) -> str | None:
+    """"LoL" / "valorant" / "121" -> "121"; unknown names raise so typos don't scrape everything."""
+    if name_or_id in (None, ""):
+        return None
+    text = str(name_or_id).strip()
+    if text.isdigit():
+        return text
+    key = normalize_sport(text)
+    if key not in LEAGUE_IDS:
+        raise ValueError(f"unknown PrizePicks league {text!r}: pass its number "
+                         f"(known: {', '.join(sorted(LEAGUE_IDS))})")
+    return str(LEAGUE_IDS[key])
+
+
 HEADERS = {
     "Origin": "https://app.prizepicks.com",
     "Referer": "https://app.prizepicks.com/",
@@ -45,7 +69,7 @@ def url(league_id: int | str | None = None, page: int | None = None, per_page: i
     query = {"per_page": per_page, "single_stat": "true", "game_mode": "pickem",
              "include": "new_player,league,stat_type,game"}
     if league_id:
-        query["league_id"] = league_id
+        query["league_id"] = resolve_league(league_id)
     if page:
         query["page"] = page
     return f"{API}?{urlencode(query)}"
