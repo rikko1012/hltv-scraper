@@ -20,6 +20,9 @@ on:
       workers:
         description: "Browsers per machine"
         default: "3"
+      top:
+        description: "Matches between the top N ranked teams"
+        default: "200"
 
 concurrency:
   group: watch
@@ -56,12 +59,12 @@ jobs:
       - run: pip install .
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
-      - name: Queue every top-100 match in the range
+      - name: Queue every top-N match in the range
         run: |
           START=$(date -u -d "${{ inputs.months }} months ago" +%F)
           END=$(date -u +%F)
           echo "Backfilling $START .. $END"
-          hltv-scraper update --browser auto --top 100 --start-date "$START" --end-date "$END" \
+          hltv-scraper update --browser auto --top "${{ inputs.top }}" --start-date "$START" --end-date "$END" \
             --max-pages 0 --no-stop --no-scrape --delay 0.3 0.8
       - name: Shards
         id: shards

@@ -195,9 +195,9 @@ hltv-scraper match https://www.hltv.org/matches/2394892/tyloo-vs-9z-iem-cologne-
 
 # Full incremental update: rankings -> new results -> match stats -> database.
 # Run this on a schedule (cron / GitHub Actions / compose).
-hltv-scraper update --top 100 --max-pages 1 --workers 2
+hltv-scraper update --top 200 --max-pages 1 --workers 2
 
-# Backfill: every match of every team (not just the top 100) in a date range,
+# Backfill: every match of every team (not just the top 200) in a date range,
 # 500 match pages per run - re-run until `hltv-scraper queue` shows nothing pending
 hltv-scraper update --top 0 --start-date 2025-01-01 --end-date 2025-12-31 --max-pages 0 --limit 500
 
