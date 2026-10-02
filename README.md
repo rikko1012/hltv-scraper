@@ -234,35 +234,22 @@ db = Database.from_config()
 db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 ```
 
-## CS2 pick'em lines: PrizePicks and Underdog
+## CS2 pick'em lines (Underdog)
 
-`hltv-scraper props` pulls the CS2 player props (kills and headshots on Maps 1-2 by default;
-`--market` and `--maps` change that) from both apps
-into one CSV format (`book, sport, league, player, team, opponent, matchup, stat, market, maps,
-line, odds_type, higher, lower, start_time, line_id, updated_at`) and lines up the same prop across
-books. `market` (kills / headshots) and `maps` (`1-2`, `1`, `3`, ...) are read from the stat name, so
-"Kills on Maps 1+2" (Underdog) and "MAPS 1-2 Kills" (PrizePicks) are the same prop.
+`hltv-scraper props` pulls Underdog's CS2 player props, kills and headshots on Maps 1-2 by default
+(`--market` and `--maps` change that), from its public API
+(`api.underdogfantasy.com/v1/over_under_lines?sport_id=CS`, ~50 KB, no login or browser).
+Columns: `book, sport, league, player, team, opponent, matchup, stat, market, maps, line, odds_type,
+higher, lower, start_time, line_id, updated_at`. `market` (kills / headshots) and `maps` (`1-2`, `1`,
+`3`, ...) are read from the stat name; `higher`/`lower` are the payout multipliers (`1.0` = standard;
+anything else is an `alt` line, dropped with `--standard-only`; `lower` is empty when only higher is
+offered).
 
 ```bash
-hltv-scraper props --tz America/New_York -d data/props   # prizepicks.csv, underdog.csv, compare.csv
-hltv-scraper props --compare                             # props on both apps, biggest line gap first
-hltv-scraper props --book underdog --market headshots -o ud_hs.csv
-hltv-scraper props -d data/props --watch 5               # refresh every 5 minutes
+hltv-scraper props --tz America/New_York -o data/cs2_props.csv
+hltv-scraper props --market headshots
+hltv-scraper props -o data/cs2_props.csv --watch 5   # refresh every 5 minutes
 ```
-
-- **Underdog**: `api.underdogfantasy.com/v1/over_under_lines?sport_id=CS` returns only the CS2
-  board (~50 KB), no login or browser. `higher`/`lower` are the payout multipliers (`1.0` = standard;
-  anything else is an `alt` line; `lower` is empty when only higher is offered).
-- **PrizePicks**: `api.prizepicks.com/projections`. Bot protection answers 403 to most
-  cloud/datacenter IPs, so `--pp-method auto` (default) tries the plain request (usually fine from a
-  home connection), then a visible Chrome window using its own profile in `~/.prizepicks-chrome`
-  (if PrizePicks shows a check, complete it there). From a server, open the URL in a browser (a phone
-  works), save the page and pass it with `--pp-file projections.json`. The first full board read records PrizePicks' league ids in
-  `~/.cache/hltv-scraper/prizepicks_leagues.json`; after that only the CS2 league is requested.
-  Goblins/demons are kept and tagged in `odds_type` (`lower` empty: more only); `--standard-only`
-  drops them and Underdog alt lines.
-
-If one app can't be reached the other is still written; the command exits 1 only when both failed.
 
 ## GitHub Actions
 
