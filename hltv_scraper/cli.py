@@ -379,40 +379,32 @@ SPORTS = ["CS2"]
 
 
 def _props_once(args, tz) -> int:
-    from .props import BlockedError as PropsBlocked, prizepicks, underdog
-    from .props.board import compare, frame, select
+    from .props import BlockedError as PropsBlocked, underdog
+    from .props.board import frame, select
 
-    books = ["prizepicks", "underdog"] if args.book == "all" else [args.book]
-    props, failed = [], []
-    for book in books:
-        try:
-            if book == "underdog":
-                rows = underdog.scrape(SPORTS)
-            else:
-                rows = prizepicks.scrape(args.pp_method, file=args.pp_file, sports=SPORTS)
-        except (PropsBlocked, OSError) as e:
-            log.error("%s: %s", book, e)
-            failed.append(book)
-            continue
-        log.info("%s: %d lines", book, len(rows))
-        props += rows
-
+    try:
+        props = underdog.scrape(SPORTS)
+    except (PropsBlocked, OSError) as e:
+        log.error("underdog: %s", e)
+        return 1
+    log.info("underdog: %d lines", len(props))
     markets = None if "all" in args.market else args.market
     props = select(props, SPORTS, standard_only=args.standard_only, markets=markets,
                    maps=None if "all" in args.maps else args.maps)
     log.info("%d lines after filters", len(props))
-    if args.dir:
-        out = Path(args.dir)
-        for book in books:
-            if book not in failed:
-                _write(frame([p for p in props if p.book == book], tz), str(out / f"{book}.csv"))
-        if len(books) == 2 and not failed:
-            _write(compare(props, tz), str(out / "compare.csv"))
-    elif args.compare:
-        _write(compare(props, tz), args.output)
+    df = frame(props, tz)
+    if args.history:
+        from datetime import datetime, timezone
+
+        from .props.board import append_history
+
+        out = Path(args.history)
+        _write(df, str(out / "latest.csv"))
+        added = append_history(df, out / "history.csv", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
+        log.info("history: %d new or moved lines", added)
     else:
-        _write(frame(props, tz), args.output)
-    return 1 if len(failed) == len(books) else 0
+        _write(df, args.output)
+    return 0
 
 
 def cmd_props(args) -> int:
@@ -582,24 +574,17 @@ def build_parser() -> argparse.ArgumentParser:
     _db_args(p)
     p.set_defaults(func=cmd_performance)
 
-    p = sub.add_parser("props", help="CS2 pick'em lines from PrizePicks and Underdog (CSV, side-by-side compare)")
-    p.add_argument("--book", default="all", choices=["all", "prizepicks", "underdog"])
+    p = sub.add_parser("props", help="CS2 pick'em lines from Underdog (kills and headshots on Maps 1-2)")
     p.add_argument("--market", "-m", nargs="+", default=["kills", "headshots"], metavar="MARKET",
                    help="kills, headshots, ... or all (default: kills headshots)")
     p.add_argument("--maps", nargs="+", default=["1-2"], metavar="MAPS",
                    help="map scope: 1-2, 1, 2, 3, ... or all (default: 1-2)")
-    p.add_argument("--standard-only", action="store_true",
-                   help="drop PrizePicks goblins/demons and Underdog alternate-payout lines")
-    p.add_argument("--compare", action="store_true",
-                   help="one row per prop offered on both books, biggest line difference first")
+    p.add_argument("--standard-only", action="store_true", help="drop alternate-payout lines")
     p.add_argument("--tz", help="time zone for start times, e.g. America/New_York (default: UTC)")
     p.add_argument("--output", "-o", help="CSV file to write (default: print)")
-    p.add_argument("--dir", "-d", help="write prizepicks.csv, underdog.csv and compare.csv into this folder")
+    p.add_argument("--history", metavar="DIR",
+                   help="write DIR/latest.csv and append new or moved lines to DIR/history.csv")
     p.add_argument("--watch", type=float, metavar="MINUTES", help="keep refreshing every MINUTES")
-    g = p.add_argument_group("PrizePicks")
-    g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "apify", "file"],
-                   help="auto: plain request, then Apify (if APIFY_API_TOKEN is set), then a Chrome window")
-    g.add_argument("--pp-file", metavar="JSON", help="use a projections JSON you saved from your browser")
     p.set_defaults(func=cmd_props)
 
     p = sub.add_parser("export", help="dump every table to CSV")

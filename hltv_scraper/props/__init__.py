@@ -1,7 +1,6 @@
-"""Player prop lines from pick'em apps (PrizePicks, Underdog), read from their public JSON APIs.
+"""Player prop lines from Underdog's pick'em board, read from its public JSON API.
 
-Every book is turned into the same :class:`Prop` row, so the two boards can be put side by
-side (``hltv-scraper props``) and compared line for line.
+Each line becomes one :class:`Prop` row (``hltv-scraper props``).
 """
 
 from __future__ import annotations
@@ -69,7 +68,7 @@ def plain(text: str | None) -> str:
 
 @dataclass
 class Prop:
-    book: str             # prizepicks | underdog
+    book: str             # underdog
     sport: str            # normalized, e.g. CS2, LOL, NFL
     league: str           # the book's own league name
     player: str
@@ -78,7 +77,7 @@ class Prop:
     matchup: str
     stat: str
     line: float
-    odds_type: str        # standard | goblin | demon (PrizePicks); standard | alt (Underdog)
+    odds_type: str        # standard | alt (non-1.0 payout multipliers)
     higher: float | None  # payout multiplier for higher/over (1.0 = standard), None if not offered
     lower: float | None
     start_time: datetime | None  # UTC
