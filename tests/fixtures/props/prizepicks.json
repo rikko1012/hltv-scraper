@@ -1,0 +1,335 @@
+{
+ "data": [
+  {
+   "type": "projection",
+   "id": "1",
+   "attributes": {
+    "line_score": 36.5,
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "start_time": "2026-10-03T07:30:00-04:00",
+    "odds_type": "standard",
+    "status": "pre_game",
+    "description": "1WIN",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_zywoo"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "2",
+   "attributes": {
+    "line_score": 15.5,
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "start_time": "2026-10-03T07:30:00-04:00",
+    "odds_type": "standard",
+    "status": "pre_game",
+    "description": "1WIN",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_zywoo"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "3",
+   "attributes": {
+    "line_score": 31.5,
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "start_time": "2026-10-03T07:30:00-04:00",
+    "odds_type": "goblin",
+    "status": "pre_game",
+    "description": "1WIN",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_zywoo"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "4",
+   "attributes": {
+    "line_score": 38.5,
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "start_time": "2026-10-03T07:30:00-04:00",
+    "odds_type": "standard",
+    "status": "pre_game",
+    "description": "SHIN",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_donk"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "5",
+   "attributes": {
+    "line_score": 95.5,
+    "stat_display_name": "Rush Yards",
+    "stat_type": "Rush Yards",
+    "start_time": "2026-10-04T13:00:00-04:00",
+    "odds_type": "standard",
+    "status": "pre_game",
+    "description": "",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_henry"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "9"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "g1"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "6",
+   "attributes": {
+    "line_score": 120.5,
+    "stat_display_name": "Rush Yards",
+    "stat_type": "Rush Yards",
+    "start_time": "2026-10-04T13:00:00-04:00",
+    "odds_type": "demon",
+    "status": "pre_game",
+    "description": "",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_henry"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "9"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "g1"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "7",
+   "attributes": {
+    "line_score": 1.5,
+    "stat_display_name": "Receptions",
+    "stat_type": "Receptions",
+    "start_time": "2026-10-04T13:00:00-04:00",
+    "odds_type": "standard",
+    "status": "in_game",
+    "description": "",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_henry"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "9"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "g1"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "8",
+   "attributes": {
+    "line_score": 0,
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "start_time": "2026-10-03T05:00:00-04:00",
+    "odds_type": "standard",
+    "status": "pre_game",
+    "description": "",
+    "is_promo": false,
+    "adjusted_odds": null,
+    "updated_at": "2026-10-02T12:00:00-04:00"
+   },
+   "relationships": {
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "p_niko"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "type": "new_player",
+   "id": "p_zywoo",
+   "attributes": {
+    "display_name": "ZywOo",
+    "team": "VIT",
+    "league": "CS2",
+    "combo": false
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "p_donk",
+   "attributes": {
+    "display_name": "donk",
+    "team": "TS",
+    "league": "CS2"
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "p_henry",
+   "attributes": {
+    "display_name": "Derrick Henry",
+    "team": "BAL",
+    "league": "NFL"
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "p_niko",
+   "attributes": {
+    "display_name": "NiKo",
+    "team": "FAL",
+    "league": "CS2"
+   }
+  },
+  {
+   "type": "league",
+   "id": "265",
+   "attributes": {
+    "name": "CS2"
+   }
+  },
+  {
+   "type": "league",
+   "id": "9",
+   "attributes": {
+    "name": "NFL"
+   }
+  },
+  {
+   "type": "game",
+   "id": "g1",
+   "attributes": {
+    "metadata": {
+     "game_info": {
+      "teams": {
+       "home": {
+        "abbreviation": "BAL"
+       },
+       "away": {
+        "abbreviation": "TEN"
+       }
+      }
+     }
+    }
+   }
+  }
+ ],
+ "links": {},
+ "meta": {}
+}

@@ -1,0 +1,2658 @@
+{
+ "appearances": [
+  {
+   "id": "9e09dbb8-3f69-4c05-b888-d2e504bb202f",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 230409,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "6c6e4320-34e1-4dee-aab8-7b3a48398a09",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "sort_by": -68,
+   "team_id": "ab009807-180c-431a-99bc-4d3b10afad3d",
+   "type": "Player"
+  },
+  {
+   "id": "f69937d0-8369-489f-9ee4-b6489d9ae490",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 232831,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "9dae94dd-91ab-4f73-87e2-ee7dc04f97f7",
+   "position_id": "2a0bd551-81e3-4a35-9b0a-2f3cf320aaed",
+   "sort_by": -3,
+   "team_id": "367bbdcb-ad41-4c08-ade8-e6a8b24ae628",
+   "type": "Player"
+  },
+  {
+   "id": "b719e7fa-e973-4097-ae20-f73ceddc42fd",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 1201,
+   "match_type": "Series",
+   "multiple_picks_allowed": true,
+   "player_id": "fa5b03cd-b8c1-4b1f-8ce7-bf1da13c0744",
+   "position_id": "381a11a1-1499-5082-ba05-6cb1acaf962c",
+   "sort_by": 815285,
+   "team_id": "e142b705-dd0a-4803-8cde-a35788a65341",
+   "type": "Player"
+  },
+  {
+   "id": "291f33fa-ee5f-49fe-b2d7-9933564cf3d2",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 179064,
+   "match_type": "Game",
+   "multiple_picks_allowed": true,
+   "player_id": "2f7ab04c-3b04-4874-be0e-2a7ea0c59788",
+   "position_id": "540bb60e-ece4-5478-b5b1-4acd97db8102",
+   "sort_by": -1068,
+   "team_id": "530518ed-91db-57c4-9077-27cc0dd9a293",
+   "type": "Player"
+  },
+  {
+   "id": "a7935352-c5d2-4d00-8e26-b97c87112c27",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 230405,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "9721d9cd-667d-4034-a7f6-93111de0977f",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "sort_by": -17,
+   "team_id": "a71094a9-02e2-466d-9e56-c9ec1286bcb4",
+   "type": "Player"
+  },
+  {
+   "id": "64d1ba8a-f969-4c24-be86-dee130db4433",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 230404,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "0917f3d4-ebff-4df6-ab23-09b60210ae01",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "sort_by": -43,
+   "team_id": "e4a60d14-0223-4aa9-af8a-2467e51f7076",
+   "type": "Player"
+  },
+  {
+   "id": "492b86a3-9ea3-4398-8140-4323cdc1f81e",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 179060,
+   "match_type": "Game",
+   "multiple_picks_allowed": true,
+   "player_id": "6691d6ae-d453-45d2-9604-4120271a1259",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "sort_by": -2622,
+   "team_id": "5ce78c37-b02c-52da-9e4f-fcd65b6ccb76",
+   "type": "Player"
+  },
+  {
+   "id": "2f71e90e-a4c9-4a2e-88b5-366d92beccb5",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 313769,
+   "match_type": "SoloGame",
+   "multiple_picks_allowed": false,
+   "player_id": "4f9b2ed7-c4c0-45c7-8649-5e98573085e1",
+   "position_id": "86d2b5d6-cce4-4bbe-9873-a048eb96559d",
+   "sort_by": -374,
+   "team_id": null,
+   "type": "Player"
+  },
+  {
+   "id": "cb1080e3-1ce1-4e37-810e-ea7c712b3b28",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 230403,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "89f11952-5ba8-4655-94c5-3e82d127058b",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "sort_by": -130,
+   "team_id": "b6ebf7b7-3253-4087-8ed9-436224edcfeb",
+   "type": "Player"
+  },
+  {
+   "id": "9e357c76-abf9-4062-9ef0-6981d188e51f",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 178613,
+   "match_type": "Game",
+   "multiple_picks_allowed": true,
+   "player_id": "8b9ad544-0e96-4b38-9b59-c293e3aadf39",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "sort_by": -18320,
+   "team_id": "f11f1cf1-9933-5203-8181-95020ee64399",
+   "type": "Player"
+  },
+  {
+   "id": "e4aae2c9-f3ac-4901-b9ba-a2a242d837f7",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 232831,
+   "match_type": "Game",
+   "multiple_picks_allowed": false,
+   "player_id": "812ef0d6-43b9-404b-bf74-1b6e6244930b",
+   "position_id": "2a0bd551-81e3-4a35-9b0a-2f3cf320aaed",
+   "sort_by": 910351,
+   "team_id": "367bbdcb-ad41-4c08-ade8-e6a8b24ae628",
+   "type": "Player"
+  },
+  {
+   "id": "3234b25e-b2aa-46c7-b10b-d052f162fd8b",
+   "badges": [],
+   "lineup_status_id": null,
+   "match_id": 179009,
+   "match_type": "Game",
+   "multiple_picks_allowed": true,
+   "player_id": "e9fdd9a9-7652-4f39-b790-071e2839f862",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "sort_by": -47422,
+   "team_id": "01bfe9d5-f671-57ed-aa60-249fcca9267c",
+   "type": "Player"
+  }
+ ],
+ "games": [
+  {
+   "id": 179009,
+   "abbreviated_title": "TEN @ BAL",
+   "away_team_id": "f96aa8db-21c2-5b86-b49d-7e64b4eda61d",
+   "away_team_score": 0,
+   "full_team_names_title": "Tennessee Titans @ Baltimore Ravens",
+   "hide_scoreboard": false,
+   "home_team_id": "01bfe9d5-f671-57ed-aa60-249fcca9267c",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sun 01:00pm",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": true,
+   "pre_game_data": {
+    "venue": {
+     "name": "M&T Bank Stadium",
+     "type": "outdoor"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    },
+    "broadcasts": [
+     "CBS"
+    ]
+   },
+   "rank": 15,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-04T17:00:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-04T13:00:00-04:00",
+    "broadcasts": [
+     "CBS"
+    ],
+    "venue": {
+     "name": "M&T Bank Stadium",
+     "type": "outdoor"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    }
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "Titans @ Ravens",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "NFL",
+   "sport_name": "NFL",
+   "status": "scheduled",
+   "title": "TEN @ BAL",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-09-28T16:58:01Z",
+   "year": 2026
+  },
+  {
+   "id": 179060,
+   "abbreviated_title": "KC @ LV",
+   "away_team_id": "a6f458f4-5078-56e4-a839-af96f1191314",
+   "away_team_score": 0,
+   "full_team_names_title": "Kansas City Chiefs @ Las Vegas Raiders",
+   "hide_scoreboard": false,
+   "home_team_id": "5ce78c37-b02c-52da-9e4f-fcd65b6ccb76",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sun 04:25pm",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": true,
+   "pre_game_data": {
+    "venue": {
+     "name": "Allegiant Stadium",
+     "type": "dome"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    },
+    "broadcasts": [
+     "CBS"
+    ]
+   },
+   "rank": 21,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-04T20:25:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-04T16:25:00-04:00",
+    "broadcasts": [
+     "CBS"
+    ],
+    "venue": {
+     "name": "Allegiant Stadium",
+     "type": "dome"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    }
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "Chiefs @ Raiders",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "NFL",
+   "sport_name": "NFL",
+   "status": "scheduled",
+   "title": "KC @ LV",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-09-30T17:49:27Z",
+   "year": 2026
+  },
+  {
+   "id": 179064,
+   "abbreviated_title": "ATL @ NO",
+   "away_team_id": "8699a914-7d44-5a36-b7a6-2063d3ea761f",
+   "away_team_score": 0,
+   "full_team_names_title": "Atlanta Falcons @ New Orleans Saints",
+   "hide_scoreboard": false,
+   "home_team_id": "530518ed-91db-57c4-9077-27cc0dd9a293",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Mon 08:15pm",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": true,
+   "pre_game_data": {
+    "venue": {
+     "name": "Caesars Superdome",
+     "type": "dome"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    },
+    "broadcasts": [
+     "ESPN"
+    ]
+   },
+   "rank": 29,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-06T00:15:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-05T20:15:00-04:00",
+    "broadcasts": [
+     "ESPN"
+    ],
+    "venue": {
+     "name": "Caesars Superdome",
+     "type": "dome"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    }
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "Falcons @ Saints",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "NFL",
+   "sport_name": "NFL",
+   "status": "scheduled",
+   "title": "ATL @ NO",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-09-28T16:58:36Z",
+   "year": 2026
+  },
+  {
+   "id": 178613,
+   "abbreviated_title": "IND @ WAS",
+   "away_team_id": "f11f1cf1-9933-5203-8181-95020ee64399",
+   "away_team_score": 0,
+   "full_team_names_title": "Indianapolis Colts @ Washington Commanders",
+   "hide_scoreboard": false,
+   "home_team_id": "a6d8dc19-daaf-5798-a8f2-df7f9fc9eecd",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sun 09:30am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": "NFL London Game",
+   "period": 0,
+   "play_by_play_available": true,
+   "pre_game_data": {
+    "venue": {
+     "name": "Tottenham Hotspur Stadium",
+     "type": "outdoor"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    },
+    "broadcasts": [
+     "NFL Network"
+    ]
+   },
+   "rank": 4,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-04T13:30:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-04T09:30:00-04:00",
+    "broadcasts": [
+     "NFL Network"
+    ],
+    "venue": {
+     "name": "Tottenham Hotspur Stadium",
+     "type": "outdoor"
+    },
+    "weather": {
+     "condition": null,
+     "temperature": null
+    },
+    "matchup_text": "NFL London Game"
+   },
+   "scoreboard_data": {
+    "down": null,
+    "progress": null,
+    "away_team": {
+     "timeouts_left": 0
+    },
+    "home_team": {
+     "timeouts_left": 0
+    },
+    "yard_line": null,
+    "possession": null,
+    "yards_to_go": null,
+    "team_yard_line": null,
+    "total_timeouts": 3,
+    "yard_line_team": null,
+    "drive_start_team_id": null,
+    "drive_start_drive_id": null,
+    "drive_start_yard_line": null
+   },
+   "season_type": "regular",
+   "short_title": "Colts @ Commanders",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "NFL",
+   "sport_name": "NFL",
+   "status": "scheduled",
+   "title": "IND @ WAS",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-10-02T04:12:40Z",
+   "year": 2026
+  },
+  {
+   "id": 230404,
+   "abbreviated_title": "1WIN vs VIT",
+   "away_team_id": "e2ac52f1-5269-46fd-aad4-f84002aa78f7",
+   "away_team_score": 0,
+   "full_team_names_title": "1w Team vs Team Vitality",
+   "hide_scoreboard": true,
+   "home_team_id": "e4a60d14-0223-4aa9-af8a-2467e51f7076",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sat 07:30am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": false,
+   "pre_game_data": null,
+   "rank": 99,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-03T11:30:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T07:30:00-04:00"
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "1w Team vs Team Vitality",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "CS",
+   "sport_name": "CS2",
+   "status": "scheduled",
+   "title": "1w Team vs Team Vitality",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-10-01T17:12:07Z",
+   "year": 2026
+  },
+  {
+   "id": 230403,
+   "abbreviated_title": "SHIN vs TS",
+   "away_team_id": "b39ed654-888d-40ab-ba60-4ff63be8c61b",
+   "away_team_score": 0,
+   "full_team_names_title": "ShindeN vs Team Spirit",
+   "hide_scoreboard": true,
+   "home_team_id": "b6ebf7b7-3253-4087-8ed9-436224edcfeb",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sat 07:30am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": false,
+   "pre_game_data": null,
+   "rank": 99,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-03T11:30:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T07:30:00-04:00"
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "ShindeN vs Team Spirit",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "CS",
+   "sport_name": "CS2",
+   "status": "scheduled",
+   "title": "ShindeN vs Team Spirit",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-10-01T17:13:07Z",
+   "year": 2026
+  },
+  {
+   "id": 230409,
+   "abbreviated_title": "AUR vs 9Z",
+   "away_team_id": "ab009807-180c-431a-99bc-4d3b10afad3d",
+   "away_team_score": 0,
+   "full_team_names_title": "Aurora Gaming vs 9z Team",
+   "hide_scoreboard": true,
+   "home_team_id": "4765731c-83e3-4b05-b3d7-4a37a4c1abad",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sat 10:00am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": false,
+   "pre_game_data": null,
+   "rank": 99,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-03T14:00:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T10:00:00-04:00"
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "Aurora Gaming vs 9z Team",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "CS",
+   "sport_name": "CS2",
+   "status": "scheduled",
+   "title": "Aurora Gaming vs 9z Team",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-09-30T23:23:09Z",
+   "year": 2026
+  },
+  {
+   "id": 230405,
+   "abbreviated_title": "FAL vs TYLOO",
+   "away_team_id": "a71094a9-02e2-466d-9e56-c9ec1286bcb4",
+   "away_team_score": 0,
+   "full_team_names_title": "Team Falcons vs TyLoo",
+   "hide_scoreboard": true,
+   "home_team_id": "9d4d3327-cbac-4913-aef9-0d91ec236f70",
+   "home_team_score": 0,
+   "manually_created": false,
+   "match_progress": "Sat 05:00am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "play_by_play_available": false,
+   "pre_game_data": null,
+   "rank": 99,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-03T09:00:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T05:00:00-04:00"
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "Team Falcons vs TyLoo",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "CS",
+   "sport_name": "CS2",
+   "status": "scheduled",
+   "title": "Team Falcons vs TyLoo",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-10-01T15:10:20Z",
+   "year": 2026
+  },
+  {
+   "id": 232831,
+   "abbreviated_title": "FOX @ VIT",
+   "away_team_id": "367bbdcb-ad41-4c08-ade8-e6a8b24ae628",
+   "away_team_score": 0,
+   "full_team_names_title": "BNK FearX @ Team Vitality",
+   "hide_scoreboard": true,
+   "home_team_id": "36b3f85e-f37c-4b3a-b2a3-c85a96a63c07",
+   "home_team_score": 0,
+   "manually_created": true,
+   "match_progress": "Sat 07:00am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "secondary",
+     "dark_mode": "secondary"
+    }
+   },
+   "matchup_text": "",
+   "period": 0,
+   "play_by_play_available": false,
+   "pre_game_data": null,
+   "rank": 99,
+   "rescheduled_from": null,
+   "scheduled_at": "2026-10-03T11:00:00Z",
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T07:00:00-04:00"
+   },
+   "scoreboard_data": null,
+   "season_type": "regular",
+   "short_title": "BFX @ VIT",
+   "sport_group_id": null,
+   "sport_group_name": null,
+   "sport_id": "LOL",
+   "sport_name": "LoL",
+   "status": "scheduled",
+   "title": "BNK FEARX vs. Team Vitality",
+   "title_suffix": null,
+   "type": "Game",
+   "updated_at": "2026-09-30T02:45:18Z",
+   "year": 2026
+  }
+ ],
+ "solo_games": [
+  {
+   "id": 313769,
+   "abbreviated_title": "Shang vs Zverev",
+   "away_player_id": "ca8407d7-cb12-4cbb-ad7e-4fadf5d40dbf",
+   "away_player_name": "Juncheng Shang",
+   "competition_id": "3c7cd2fd-1cc8-440b-a015-c9e8f1b5675f",
+   "competition_name": null,
+   "full_title": "Shang vs Zverev",
+   "hide_scoreboard": false,
+   "home_player_id": "4f9b2ed7-c4c0-45c7-8649-5e98573085e1",
+   "home_player_name": "(1) Alexander Zverev",
+   "manually_created": false,
+   "match_progress": "Sat 07:00am",
+   "matchup_color_roles": {
+    "home": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    },
+    "away": {
+     "light_mode": "primary",
+     "dark_mode": "primary"
+    }
+   },
+   "matchup_text": null,
+   "period": 0,
+   "pre_game_data": {
+    "round": "round_of_16",
+    "venue": {
+     "name": "Capital Group Diamond"
+    },
+    "broadcasts": [],
+    "round_display": "Round of 16"
+   },
+   "rank": 99,
+   "scheduled_at": "2026-10-03T11:00:00Z",
+   "score": null,
+   "scoreboard": {
+    "state": "pregame",
+    "scheduled_at": "2026-10-03T07:00:00-04:00",
+    "broadcasts": [],
+    "venue": {
+     "name": "Capital Group Diamond"
+    },
+    "round": "Round of 16"
+   },
+   "scoreboard_data": null,
+   "short_title": "Shang vs Zverev",
+   "sport_group_id": "96cde00c-1706-49b0-9493-b1e588b5b679",
+   "sport_group_name": "ATP Beijing",
+   "sport_id": "TENNIS",
+   "sport_name": "Tennis",
+   "sport_tournament_round_id": null,
+   "status": "scheduled",
+   "title": "Shang vs Zverev",
+   "type": "SoloGame",
+   "updated_at": "2026-10-02T10:00:16Z"
+  }
+ ],
+ "players": [
+  {
+   "id": "6c6e4320-34e1-4dee-aab8-7b3a48398a09",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=6c6e4320-34e1-4dee-aab8-7b3a48398a09",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=6c6e4320-34e1-4dee-aab8-7b3a48398a09&tab_id=picks"
+   },
+   "country": "",
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "first_name": "",
+   "image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "jersey_number": "",
+   "last_name": "XANTARES",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "position_display_name": "Gamer",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "position_name": "Gamer",
+   "sport_id": "CS",
+   "team_id": "ab009807-180c-431a-99bc-4d3b10afad3d"
+  },
+  {
+   "id": "9dae94dd-91ab-4f73-87e2-ee7dc04f97f7",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=9dae94dd-91ab-4f73-87e2-ee7dc04f97f7",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=9dae94dd-91ab-4f73-87e2-ee7dc04f97f7&tab_id=picks"
+   },
+   "country": "",
+   "dark_image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "first_name": "",
+   "image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "jersey_number": "",
+   "last_name": "Raptor",
+   "light_image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "position_display_name": "Gamer",
+   "position_id": "2a0bd551-81e3-4a35-9b0a-2f3cf320aaed",
+   "position_name": "Gamer",
+   "sport_id": "LOL",
+   "team_id": "367bbdcb-ad41-4c08-ade8-e6a8b24ae628"
+  },
+  {
+   "id": "fa5b03cd-b8c1-4b1f-8ce7-bf1da13c0744",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=fa5b03cd-b8c1-4b1f-8ce7-bf1da13c0744",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=fa5b03cd-b8c1-4b1f-8ce7-bf1da13c0744&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/nba/20251021_04-6c60282d-165a-4cba-8e5a-4f2d9d4c5905.png",
+   "first_name": "Giannis",
+   "image_url": "https://assets.underdogfantasy.com/player-images/nba/20251021_04-6c60282d-165a-4cba-8e5a-4f2d9d4c5905.png",
+   "jersey_number": "7",
+   "last_name": "Antetokounmpo",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/nba/20251021_04-6c60282d-165a-4cba-8e5a-4f2d9d4c5905.png",
+   "position_display_name": "Power Forward",
+   "position_id": "381a11a1-1499-5082-ba05-6cb1acaf962c",
+   "position_name": "PF",
+   "sport_id": "NBA",
+   "team_id": "4ea17ce5-80e9-47b3-9955-2729a02bbe92"
+  },
+  {
+   "id": "2f7ab04c-3b04-4874-be0e-2a7ea0c59788",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=2f7ab04c-3b04-4874-be0e-2a7ea0c59788",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=2f7ab04c-3b04-4874-be0e-2a7ea0c59788&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260818_22-0226b03b-f91d-4223-9813-9fcd2e9c3acc.png",
+   "first_name": "Juwan",
+   "image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260818_22-0226b03b-f91d-4223-9813-9fcd2e9c3acc.png",
+   "jersey_number": "83",
+   "last_name": "Johnson",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260818_22-0226b03b-f91d-4223-9813-9fcd2e9c3acc.png",
+   "position_display_name": "Tight End",
+   "position_id": "540bb60e-ece4-5478-b5b1-4acd97db8102",
+   "position_name": "TE",
+   "sport_id": "NFL",
+   "team_id": "530518ed-91db-57c4-9077-27cc0dd9a293"
+  },
+  {
+   "id": "9721d9cd-667d-4034-a7f6-93111de0977f",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=9721d9cd-667d-4034-a7f6-93111de0977f",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=9721d9cd-667d-4034-a7f6-93111de0977f&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "first_name": null,
+   "image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "jersey_number": null,
+   "last_name": "NiKo",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "position_display_name": "Gamer",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "position_name": "Gamer",
+   "sport_id": "CS",
+   "team_id": "a71094a9-02e2-466d-9e56-c9ec1286bcb4"
+  },
+  {
+   "id": "0917f3d4-ebff-4df6-ab23-09b60210ae01",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=0917f3d4-ebff-4df6-ab23-09b60210ae01",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=0917f3d4-ebff-4df6-ab23-09b60210ae01&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "first_name": null,
+   "image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "jersey_number": null,
+   "last_name": "ZywOo",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "position_display_name": "Gamer",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "position_name": "Gamer",
+   "sport_id": "CS",
+   "team_id": "e4a60d14-0223-4aa9-af8a-2467e51f7076"
+  },
+  {
+   "id": "6691d6ae-d453-45d2-9604-4120271a1259",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=6691d6ae-d453-45d2-9604-4120271a1259",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=6691d6ae-d453-45d2-9604-4120271a1259&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/nfl/320fc4b7-76c7-43af-bbfd-1a22ba8f78cb.png",
+   "first_name": "Ashton",
+   "image_url": "https://assets.underdogfantasy.com/player-images/nfl/320fc4b7-76c7-43af-bbfd-1a22ba8f78cb.png",
+   "jersey_number": "2",
+   "last_name": "Jeanty",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/nfl/320fc4b7-76c7-43af-bbfd-1a22ba8f78cb.png",
+   "position_display_name": "Running Back",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "position_name": "RB",
+   "sport_id": "NFL",
+   "team_id": "5ce78c37-b02c-52da-9e4f-fcd65b6ccb76"
+  },
+  {
+   "id": "4f9b2ed7-c4c0-45c7-8649-5e98573085e1",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=4f9b2ed7-c4c0-45c7-8649-5e98573085e1",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=4f9b2ed7-c4c0-45c7-8649-5e98573085e1&tab_id=picks"
+   },
+   "country": "DEU",
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/tennis/4f9b2ed7-c4c0-45c7-8649-5e98573085e1.png",
+   "first_name": "Alexander",
+   "image_url": "https://assets.underdogfantasy.com/player-images/tennis/4f9b2ed7-c4c0-45c7-8649-5e98573085e1.png",
+   "jersey_number": "",
+   "last_name": "Zverev",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/tennis/4f9b2ed7-c4c0-45c7-8649-5e98573085e1.png",
+   "position_display_name": "Tennis Player",
+   "position_id": "86d2b5d6-cce4-4bbe-9873-a048eb96559d",
+   "position_name": "TP",
+   "primary_color_dark_mode": "#F0F0F0",
+   "primary_color_light_mode": "#1A1A1A",
+   "primary_text_color_dark_mode": "#101010",
+   "primary_text_color_light_mode": "#FFFFFF",
+   "secondary_color_dark_mode": "#FFCE00",
+   "secondary_color_light_mode": "#CCA500",
+   "secondary_text_color_dark_mode": "#101010",
+   "secondary_text_color_light_mode": "#101010",
+   "sport_id": "TENNIS",
+   "team_id": null
+  },
+  {
+   "id": "89f11952-5ba8-4655-94c5-3e82d127058b",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=89f11952-5ba8-4655-94c5-3e82d127058b",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=89f11952-5ba8-4655-94c5-3e82d127058b&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "first_name": null,
+   "image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "jersey_number": null,
+   "last_name": "donk",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/cs/20250313_22-Player_Avatar.png",
+   "position_display_name": "Gamer",
+   "position_id": "1c08368b-ee07-40f5-b794-0b055a34e309",
+   "position_name": "Gamer",
+   "sport_id": "CS",
+   "team_id": "b6ebf7b7-3253-4087-8ed9-436224edcfeb"
+  },
+  {
+   "id": "8b9ad544-0e96-4b38-9b59-c293e3aadf39",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=8b9ad544-0e96-4b38-9b59-c293e3aadf39",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=8b9ad544-0e96-4b38-9b59-c293e3aadf39&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_17-925195a4-06ba-4e37-ae7d-a3d6a5419139.png",
+   "first_name": "Jonathan",
+   "image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_17-925195a4-06ba-4e37-ae7d-a3d6a5419139.png",
+   "jersey_number": "28",
+   "last_name": "Taylor",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_17-925195a4-06ba-4e37-ae7d-a3d6a5419139.png",
+   "position_display_name": "Running Back",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "position_name": "RB",
+   "sport_id": "NFL",
+   "team_id": "f11f1cf1-9933-5203-8181-95020ee64399"
+  },
+  {
+   "id": "812ef0d6-43b9-404b-bf74-1b6e6244930b",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=812ef0d6-43b9-404b-bf74-1b6e6244930b",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=812ef0d6-43b9-404b-bf74-1b6e6244930b&tab_id=picks"
+   },
+   "country": "",
+   "dark_image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "first_name": "",
+   "image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "jersey_number": "",
+   "last_name": "Clear",
+   "light_image_url": "https://storage.googleapis.com/underdog-inc/player-images/esports/LoL.png",
+   "position_display_name": "Gamer",
+   "position_id": "2a0bd551-81e3-4a35-9b0a-2f3cf320aaed",
+   "position_name": "Gamer",
+   "sport_id": "LOL",
+   "team_id": "367bbdcb-ad41-4c08-ade8-e6a8b24ae628"
+  },
+  {
+   "id": "e9fdd9a9-7652-4f39-b790-071e2839f862",
+   "action_path": {
+    "behavior": "navigate",
+    "key": "Player:player_id=e9fdd9a9-7652-4f39-b790-071e2839f862",
+    "search": {
+     "enabled": false,
+     "parameters": {}
+    },
+    "url": "https://api.underdogfantasy.com/v1/lobbies/scaffolds/players?player_id=e9fdd9a9-7652-4f39-b790-071e2839f862&tab_id=picks"
+   },
+   "country": null,
+   "dark_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_18-87c481c7-7414-43cc-82df-19ca0c2ae22e.png",
+   "first_name": "Derrick",
+   "image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_18-87c481c7-7414-43cc-82df-19ca0c2ae22e.png",
+   "jersey_number": "22",
+   "last_name": "Henry",
+   "light_image_url": "https://assets.underdogfantasy.com/player-images/nfl/20260813_18-87c481c7-7414-43cc-82df-19ca0c2ae22e.png",
+   "position_display_name": "Running Back",
+   "position_id": "e2571131-7600-5bc9-878b-946a992c8203",
+   "position_name": "RB",
+   "sport_id": "NFL",
+   "team_id": "01bfe9d5-f671-57ed-aa60-249fcca9267c"
+  }
+ ],
+ "over_under_lines": [
+  {
+   "id": "50c88db6-3a32-49a7-ad00-29a091bab7e4",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "016259e7-db22-48c3-9aad-1a62c42900a4",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "46+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "50c88db6-3a32-49a7-ad00-29a091bab7e4",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Derrick Henry",
+     "selection_subheader": "Higher 45.5 1H Rush Yards",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T04:04:05.849Z"
+    },
+    {
+     "id": "4fde64f3-01cf-42e7-ac0f-01f61d4b1aac",
+     "american_price": "-110",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "45-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.91",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "50c88db6-3a32-49a7-ad00-29a091bab7e4",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Derrick Henry",
+     "selection_subheader": "Lower 45.5 1H Rush Yards",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T04:04:05.858Z"
+    }
+   ],
+   "over_under": {
+    "id": "cc943a3e-b31a-4067-93ba-6b3cd691ec5a",
+    "appearance_stat": {
+     "id": "3234b25e-b2aa-46c7-b10b-d052f162fd8b-d7101678-7e4d-43b1-985d-071d8fb1b7d6",
+     "appearance_id": "3234b25e-b2aa-46c7-b10b-d052f162fd8b",
+     "display_stat": "1H Rush Yards",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "d7101678-7e4d-43b1-985d-071d8fb1b7d6",
+     "rank": 50,
+     "show_current_stat_value_on_track": false,
+     "stat": "period_1_2_rushing_yds"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Derrick Henry 1H Rush Yards O/U"
+   },
+   "over_under_id": "cc943a3e-b31a-4067-93ba-6b3cd691ec5a",
+   "provider_id": "manual",
+   "provider_type": "probability",
+   "rank": 25115101050099,
+   "sort_by": -376,
+   "stable_id": "cc943a3e-b31a-4067-93ba-6b3cd691ec5a|balanced",
+   "stat_value": "45.5",
+   "status": "active",
+   "updated_at": "2026-10-02T18:08:17.358Z"
+  },
+  {
+   "id": "bf473310-84ea-4775-9410-fcc01c150784",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "bc33b355-997d-4218-9ac3-e404f1b0996d",
+     "american_price": "+120",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "4+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "2.2",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "+104",
+       "decimal": "2.04",
+       "probability": "45",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "+104",
+         "decimal": "2.04",
+         "probability": "45",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "bf473310-84ea-4775-9410-fcc01c150784",
+     "payout_multiplier": "1.1",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Ashton Jeanty",
+     "selection_subheader": "Higher 3.5 Receptions",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T21:15:05.463Z"
+    },
+    {
+     "id": "b9e0a76d-9b47-451a-a87d-fa07ec032b10",
+     "american_price": "-148",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "3-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.68",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-164",
+       "decimal": "1.61",
+       "probability": "59",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-164",
+         "decimal": "1.61",
+         "probability": "59",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "bf473310-84ea-4775-9410-fcc01c150784",
+     "payout_multiplier": "0.85",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Ashton Jeanty",
+     "selection_subheader": "Lower 3.5 Receptions",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T21:15:05.470Z"
+    }
+   ],
+   "over_under": {
+    "id": "b9971279-2601-4552-a461-982b508a2672",
+    "appearance_stat": {
+     "id": "492b86a3-9ea3-4398-8140-4323cdc1f81e-b1e29153-4109-461d-937d-66ca0790019b",
+     "appearance_id": "492b86a3-9ea3-4398-8140-4323cdc1f81e",
+     "display_stat": "Receptions",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "b1e29153-4109-461d-937d-66ca0790019b",
+     "rank": 19,
+     "show_current_stat_value_on_track": false,
+     "stat": "receiving_rec"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Ashton Jeanty Receptions O/U"
+   },
+   "over_under_id": "b9971279-2601-4552-a461-982b508a2672",
+   "provider_id": "manual",
+   "provider_type": "probability",
+   "rank": 25121105019099,
+   "sort_by": -62,
+   "stable_id": "b9971279-2601-4552-a461-982b508a2672|balanced",
+   "stat_value": "3.5",
+   "status": "active",
+   "updated_at": "2026-10-01T03:25:29.273Z"
+  },
+  {
+   "id": "f2af32ae-fbec-4735-9b3d-b298b3d6f2ae",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "b70bcab2-549f-4dc1-89dc-111f4e7169a4",
+     "american_price": "-108",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "5+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.93",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "f2af32ae-fbec-4735-9b3d-b298b3d6f2ae",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Juwan Johnson",
+     "selection_subheader": "Higher 4.5 1Q Rec Yards",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T21:01:07.728Z"
+    },
+    {
+     "id": "6728972f-be88-4373-9360-8aa6ff95a407",
+     "american_price": "-114",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "4-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.88",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "f2af32ae-fbec-4735-9b3d-b298b3d6f2ae",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Juwan Johnson",
+     "selection_subheader": "Lower 4.5 1Q Rec Yards",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T21:01:07.739Z"
+    }
+   ],
+   "over_under": {
+    "id": "f1906330-4926-4e33-bdd8-e340dd7bd3ae",
+    "appearance_stat": {
+     "id": "291f33fa-ee5f-49fe-b2d7-9933564cf3d2-8a3f2ef8-fd81-4ec4-b071-4d5722d956b1",
+     "appearance_id": "291f33fa-ee5f-49fe-b2d7-9933564cf3d2",
+     "display_stat": "1Q Rec Yards",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "8a3f2ef8-fd81-4ec4-b071-4d5722d956b1",
+     "rank": 31,
+     "show_current_stat_value_on_track": false,
+     "stat": "period_1_receiving_yds"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Juwan Johnson 1Q Rec Yards O/U"
+   },
+   "over_under_id": "f1906330-4926-4e33-bdd8-e340dd7bd3ae",
+   "provider_id": "manual",
+   "provider_type": "probability",
+   "rank": 25129145031099,
+   "sort_by": -7,
+   "stable_id": "f1906330-4926-4e33-bdd8-e340dd7bd3ae|balanced",
+   "stat_value": "4.5",
+   "status": "active",
+   "updated_at": "2026-10-02T06:06:24.163Z"
+  },
+  {
+   "id": "847b8fb2-d82f-49c7-be23-6689dabbf724",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "1b9f0c40-6329-4a3c-8c89-3a178f4e7714",
+     "american_price": "+298",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Yes",
+     "choice_display_name_shorter": "1+",
+     "choice_display_short": "Yes",
+     "choice_id": "over__",
+     "decimal_price": "3.98",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "+249",
+       "decimal": "3.49",
+       "probability": "25",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "+249",
+         "decimal": "3.49",
+         "probability": "25",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "847b8fb2-d82f-49c7-be23-6689dabbf724",
+     "payout_multiplier": "1.97",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Jonathan Taylor",
+     "selection_subheader": "Yes 0.5 First TD Scorer",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:05:46.058Z"
+    }
+   ],
+   "over_under": {
+    "id": "ea851523-0944-4510-aa25-f98725ade579",
+    "appearance_stat": {
+     "id": "9e357c76-abf9-4062-9ef0-6981d188e51f-713f60c4-283b-4444-9660-f421d431add5",
+     "appearance_id": "9e357c76-abf9-4062-9ef0-6981d188e51f",
+     "display_stat": "First TD Scorer",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "713f60c4-283b-4444-9660-f421d431add5",
+     "rank": 21,
+     "show_current_stat_value_on_track": false,
+     "stat": "period_first_touchdown_scored"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": false,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Jonathan Taylor First TD Scorer O/U"
+   },
+   "over_under_id": "ea851523-0944-4510-aa25-f98725ade579",
+   "provider_id": "swish",
+   "provider_type": "probability",
+   "rank": 95104102021099,
+   "sort_by": -315,
+   "stable_id": "ea851523-0944-4510-aa25-f98725ade579|balanced",
+   "stat_value": "0.5",
+   "status": "active",
+   "updated_at": "2026-10-02T17:05:46.062Z"
+  },
+  {
+   "id": "b22ded84-24dd-4f9b-8380-5b55bd81d3c6",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "d26e2d1d-f7c9-4309-af40-7d29acff6ea1",
+     "american_price": "-109",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "21+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.92",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "b22ded84-24dd-4f9b-8380-5b55bd81d3c6",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Alexander Zverev",
+     "selection_subheader": "Higher 20.5 Games Played",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T12:13:04.130Z"
+    },
+    {
+     "id": "118655d6-dac7-43ad-99c4-42a5de79fd88",
+     "american_price": "-113",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "20-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.89",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "b22ded84-24dd-4f9b-8380-5b55bd81d3c6",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Alexander Zverev",
+     "selection_subheader": "Lower 20.5 Games Played",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T12:13:04.137Z"
+    }
+   ],
+   "over_under": {
+    "id": "9c375ac7-a97b-4975-9728-d5f7aa65a017",
+    "appearance_stat": {
+     "id": "2f71e90e-a4c9-4a2e-88b5-366d92beccb5-e0769ad1-d4c5-410a-9f99-0e4f2ecb73c9",
+     "appearance_id": "2f71e90e-a4c9-4a2e-88b5-366d92beccb5",
+     "display_stat": "Games Played",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "e0769ad1-d4c5-410a-9f99-0e4f2ecb73c9",
+     "rank": 4,
+     "show_current_stat_value_on_track": false,
+     "stat": "games_played"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Alexander Zverev Games Played O/U (vs Juncheng Shang)"
+   },
+   "over_under_id": "9c375ac7-a97b-4975-9728-d5f7aa65a017",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 130199101004099,
+   "sort_by": -266,
+   "stable_id": "9c375ac7-a97b-4975-9728-d5f7aa65a017|balanced",
+   "stat_value": "20.5",
+   "status": "active",
+   "updated_at": "2026-10-02T12:13:58.114Z"
+  },
+  {
+   "id": "90b98c9a-6284-475b-8f1e-b70bb7d267a3",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "14868bd0-7a4e-4c51-8283-bc8e48f07b4b",
+     "american_price": "-115",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "13+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.87",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "90b98c9a-6284-475b-8f1e-b70bb7d267a3",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Alexander Zverev",
+     "selection_subheader": "Higher 12.5 Games Won",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T01:03:05.670Z"
+    },
+    {
+     "id": "d7ee5b67-9107-4525-86f8-37b60ac5f5f8",
+     "american_price": "-107",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "12-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.94",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "90b98c9a-6284-475b-8f1e-b70bb7d267a3",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Alexander Zverev",
+     "selection_subheader": "Lower 12.5 Games Won",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T01:03:05.691Z"
+    }
+   ],
+   "over_under": {
+    "id": "3c18905f-7363-4bcb-9735-f3119655315a",
+    "appearance_stat": {
+     "id": "2f71e90e-a4c9-4a2e-88b5-366d92beccb5-e605e661-dec2-4dc8-91bb-cc6151f1da7d",
+     "appearance_id": "2f71e90e-a4c9-4a2e-88b5-366d92beccb5",
+     "display_stat": "Games Won",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "e605e661-dec2-4dc8-91bb-cc6151f1da7d",
+     "rank": 5,
+     "show_current_stat_value_on_track": false,
+     "stat": "games_won"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": false,
+    "multi_provider": false,
+    "option_priority": "higher",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Alexander Zverev Games Won O/U (vs Juncheng Shang)"
+   },
+   "over_under_id": "3c18905f-7363-4bcb-9735-f3119655315a",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 130199101005099,
+   "sort_by": -39,
+   "stable_id": "3c18905f-7363-4bcb-9735-f3119655315a|balanced",
+   "stat_value": "12.5",
+   "status": "active",
+   "updated_at": "2026-10-02T01:03:05.666Z"
+  },
+  {
+   "id": "746bb904-932d-48ea-96bb-c06358ba400e",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "fe85f74f-c47a-4158-b48f-748ef7f8bcba",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "35+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "746bb904-932d-48ea-96bb-c06358ba400e",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "ZywOo",
+     "selection_subheader": "Higher 34.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:53:20.238Z"
+    },
+    {
+     "id": "995a4199-bbd8-42a7-8c37-f12c0ccfdaec",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "34-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "746bb904-932d-48ea-96bb-c06358ba400e",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "ZywOo",
+     "selection_subheader": "Lower 34.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:53:20.277Z"
+    }
+   ],
+   "over_under": {
+    "id": "72eba99f-0a3f-4fec-b567-0e23297cb6be",
+    "appearance_stat": {
+     "id": "64d1ba8a-f969-4c24-be86-dee130db4433-17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "appearance_id": "64d1ba8a-f969-4c24-be86-dee130db4433",
+     "display_stat": "Kills on Maps 1+2",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "rank": 1,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_maps_1_2"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "ZywOo Kills on Maps 1+2 O/U"
+   },
+   "over_under_id": "72eba99f-0a3f-4fec-b567-0e23297cb6be",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 145199101001099,
+   "sort_by": -43,
+   "stable_id": "72eba99f-0a3f-4fec-b567-0e23297cb6be|balanced",
+   "stat_value": "34.5",
+   "status": "active",
+   "updated_at": "2026-10-02T17:53:20.235Z"
+  },
+  {
+   "id": "f3253dd1-6aa4-49f8-ba30-d7b57e01e095",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "c5d75fcf-2185-45b3-9c1a-06dfbc46942a",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "39+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "f3253dd1-6aa4-49f8-ba30-d7b57e01e095",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "donk",
+     "selection_subheader": "Higher 38.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T16:42:41.824Z"
+    },
+    {
+     "id": "ffa64759-c736-4314-adc1-7bd673871905",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "38-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "f3253dd1-6aa4-49f8-ba30-d7b57e01e095",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "donk",
+     "selection_subheader": "Lower 38.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T16:42:41.831Z"
+    }
+   ],
+   "over_under": {
+    "id": "ae623661-c8ee-4c1f-ae99-9ea7b790eba6",
+    "appearance_stat": {
+     "id": "cb1080e3-1ce1-4e37-810e-ea7c712b3b28-17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "appearance_id": "cb1080e3-1ce1-4e37-810e-ea7c712b3b28",
+     "display_stat": "Kills on Maps 1+2",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "rank": 1,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_maps_1_2"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "donk Kills on Maps 1+2 O/U"
+   },
+   "over_under_id": "ae623661-c8ee-4c1f-ae99-9ea7b790eba6",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 145199101001099,
+   "sort_by": -97,
+   "stable_id": "ae623661-c8ee-4c1f-ae99-9ea7b790eba6|balanced",
+   "stat_value": "38.5",
+   "status": "active",
+   "updated_at": "2026-10-02T16:42:41.820Z"
+  },
+  {
+   "id": "859b1e5f-82e4-4326-a187-4611b3935492",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "f929b272-012d-433e-ace8-7e269992c02e",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "31+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "859b1e5f-82e4-4326-a187-4611b3935492",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " XANTARES",
+     "selection_subheader": "Higher 30.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:29:18.306Z"
+    },
+    {
+     "id": "e93b9c1c-ac4e-4b4f-9123-06e8142b4923",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "30-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "859b1e5f-82e4-4326-a187-4611b3935492",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " XANTARES",
+     "selection_subheader": "Lower 30.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:29:18.311Z"
+    }
+   ],
+   "over_under": {
+    "id": "078e2e98-9566-495f-b4cb-a5caca2270d7",
+    "appearance_stat": {
+     "id": "9e09dbb8-3f69-4c05-b888-d2e504bb202f-17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "appearance_id": "9e09dbb8-3f69-4c05-b888-d2e504bb202f",
+     "display_stat": "Kills on Maps 1+2",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "rank": 1,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_maps_1_2"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": " XANTARES Kills on Maps 1+2 O/U"
+   },
+   "over_under_id": "078e2e98-9566-495f-b4cb-a5caca2270d7",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 145199101001099,
+   "sort_by": -65,
+   "stable_id": "078e2e98-9566-495f-b4cb-a5caca2270d7|balanced",
+   "stat_value": "30.5",
+   "status": "active",
+   "updated_at": "2026-10-02T17:29:18.302Z"
+  },
+  {
+   "id": "67436438-c3dc-44b2-8cda-37d550845386",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "dbee3eae-6b8d-402b-9c7f-fae6b319d72a",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "30+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "67436438-c3dc-44b2-8cda-37d550845386",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "NiKo",
+     "selection_subheader": "Higher 29.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T16:27:55.119Z"
+    },
+    {
+     "id": "59791b56-5247-4c77-b1de-d24dc118dc93",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "29-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "67436438-c3dc-44b2-8cda-37d550845386",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "NiKo",
+     "selection_subheader": "Lower 29.5 Kills on Maps 1+2",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T16:27:55.126Z"
+    }
+   ],
+   "over_under": {
+    "id": "8fda72de-2f39-4415-8223-0517a053aab0",
+    "appearance_stat": {
+     "id": "a7935352-c5d2-4d00-8e26-b97c87112c27-17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "appearance_id": "a7935352-c5d2-4d00-8e26-b97c87112c27",
+     "display_stat": "Kills on Maps 1+2",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "17f53e7e-4ea7-4400-ac0b-658178fb2320",
+     "rank": 1,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_maps_1_2"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": true,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "NiKo Kills on Maps 1+2 O/U"
+   },
+   "over_under_id": "8fda72de-2f39-4415-8223-0517a053aab0",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 145199101001099,
+   "sort_by": -2,
+   "stable_id": "8fda72de-2f39-4415-8223-0517a053aab0|balanced",
+   "stat_value": "29.5",
+   "status": "active",
+   "updated_at": "2026-10-02T16:28:46.626Z"
+  },
+  {
+   "id": "716e3329-e416-48bb-a329-20d9aaf97e56",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "95efaa9d-6e19-419e-881a-a57d46ed7396",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "3+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "716e3329-e416-48bb-a329-20d9aaf97e56",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " Clear",
+     "selection_subheader": "Higher 2.5 Kills on Map 1",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:25:25.546Z"
+    },
+    {
+     "id": "7ff05358-71e5-4442-b114-8079fa630f66",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "2-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "716e3329-e416-48bb-a329-20d9aaf97e56",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " Clear",
+     "selection_subheader": "Lower 2.5 Kills on Map 1",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:25:25.552Z"
+    }
+   ],
+   "over_under": {
+    "id": "30c4608d-6172-4137-a9ee-979a3f7f0d94",
+    "appearance_stat": {
+     "id": "e4aae2c9-f3ac-4901-b9ba-a2a242d837f7-881c489f-55b9-406e-8583-60de2441e2de",
+     "appearance_id": "e4aae2c9-f3ac-4901-b9ba-a2a242d837f7",
+     "display_stat": "Kills on Map 1",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "881c489f-55b9-406e-8583-60de2441e2de",
+     "rank": 2,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_map_1"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": false,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": " Clear Kills on Map 1 O/U"
+   },
+   "over_under_id": "30c4608d-6172-4137-a9ee-979a3f7f0d94",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 150199199002099,
+   "sort_by": 150199199002099,
+   "stable_id": "30c4608d-6172-4137-a9ee-979a3f7f0d94|balanced",
+   "stat_value": "2.5",
+   "status": "active",
+   "updated_at": "2026-10-02T17:26:05.806Z"
+  },
+  {
+   "id": "9803b93e-3813-41e4-8b92-bf5c560bcdb6",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "722bf739-4ea0-4ad9-9fb3-22b10eeb9d5d",
+     "american_price": "-117",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "4+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.86",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "9803b93e-3813-41e4-8b92-bf5c560bcdb6",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " Raptor",
+     "selection_subheader": "Higher 3.5 Kills on Map 1",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:25:25.601Z"
+    },
+    {
+     "id": "6e83e572-7d3b-44ca-ab33-0e37a67fa850",
+     "american_price": "-106",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "3-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.95",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "9803b93e-3813-41e4-8b92-bf5c560bcdb6",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": " Raptor",
+     "selection_subheader": "Lower 3.5 Kills on Map 1",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-10-02T17:25:25.606Z"
+    }
+   ],
+   "over_under": {
+    "id": "b774f9ec-4278-469b-91df-d066e372eabf",
+    "appearance_stat": {
+     "id": "f69937d0-8369-489f-9ee4-b6489d9ae490-881c489f-55b9-406e-8583-60de2441e2de",
+     "appearance_id": "f69937d0-8369-489f-9ee4-b6489d9ae490",
+     "display_stat": "Kills on Map 1",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "881c489f-55b9-406e-8583-60de2441e2de",
+     "rank": 2,
+     "show_current_stat_value_on_track": false,
+     "stat": "kills_on_map_1"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": false,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": " Raptor Kills on Map 1 O/U"
+   },
+   "over_under_id": "b774f9ec-4278-469b-91df-d066e372eabf",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 150199199002099,
+   "sort_by": -3,
+   "stable_id": "b774f9ec-4278-469b-91df-d066e372eabf|balanced",
+   "stat_value": "3.5",
+   "status": "active",
+   "updated_at": "2026-10-02T17:26:05.806Z"
+  },
+  {
+   "id": "d157e8b3-e2da-4b23-b9af-506488ca1b9c",
+   "contract_terms_url": null,
+   "contract_url": null,
+   "entry_stable_id": null,
+   "expires_at": null,
+   "line_type": "balanced",
+   "live_event": false,
+   "live_event_stat": null,
+   "non_discounted_stat_value": null,
+   "options": [
+    {
+     "id": "e7db9bee-5001-4489-af79-1a7df2ab2501",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "higher",
+     "choice_display": "Higher",
+     "choice_display_name_shorter": "30+",
+     "choice_display_short": "Higher",
+     "choice_id": "over__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "d157e8b3-e2da-4b23-b9af-506488ca1b9c",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Giannis Antetokounmpo",
+     "selection_subheader": "Higher 29.7 Regular Season Points Per Game",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T18:29:57.347Z"
+    },
+    {
+     "id": "e5f91307-9012-490e-bc03-705285ccf9b3",
+     "american_price": "-112",
+     "appearance_id": null,
+     "choice": "lower",
+     "choice_display": "Lower",
+     "choice_display_name_shorter": "29-",
+     "choice_display_short": "Lower",
+     "choice_id": "under__",
+     "decimal_price": "1.9",
+     "grouping_id": null,
+     "lookup_id": null,
+     "odds": {
+      "fantasy": {
+       "american": "-115",
+       "decimal": "1.87",
+       "probability": "50",
+       "type": "precision",
+       "experiments": {
+        "2026-american-odds:display-only": {
+         "american": "-115",
+         "decimal": "1.87",
+         "probability": "50",
+         "type": "precision"
+        }
+       }
+      },
+      "prediction": null,
+      "sportsbook": null
+     },
+     "over_under_line_id": "d157e8b3-e2da-4b23-b9af-506488ca1b9c",
+     "payout_multiplier": "1.0",
+     "raw_probability": null,
+     "rfq_combinable": true,
+     "selection_header": "Giannis Antetokounmpo",
+     "selection_subheader": "Lower 29.7 Regular Season Points Per Game",
+     "status": "active",
+     "type": "OverUnderOption",
+     "updated_at": "2026-09-30T18:29:57.347Z"
+    }
+   ],
+   "over_under": {
+    "id": "2d6c86d1-73fb-4203-86d4-e76d00c9a3c8",
+    "appearance_stat": {
+     "id": "b719e7fa-e973-4097-ae20-f73ceddc42fd-38f958a2-7030-4f7c-b56f-a1e532b48d7b",
+     "appearance_id": "b719e7fa-e973-4097-ae20-f73ceddc42fd",
+     "display_stat": "Regular Season Points Per Game",
+     "graded_by": "high_score",
+     "hide_current_stat_value": false,
+     "pickem_stat_id": "38f958a2-7030-4f7c-b56f-a1e532b48d7b",
+     "rank": 55,
+     "show_current_stat_value_on_track": false,
+     "stat": "regular_season_ppg"
+    },
+    "boost": null,
+    "category": "player_prop",
+    "display_mode": "default",
+    "grid_display_title": null,
+    "has_alternates": false,
+    "multi_provider": false,
+    "option_priority": "none",
+    "prediction_market": false,
+    "scoring_type_id": null,
+    "team_divider": null,
+    "title": "Giannis Antetokounmpo Regular Season Points Per Game O/U"
+   },
+   "over_under_id": "2d6c86d1-73fb-4203-86d4-e76d00c9a3c8",
+   "provider_id": null,
+   "provider_type": "probability",
+   "rank": 180199101055099,
+   "sort_by": 180199101055099,
+   "stable_id": "2d6c86d1-73fb-4203-86d4-e76d00c9a3c8|balanced",
+   "stat_value": "29.7",
+   "status": "active",
+   "updated_at": "2026-09-30T18:29:57.359Z"
+  }
+ ],
+ "opened_lines_count": 0
+}
