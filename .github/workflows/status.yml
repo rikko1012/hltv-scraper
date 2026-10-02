@@ -11,6 +11,13 @@ on:
     workflows: [watch, live-check, tests, backfill, fix-ready]
     types: [completed]
   workflow_dispatch:
+    inputs:  # set by watch.yml for scans started by the Actions bot, which do not fire workflow_run
+      run_id:
+        description: "Run to report on"
+        default: ""
+      workflow:
+        description: "Its workflow name"
+        default: ""
   schedule:
     # Backup heartbeat, independent of the auto-repair routine (even hours :20):
     # at odd hours, start a scan when the last one is overdue.
@@ -32,9 +39,16 @@ jobs:
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
-      WORKFLOW: ${{ github.event.workflow_run.name }}
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+      WORKFLOW: ${{ github.event.workflow_run.name || inputs.workflow }}
     steps:
+      - name: Wait for the reported run to finish
+        if: github.event_name == 'workflow_dispatch' && inputs.run_id != ''
+        run: |
+          for i in $(seq 1 30); do
+            [ "$(gh run view "$RUN_ID" -R "$GITHUB_REPOSITORY" --json status --jq .status)" = completed ] && exit 0
+            sleep 10
+          done
       - name: Start a scan if the last one is overdue
         if: github.event_name == 'schedule'
         run: |

@@ -31,6 +31,7 @@ concurrency:
 permissions:
   contents: write  # data branch
   issues: write    # alerts
+  actions: write   # status report for bot-started scans
 
 jobs:
   scan:
@@ -125,3 +126,8 @@ jobs:
         run: |
           scripts/alert.sh close scan
           scripts/alert.sh close health
+      - name: Report status
+        # Scans started by the Actions bot (catch-up heartbeats) do not fire the status
+        # workflow on their own, so ask for the report explicitly.
+        if: always() && github.actor == 'github-actions[bot]'
+        run: gh workflow run status.yml --ref "$GITHUB_REF_NAME" -f run_id="$GITHUB_RUN_ID" -f workflow=watch
