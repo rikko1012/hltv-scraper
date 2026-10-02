@@ -236,7 +236,7 @@ def scrape_matches(
 HLTV = "https://www.hltv.org"
 
 
-def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 80, days: int = 45,
+def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 150, days: int = 45,
                      give_up_after: int = 3) -> tuple[int, int]:
     """Headshot kills per player and map from the map-stats pages of recently stored matches.
 
