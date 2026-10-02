@@ -254,11 +254,10 @@ hltv-scraper props -d data/props --watch 5               # refresh every 5 minut
   board (~50 KB), no login or browser. `higher`/`lower` are the payout multipliers (`1.0` = standard;
   anything else is an `alt` line; `lower` is empty when only higher is offered).
 - **PrizePicks**: `api.prizepicks.com/projections`. Bot protection answers 403 to most
-  cloud/datacenter IPs, so `--pp-method auto` (default) tries in order: the plain request (usually
-  fine from a home connection), the paid Apify actor `zen-studio~prizepicks-player-props` when
-  `APIFY_API_TOKEN` is set, then a visible Chrome window using its own profile in `~/.prizepicks-chrome`
-  (if PrizePicks shows a check, complete it there). Or open the URL in your own browser, save the JSON
-  and pass `--pp-file projections.json`. The first full board read records PrizePicks' league ids in
+  cloud/datacenter IPs, so `--pp-method auto` (default) tries the plain request (usually fine from a
+  home connection), then a visible Chrome window using its own profile in `~/.prizepicks-chrome`
+  (if PrizePicks shows a check, complete it there). From a server, open the URL in a browser (a phone
+  works), save the page and pass it with `--pp-file projections.json`. The first full board read records PrizePicks' league ids in
   `~/.cache/hltv-scraper/prizepicks_leagues.json`; after that only the CS2 league is requested.
   Goblins/demons are kept and tagged in `odds_type` (`lower` empty: more only); `--standard-only`
   drops them and Underdog alt lines.

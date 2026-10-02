@@ -5,14 +5,12 @@ The board is ``data`` (one ``projection`` per line) plus ``included`` resources 
 
 PrizePicks puts bot protection (PerimeterX / DataDome) in front of the API: from a home
 connection a plain request usually works, from cloud/datacenter IPs it answers 403 with a
-challenge page. Three ways to get the board, tried in this order by ``scrape()``:
+challenge page. Ways to get the board (``auto`` tries the first two in order):
 
 1. ``http``    - plain request (default)
 2. ``browser`` - your own visible Chrome window loads the same URL; if PrizePicks shows a
                  check, complete it in that window and the scrape carries on
-3. ``apify``   - the paid Apify actor ``zen-studio~prizepicks-player-props`` (needs
-                 ``APIFY_API_TOKEN``); works from servers where the direct API is blocked
-4. ``file``    - a JSON file you saved yourself by opening the URL in your browser
+3. ``file``    - a JSON file you saved yourself by opening the URL in your browser (a phone works)
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ import json
 import logging
 import os
 import time
-import urllib.request
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -30,7 +27,6 @@ from . import BlockedError, Prop, get_json, normalize_sport, parse_json, parse_t
 log = logging.getLogger(__name__)
 
 API = "https://api.prizepicks.com/projections"
-APIFY_URL = "https://api.apify.com/v2/acts/zen-studio~prizepicks-player-props/run-sync-get-dataset-items"
 BOOK = "prizepicks"
 # PrizePicks league ids (from github.com/lilfourn/PrizePicksAPI). PrizePicks adds and renumbers
 # leagues - CS2 replaced CSGO (124) under a new number not listed here - so every full board that
@@ -175,50 +171,6 @@ def fetch_browser(league_id=None, timeout: float = 180.0, profile_dir: str | Non
         driver.quit()
 
 
-def fetch_apify(leagues: list[str] | None = None, token: str | None = None, timeout: float = 300.0) -> list[dict]:
-    token = token or os.environ.get("APIFY_API_TOKEN", "").strip()
-    if not token:
-        raise BlockedError("set APIFY_API_TOKEN to use the Apify actor")
-    payload = json.dumps({"leagues": leagues} if leagues else {}).encode()
-    request = urllib.request.Request(APIFY_URL, data=payload, method="POST", headers={
-        "Authorization": f"Bearer {token}", "Accept": "application/json", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            rows = parse_json(response.read(), "apify")
-    except OSError as e:  # never log the request: it carries the token
-        raise BlockedError(f"Apify actor failed: {getattr(e, 'code', '')} {getattr(e, 'reason', e)}") from None
-    if not isinstance(rows, list):
-        raise BlockedError(f"Apify actor: expected a list, got {str(rows)[:200]}")
-    return rows
-
-
-def parse_apify(rows: list[dict], league: str = "") -> list[Prop]:
-    """Rows from the Apify actor (already flattened: player_name, stat, line, home_team, ...).
-
-    Rows don't always name their league; ``league`` is used for those (the one that was asked for).
-    """
-    props = []
-    for row in rows:
-        line = to_float(row.get("line"))
-        if line is None or line <= 0 or (row.get("status") not in (None, "pre_game")):
-            continue
-        team, home, away = (plain(row.get(k) or "") for k in ("player_team", "home_team", "away_team"))
-        opponent = away if team and team == home else home if team and team == away else ""
-        odds_type = str(row.get("odds_tier") or row.get("odds_type") or "standard").lower()
-        odds_type = odds_type if odds_type in ("goblin", "demon") else "standard"
-        row_league = plain(row.get("league") or row.get("league_name") or "") or league
-        props.append(Prop(
-            book=BOOK, sport=normalize_sport(row_league), league=row_league,
-            player=plain(row.get("player_name") or ""), team=team, opponent=opponent,
-            matchup=f"{away} @ {home}" if home and away else "",
-            stat=plain(row.get("stat") or ""), line=line, odds_type=odds_type,
-            higher=1.0, lower=1.0 if odds_type == "standard" else None,
-            start_time=parse_time(row.get("start_time")),
-            line_id=str(row.get("projection_id") or ""), updated_at=row.get("updated_at") or "",
-        ))
-    return props
-
-
 def _browser(league_id) -> dict:
     body = fetch_browser(league_id)
     if not league_id:
@@ -291,19 +243,16 @@ def parse(body: dict, include_live: bool = False) -> list[Prop]:
 
 def scrape(method: str = "auto", league_id=None, file: str | None = None,
            sports: list[str] | None = None) -> list[Prop]:
-    """``method``: auto | http | browser | apify | file.
+    """``method``: auto (plain request, then a Chrome window) | http | browser | file.
 
-    ``auto`` tries the plain request, then Apify (if ``APIFY_API_TOKEN`` is set), then Chrome.
     With a single sport in ``sports`` and its league id known, only that league is requested.
     """
-    apify_leagues = [normalize_sport(s) for s in sports] if sports else None
-    one_league = apify_leagues[0] if apify_leagues and len(apify_leagues) == 1 else ""
     if file or method == "file":
         if not file:
             raise ValueError("method 'file' needs a file path")
         body = fetch_file(file)
-        if isinstance(body, list):
-            return parse_apify(body, one_league)
+        if not isinstance(body.get("data") if isinstance(body, dict) else None, list):
+            raise BlockedError(f"{file}: not a PrizePicks projections response")
         learn_leagues(body)
         return parse(body)
     if league_id is None and sports and len(sports) == 1:
@@ -312,24 +261,16 @@ def scrape(method: str = "auto", league_id=None, file: str | None = None,
             log.info("PrizePicks: %s only (league %s)", sports[0], league_id)
     if method == "browser":
         return parse(_browser(league_id))
-    if method == "apify":
-        return parse_apify(fetch_apify(apify_leagues), one_league)
     try:
         return parse(fetch_http(league_id))
     except BlockedError as e:
         if method == "http":
             raise
         log.warning("PrizePicks blocked the plain request (%s)", e)
-    if os.environ.get("APIFY_API_TOKEN"):
-        log.info("trying the Apify actor")
-        try:
-            return parse_apify(fetch_apify(apify_leagues), one_league)
-        except BlockedError as e:
-            log.warning("%s", e)
     log.info("opening a Chrome window for PrizePicks")
     try:
         return parse(_browser(league_id))
     except Exception as e:
         raise BlockedError(
-            f"PrizePicks: every method failed (last: {e}). Open {url()} in your browser, save the page "
-            "as JSON and pass it with --pp-file, or set APIFY_API_TOKEN") from None
+            f"PrizePicks: every method failed (last: {e}). Open {url()} in a browser (a phone works), "
+            "save the page and pass the file with --pp-file") from None

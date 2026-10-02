@@ -74,24 +74,13 @@ def test_prizepicks_league_ids():
         prizepicks.resolve_league("CS2")
 
 
-def test_prizepicks_apify_rows():
-    rows = [{"player_name": "ZywOo", "player_team": "VIT", "home_team": "1WIN", "away_team": "VIT",
-             "line": 36.5, "stat": "MAPS 1-2 Kills", "league": "CS2", "odds_tier": "standard",
-             "start_time": "2026-10-03T07:30:00-04:00", "projection_id": "1"},
-            {"player_name": "donk", "line": 31.5, "stat": "MAPS 1-2 Kills", "league": "CS2", "odds_tier": "demon"}]
-    a, b = prizepicks.parse_apify(rows)
-    assert (a.opponent, a.matchup, a.sport, a.line) == ("1WIN", "VIT @ 1WIN", "CS2", 36.5)
-    assert (b.odds_type, b.lower) == ("demon", None)
-
-
-def test_apify_rows_without_league_are_kept(monkeypatch, capsys):
-    rows = [{"player_name": "ZywOo", "player_team": "VIT", "home_team": "1WIN", "away_team": "VIT",
-             "line": 36.5, "stat": "MAPS 1-2 Kills", "projection_id": "1"}]
-    asked = []
-    monkeypatch.setattr(prizepicks, "fetch_apify", lambda leagues, *a, **k: asked.append(leagues) or rows)
-    assert cli.main(["props", "--book", "prizepicks", "--pp-method", "apify"]) == 0
-    assert asked == [["CS2"]]
+def test_prizepicks_saved_file(tmp_path, capsys):
+    saved = tmp_path / "projections.json"
+    saved.write_text(json.dumps(PP))
+    assert cli.main(["props", "--book", "prizepicks", "--pp-file", str(saved)]) == 0
     assert "ZywOo" in capsys.readouterr().out
+    saved.write_text("[]")
+    assert cli.main(["props", "--book", "prizepicks", "--pp-file", str(saved)]) == 1
 
 
 def test_challenge_page_is_reported_as_blocked():

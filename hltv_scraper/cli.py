@@ -597,8 +597,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dir", "-d", help="write prizepicks.csv, underdog.csv and compare.csv into this folder")
     p.add_argument("--watch", type=float, metavar="MINUTES", help="keep refreshing every MINUTES")
     g = p.add_argument_group("PrizePicks")
-    g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "apify", "file"],
-                   help="auto: plain request, then Apify (if APIFY_API_TOKEN is set), then a Chrome window")
+    g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "file"],
+                   help="auto: plain request, then a Chrome window")
     g.add_argument("--pp-file", metavar="JSON", help="use a projections JSON you saved from your browser")
     p.set_defaults(func=cmd_props)
 
