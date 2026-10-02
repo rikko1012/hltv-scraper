@@ -375,6 +375,59 @@ def cmd_export(args) -> int:
     return 0
 
 
+def _props_once(args, tz) -> int:
+    from .props import BlockedError as PropsBlocked, prizepicks, underdog
+    from .props.board import compare, frame, select
+
+    books = ["prizepicks", "underdog"] if args.book == "all" else [args.book]
+    props, failed = [], []
+    for book in books:
+        try:
+            if book == "underdog":
+                rows = underdog.scrape()
+            else:
+                rows = prizepicks.scrape(args.pp_method, league_id=args.pp_league_id, file=args.pp_file,
+                                         apify_leagues=args.sport or None)
+        except (PropsBlocked, OSError) as e:
+            log.error("%s: %s", book, e)
+            failed.append(book)
+            continue
+        log.info("%s: %d lines", book, len(rows))
+        props += rows
+
+    props = select(props, args.sport, esports=args.esports, standard_only=args.standard_only)
+    log.info("%d lines after filters", len(props))
+    if args.dir:
+        out = Path(args.dir)
+        for book in books:
+            if book not in failed:
+                _write(frame([p for p in props if p.book == book], tz), str(out / f"{book}.csv"))
+        if len(books) == 2 and not failed:
+            _write(compare(props, tz), str(out / "compare.csv"))
+    elif args.compare:
+        _write(compare(props, tz), args.output)
+    else:
+        _write(frame(props, tz), args.output)
+    return 1 if len(failed) == len(books) else 0
+
+
+def cmd_props(args) -> int:
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo(args.tz) if args.tz else timezone.utc
+    if not args.watch:
+        return _props_once(args, tz)
+    import time
+
+    while True:  # like the old `while True: scrape()` loop, but paced and Ctrl+C-friendly
+        try:
+            _props_once(args, tz)
+            time.sleep(args.watch * 60)
+        except KeyboardInterrupt:
+            return 0
+
+
 class _nullcontext:
     def __enter__(self):
         return None
@@ -524,6 +577,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _db_args(p)
     p.set_defaults(func=cmd_performance)
+
+    p = sub.add_parser("props", help="pick'em lines from PrizePicks and Underdog (CSV, side-by-side compare)")
+    p.add_argument("--book", default="all", choices=["all", "prizepicks", "underdog"])
+    p.add_argument("--sport", "-s", action="append", metavar="SPORT",
+                   help="only this sport, repeatable: CS2, LOL, VAL, DOTA2, NFL, NBA, ... (default: all)")
+    p.add_argument("--esports", action="store_true", help="only esports (CS2, LoL, Valorant, Dota 2, CoD, ...)")
+    p.add_argument("--standard-only", action="store_true",
+                   help="drop PrizePicks goblins/demons and Underdog alternate-payout lines")
+    p.add_argument("--compare", action="store_true",
+                   help="one row per prop offered on both books, biggest line difference first")
+    p.add_argument("--tz", help="time zone for start times, e.g. America/New_York (default: UTC)")
+    p.add_argument("--output", "-o", help="CSV file to write (default: print)")
+    p.add_argument("--dir", "-d", help="write prizepicks.csv, underdog.csv and compare.csv into this folder")
+    p.add_argument("--watch", type=float, metavar="MINUTES", help="keep refreshing every MINUTES")
+    g = p.add_argument_group("PrizePicks")
+    g.add_argument("--pp-method", default="auto", choices=["auto", "http", "browser", "apify", "file"],
+                   help="auto: plain request, then Apify (if APIFY_API_TOKEN is set), then a Chrome window")
+    g.add_argument("--pp-file", metavar="JSON", help="use a projections JSON you saved from your browser")
+    g.add_argument("--pp-league-id", help="only this PrizePicks league id")
+    p.set_defaults(func=cmd_props)
 
     p = sub.add_parser("export", help="dump every table to CSV")
     p.add_argument("--dir", "-d", default="data/export")

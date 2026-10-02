@@ -234,6 +234,32 @@ db = Database.from_config()
 db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 ```
 
+## Pick'em lines: PrizePicks and Underdog
+
+`hltv-scraper props` pulls the current player prop boards from both apps into one CSV
+format (`book, sport, league, player, team, opponent, matchup, stat, line, odds_type,
+higher, lower, start_time, line_id, updated_at`) and lines up the same prop across books.
+
+```bash
+hltv-scraper props --esports --tz America/New_York -d data/props   # prizepicks.csv, underdog.csv, compare.csv
+hltv-scraper props --sport CS2 --compare                           # CS2 props on both books, biggest gap first
+hltv-scraper props --book underdog --sport NFL -o ud_nfl.csv
+hltv-scraper props --esports -d data/props --watch 5               # refresh every 5 minutes
+```
+
+- **Underdog**: one public request to `api.underdogfantasy.com/v1/over_under_lines` returns the
+  whole board, no login or browser. `higher`/`lower` are the payout multipliers (`1.0` = standard;
+  anything else is an `alt` line; `lower` is empty when only higher is offered).
+- **PrizePicks**: `api.prizepicks.com/projections`. Bot protection answers 403 to most
+  cloud/datacenter IPs, so `--pp-method auto` (default) tries in order: the plain request (usually
+  fine from a home connection), the paid Apify actor `zen-studio~prizepicks-player-props` when
+  `APIFY_API_TOKEN` is set, then a visible Chrome window using its own profile in `~/.prizepicks-chrome`
+  (if PrizePicks shows a check, complete it there). Or open the URL in your own browser, save the JSON
+  and pass `--pp-file projections.json`. Goblins/demons are kept and tagged in `odds_type`
+  (`lower` empty: more only); `--standard-only` drops them and Underdog alt lines.
+
+If one book can't be reached the other is still written; the command exits 1 only when every book failed.
+
 ## GitHub Actions
 
 - `watch.yml`: scheduled scan + health check + alerts (see above). Optional secret `HLTV_DB_DSN`
