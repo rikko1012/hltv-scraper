@@ -236,7 +236,8 @@ db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 
 ## CS2 pick'em lines: PrizePicks and Underdog
 
-`hltv-scraper props` pulls the CS2 player props (kills and headshots by default) from both apps
+`hltv-scraper props` pulls the CS2 player props (kills and headshots on Maps 1-2 by default;
+`--market` and `--maps` change that) from both apps
 into one CSV format (`book, sport, league, player, team, opponent, matchup, stat, market, maps,
 line, odds_type, higher, lower, start_time, line_id, updated_at`) and lines up the same prop across
 books. `market` (kills / headshots) and `maps` (`1-2`, `1`, `3`, ...) are read from the stat name, so

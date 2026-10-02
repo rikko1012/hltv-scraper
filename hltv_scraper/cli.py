@@ -398,7 +398,8 @@ def _props_once(args, tz) -> int:
         props += rows
 
     markets = None if "all" in args.market else args.market
-    props = select(props, SPORTS, standard_only=args.standard_only, markets=markets)
+    props = select(props, SPORTS, standard_only=args.standard_only, markets=markets,
+                   maps=None if "all" in args.maps else args.maps)
     log.info("%d lines after filters", len(props))
     if args.dir:
         out = Path(args.dir)
@@ -585,6 +586,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--book", default="all", choices=["all", "prizepicks", "underdog"])
     p.add_argument("--market", "-m", nargs="+", default=["kills", "headshots"], metavar="MARKET",
                    help="kills, headshots, ... or all (default: kills headshots)")
+    p.add_argument("--maps", nargs="+", default=["1-2"], metavar="MAPS",
+                   help="map scope: 1-2, 1, 2, 3, ... or all (default: 1-2)")
     p.add_argument("--standard-only", action="store_true",
                    help="drop PrizePicks goblins/demons and Underdog alternate-payout lines")
     p.add_argument("--compare", action="store_true",

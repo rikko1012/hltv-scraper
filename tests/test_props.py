@@ -142,6 +142,17 @@ def test_props_command_is_cs2_kills_and_headshots(monkeypatch, tmp_path, capsys)
     assert "MAPS 1-2 Headshots" in out and "MAPS 1-2 Kills" not in out
 
 
+def test_props_command_keeps_only_maps_1_2(monkeypatch, capsys):
+    map3 = json.loads(json.dumps(PP))
+    map3["data"][1]["attributes"]["stat_display_name"] = "MAP 3 Headshots"
+    monkeypatch.setattr(prizepicks, "fetch_http", lambda *a, **k: map3)
+    assert cli.main(["props", "--book", "prizepicks"]) == 0
+    out = capsys.readouterr().out
+    assert "MAPS 1-2 Kills" in out and "MAP 3" not in out
+    assert cli.main(["props", "--book", "prizepicks", "--maps", "all"]) == 0
+    assert "MAP 3 Headshots" in capsys.readouterr().out
+
+
 def test_props_command_keeps_going_when_one_book_is_blocked(monkeypatch, tmp_path):
     def blocked(*a, **k):
         raise BlockedError("HTTP 403")
