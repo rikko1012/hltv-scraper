@@ -41,7 +41,7 @@ env:
 jobs:
   list:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60  # a 12-month listing reads ~130 result pages
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
     services:
