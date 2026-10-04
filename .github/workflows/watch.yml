@@ -86,12 +86,17 @@ jobs:
         if: inputs.backfill_pages != '' && inputs.backfill_pages != '0'
         run: hltv-scraper update --browser auto --max-pages "${{ inputs.backfill_pages }}" --no-stop
 
+      - name: Second browser backend
+        # When Cloudflare blocks FlareSolverr on a page, `auto` switches to Scrapling
+        # instead of leaving the page (match or headshot stats) for a later scan.
+        continue-on-error: true
+        run: pip install -q "scrapling[fetchers]" && scrapling install
+
       - name: Scan HLTV
         id: scan
         run: |
           hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30 && exit 0
-          echo "::warning::First scan attempt failed - adding a second browser backend and trying again"
-          pip install "scrapling[fetchers]" && scrapling install
+          echo "::warning::First scan attempt failed - trying once more"
           hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30
 
       - name: Health check
