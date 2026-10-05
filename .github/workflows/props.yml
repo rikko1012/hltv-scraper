@@ -1,20 +1,30 @@
-# Scheduled Underdog CS2 prop snapshot (kills and headshots on Maps 1-2).
+# Scheduled Underdog CS2 prop snapshot (kills and headshots on Maps 1-2), graded
+# against the scraped HLTV stats.
 #
 # Saved to the `props-data` branch (separate from the HLTV `data` branch, which
 # the watch workflow replaces on every run):
 #   latest.csv   - the board as of the last run
 #   history.csv  - every line the first time it was seen, plus a new row each
 #                  time its line or payouts moved (`seen_at`, UTC)
+#   graded.csv   - every line's closing number settled: higher / lower / push,
+#                  void, pending or no_match (see hltv_scraper/props/grade.py)
 #
-# Cadence: every hour at :41 (the HLTV watch scan starts at :07 on even hours).
-# One run takes about a minute of Actions time (~720 minutes a month).
-# A failed scrape opens a "scraper-alert" issue, closed again on the next good run.
+# Database for grading: same as the watch workflow - the HLTV_DB_DSN secret, or
+# else the dump on the `data` branch.
+#
+# Cadence: hourly at :41 and after every HLTV scan; GitHub skips many scheduled
+# runs, so the status workflow also starts one when the last is over 70 minutes old.
+# One run takes about a minute of Actions time.
+# A failed scrape or grade opens a "scraper-alert" issue, closed again on the next good run.
 name: props
 
 on:
   schedule:
     - cron: "41 * * * *"
   workflow_dispatch:
+  workflow_run:  # grade right after new HLTV stats
+    workflows: [watch]
+    types: [completed]
 
 concurrency:
   group: props
@@ -28,8 +38,18 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hltv
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
       GH_TOKEN: ${{ github.token }}
+      EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
+      LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,10 +70,29 @@ jobs:
         id: scrape
         run: hltv-scraper props --history /tmp/props --tz America/New_York
 
+      - name: Grade against HLTV stats
+        id: grade
+        continue-on-error: true  # the snapshot is saved either way
+        run: |
+          if [ -n "$EXTERNAL_DSN" ]; then
+            export HLTV_DB_DSN="$EXTERNAL_DSN"
+          else
+            export HLTV_DB_DSN="$LOCAL_DSN"
+            git fetch --depth 1 origin data
+            git show origin/data:hltv.dump > /tmp/hltv.dump
+            pg_restore --no-owner --clean --if-exists -d "$HLTV_DB_DSN" /tmp/hltv.dump || true
+          fi
+          hltv-scraper grade /tmp/props/history.csv --tz America/New_York -o /tmp/props/graded.new.csv
+          mv /tmp/props/graded.new.csv /tmp/props/graded.csv
+
+      - name: Keep the last grades if grading failed
+        if: steps.grade.outcome == 'failure'
+        run: git show origin/props-data:graded.csv > /tmp/props/graded.csv 2>/dev/null || true
+
       - name: Save to the props-data branch
         run: |
           cd /tmp/props
-          printf '# Underdog CS2 props\n\nUpdated %s by the props workflow.\n\n- `latest.csv`: current CS2 kills/headshots lines on Maps 1-2 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
+          printf '# Underdog CS2 props\n\nUpdated %s by the props workflow.\n\n- `latest.csv`: current CS2 kills/headshots lines on Maps 1-2 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n- `graded.csv`: each line at its closing number, settled against HLTV: `graded` (higher/lower/push), `void`, `pending` or `no_match`\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
           git init -q -b props-data && git add -A
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Props update $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" props-data
@@ -63,6 +102,13 @@ jobs:
         run: |
           echo "The Underdog CS2 props snapshot failed - Underdog may be down or its API changed. See the run log." > body.md
           scripts/alert.sh open props "Props scraper: Underdog snapshot failed" body.md
-      - name: Close alert when healthy
+      - name: Alert on grading failure
+        if: steps.grade.outcome == 'failure'
+        run: |
+          echo "Grading the props against the HLTV database failed (the snapshot was still saved, with the previous grades). See the run log." > body.md
+          scripts/alert.sh open grade "Props scraper: grading failed" body.md
+      - name: Close alerts when healthy
         if: success()
-        run: scripts/alert.sh close props
+        run: |
+          scripts/alert.sh close props
+          if [ "${{ steps.grade.outcome }}" = success ]; then scripts/alert.sh close grade; fi

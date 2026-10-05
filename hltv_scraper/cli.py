@@ -424,6 +424,26 @@ def cmd_props(args) -> int:
             return 0
 
 
+def cmd_grade(args) -> int:
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    from .props.grade import grade, load_stats, summary
+
+    history = pd.read_csv(args.history, dtype={"line_id": str})
+    if history.empty:
+        log.info("no lines to grade")
+        return 0
+    starts = pd.to_datetime(history["start_time"], errors="coerce").dropna()
+    with _db(args) as db:
+        db.init_schema()  # an older database may lack the map-order tables
+        stats = load_stats(db, starts.min().date() - timedelta(days=1), starts.max().date() + timedelta(days=1))
+    graded = grade(history, stats, tz=ZoneInfo(args.tz))
+    log.info("%s", summary(graded))
+    _write(graded, args.output)
+    return 0
+
+
 class _nullcontext:
     def __enter__(self):
         return None
@@ -573,6 +593,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _db_args(p)
     p.set_defaults(func=cmd_performance)
+
+    p = sub.add_parser("grade", help="settle props from `props --history` against the scraped HLTV stats")
+    p.add_argument("history", help="history.csv written by `props --history`")
+    p.add_argument("--tz", default="America/New_York",
+                   help="time zone of start_time in the history (default: America/New_York, as the workflow writes it)")
+    p.add_argument("--output", "-o", help="CSV file to write (default: print)")
+    _db_args(p)
+    p.set_defaults(func=cmd_grade)
 
     p = sub.add_parser("props", help="CS2 pick'em lines from Underdog (kills and headshots on Maps 1-2)")
     p.add_argument("--market", "-m", nargs="+", default=["kills", "headshots"], metavar="MARKET",

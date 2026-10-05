@@ -1,0 +1,113 @@
+"""Grading Underdog CS2 lines against HLTV stats."""
+
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from hltv_scraper.props.grade import grade, map_numbers, same_team, summary
+
+NY = ZoneInfo("America/New_York")
+NOW = datetime(2026, 10, 5, 12, tzinfo=timezone.utc)
+
+
+def prop(line_id, player, market, line, start="2026-10-03 07:30", seen="2026-10-03 10:00", **kw):
+    return {"line_id": line_id, "player": player, "team": kw.get("team", "Team Vitality"),
+            "opponent": kw.get("opponent", "1w Team"), "market": market, "maps": kw.get("maps", "1-2"),
+            "line": line, "start_time": start, "seen_at": seen, "stat": f"{market} on Maps 1+2"}
+
+
+def stat(matchid, number, player, k, hs, team="Vitality", opponent="1win", day=date(2026, 10, 3), k_page=None):
+    return {"matchid": matchid, "date": day, "number": number, "playerid": hash(player) % 1000, "player": player,
+            "team": team, "opponent": opponent, "k_page": k if k_page is None else k_page, "k_stats": k, "hs": hs}
+
+
+STATS = pd.DataFrame([
+    stat(1, 1, "ZywOo", 20, 9), stat(1, 2, "ZywOo", 18, 8), stat(1, 3, "ZywOo", 25, 11),
+    stat(1, 1, "apEX", 10, 5), stat(1, 2, "apEX", 12, 6),
+    stat(1, 1, "flameZ", 14, None), stat(1, 2, "flameZ", 15, None),  # map-stats pages not scraped yet
+    stat(1, 1, "mezii", 11, 4),  # stand-in on map 2 played by someone else
+    stat(2, 1, "donk", 30, 12, team="Spirit", opponent="ShindeN"),  # Bo1
+])
+
+
+def test_grades_kills_and_headshots_on_maps_1_2():
+    history = pd.DataFrame([prop("a", "ZywOo", "kills", 37.5), prop("b", "ZywOo", "headshots", 17.5),
+                            prop("c", "apEX", "kills", 22.0)])
+    g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
+    assert g.loc["a", ["status", "result", "actual", "map_values"]].tolist() == ["graded", "higher", 38, "20+18"]
+    assert g.loc["b", ["status", "result", "actual"]].tolist() == ["graded", "lower", 17]  # map 3 not counted
+    assert g.loc["c", ["result", "actual"]].tolist() == ["push", 22]
+    assert summary(g.reset_index()).startswith("3 graded, 0 void, 0 pending, 0 no_match, higher hit 1/3")
+
+
+def test_void_pending_and_no_match():
+    history = pd.DataFrame([
+        prop("bo1", "donk", "kills", 30.5, team="Team Spirit", opponent="ShindeN"),
+        prop("standin", "mezii", "kills", 20.5),
+        prop("hs_todo", "flameZ", "headshots", 12.5),
+        prop("kills_ok", "flameZ", "kills", 25.5),
+        prop("later", "ropz", "kills", 30.5, start="2026-10-05 07:00"),
+        prop("gone", "nobody", "kills", 30.5, start="2026-09-28 07:00"),
+    ])
+    g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
+    assert g.loc["bo1", ["status", "note"]].tolist() == ["void", "only 1 map(s) played"]
+    assert g.loc["standin", ["status", "note"]].tolist() == ["void", "did not play map 2"]
+    assert g.loc["hs_todo", ["status", "note"]].tolist() == ["pending", "headshots for map 1 not scraped yet"]
+    assert g.loc["kills_ok", ["status", "actual"]].tolist() == ["graded", 29]
+    assert g.loc["later", "status"] == "pending"
+    assert g.loc["gone", "status"] == "no_match"
+
+
+def test_closing_line_is_the_last_seen_before_start():
+    history = pd.DataFrame([
+        prop("a", "ZywOo", "kills", 35.5, seen="2026-10-02 20:00"),
+        prop("a", "ZywOo", "kills", 38.5, seen="2026-10-03 11:00"),  # 07:00 New York
+        prop("a", "ZywOo", "kills", 40.5, seen="2026-10-03 12:00"),  # after the 07:30 start: live line
+    ])
+    (row,) = grade(history, STATS, now=NOW, tz=NY).itertuples()
+    assert (row.line, row.seen_at, row.result) == (38.5, "2026-10-03 11:00", "lower")
+
+
+def test_same_nickname_in_two_matches_is_settled_by_team():
+    stats = pd.concat([STATS, pd.DataFrame([stat(3, 1, "ZywOo", 1, 0, team="Other", opponent="X"),
+                                            stat(3, 2, "ZywOo", 1, 0, team="Other", opponent="X")])])
+    (row,) = grade(pd.DataFrame([prop("a", "ZywOo", "kills", 30.5)]), stats, now=NOW, tz=NY).itertuples()
+    assert (row.matchid, row.actual) == (1, 38)
+
+
+def test_helpers():
+    assert map_numbers("1-2") == [1, 2] and map_numbers("3") == [3] and map_numbers("") == []
+    assert same_team("Team Vitality", "Vitality") and same_team("1w Team", "1win") is False
+    assert same_team("Team Spirit", "Spirit") and not same_team("Team Liquid", "Team Spirit")
+
+
+def test_grade_command_against_the_database(db, monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from test_db import seeded
+    from hltv_scraper import cli
+
+    match = seeded(db)  # TYLOO vs 9z on 2026-06-08: Map 1 Overpass, Map 2 Inferno
+    mapids = {int(n): int(m) for n, m in db.frame(
+        "SELECT number, mapid FROM match_maps WHERE matchid = %(m)s", {"m": match.match_id}).values}
+    kills = {n: db.map_kills(match.match_id, mapids[n]) for n in (1, 2)}
+    player_id = next(iter(kills[1]))
+    name = db.frame("SELECT name FROM players WHERE playerid = %(p)s", {"p": player_id})["name"][0]
+    db.save_headshots(match.match_id, 231120, [SimpleNamespace(player_id=p, k=k, hs=k // 2) for p, k in kills[1].items()])
+
+    history = tmp_path / "history.csv"
+    pd.DataFrame([
+        prop("k", name.upper(), "kills", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO"),
+        prop("hs", name, "headshots", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO"),
+    ]).to_csv(history, index=False)
+    monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
+    out = tmp_path / "graded.csv"
+    assert cli.main(["grade", str(history), "-o", str(out)]) == 0
+
+    g = pd.read_csv(out, dtype={"line_id": str}).set_index("line_id")
+    assert g.loc["k", ["status", "result", "actual", "matchid"]].tolist() == [
+        "graded", "higher", kills[1][player_id] + kills[2][player_id], match.match_id]
+    # map 2's map-stats page is not stored yet: kills fall back to the match page, headshots wait
+    assert g.loc["hs", ["status", "note"]].tolist() == ["pending", "headshots for map 2 not scraped yet"]

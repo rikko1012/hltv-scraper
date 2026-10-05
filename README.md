@@ -252,8 +252,23 @@ hltv-scraper props -o data/cs2_props.csv --watch 5   # refresh every 5 minutes
 hltv-scraper props --history data/props              # latest.csv + history.csv (new or moved lines)
 ```
 
-The `props` workflow runs this every hour on GitHub Actions and saves `latest.csv` and
-`history.csv` to the `props-data` branch; a failed run opens a `scraper-alert` issue.
+### Grading
+
+`hltv-scraper grade history.csv -o graded.csv` settles each line at its closing number (the last
+version seen before the match started) against the HLTV stats in the database: kills and headshot
+kills from the map-stats pages for Map 1 and Map 2 in veto order (kills fall back to the match page
+while a map-stats page is not scraped yet). Each line gets a `status`:
+
+- `graded`: `result` is higher, lower or push; `actual` is the total, `map_values` the per-map split
+- `void`: the match had fewer maps than the line covers, or the player sat a map out
+- `pending`: not played yet, or its stats are not scraped yet
+- `no_match`: no HLTV match for the player within a day of the start, 2+ days later (most often
+  neither team is in the tracked top 200)
+
+The `props` workflow runs hourly and after every HLTV scan: it scrapes Underdog, grades, and saves
+`latest.csv`, `history.csv` and `graded.csv` to the `props-data` branch. GitHub skips many scheduled
+runs, so the status workflow starts one whenever the last is over 70 minutes old. A failed scrape or
+grade opens a `scraper-alert` issue.
 
 ## GitHub Actions
 

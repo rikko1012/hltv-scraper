@@ -1,0 +1,185 @@
+"""Settle Underdog CS2 lines (kills / headshots on Maps 1-2) against the scraped HLTV stats.
+
+Input is the ``history.csv`` written by ``props --history``; for each line the last version
+seen before the match started (the closing line) is graded. Stats come from the database:
+``match_maps`` gives the veto order (Map 1, Map 2), ``map_headshots`` the kills and headshot
+kills per player and map (map-stats pages), with ``player_stats`` kills as a fallback.
+
+Every line gets a ``status``:
+
+* ``graded``   - ``result`` is higher, lower or push; ``actual`` is the player's total
+* ``void``     - the match has fewer maps than the line covers, or the player sat a map out
+* ``pending``  - the match has not been played or its stats are not scraped yet
+* ``no_match`` - no HLTV match for this player within a day of the start time, 2+ days later
+                 (most often: neither team is in the tracked top 200)
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timedelta, timezone, tzinfo
+
+import pandas as pd
+
+from . import plain
+
+COLUMNS = ["line_id", "start_time", "player", "team", "opponent", "market", "maps", "line", "seen_at",
+           "status", "result", "actual", "map_values", "matchid", "hltv_date", "note"]
+NO_MATCH_AFTER = timedelta(days=2)
+_TEAM_WORDS = {"team", "gaming", "esports", "esport", "club", "gg", "the"}
+
+
+def name_key(name) -> str:
+    return re.sub(r"[^a-z0-9]", "", plain(str(name or "")).lower())
+
+
+def team_key(name) -> str:
+    words = re.findall(r"[a-z0-9]+", plain(str(name or "")).lower())
+    return "".join(w for w in words if w not in _TEAM_WORDS) or "".join(words)
+
+
+def same_team(a, b) -> bool:
+    a, b = team_key(a), team_key(b)
+    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 3 and (a in b or b in a)))
+
+
+def map_numbers(maps: str) -> list[int]:
+    """"1-2" -> [1, 2], "3" -> [3]."""
+    parts = [int(x) for x in str(maps).split("-") if x.strip().isdigit()]
+    return list(range(parts[0], parts[-1] + 1)) if parts else []
+
+
+STATS_SQL = """
+WITH sides AS (
+    SELECT DISTINCT m.matchid, m.teamid, t.name
+    FROM matches m JOIN teams t USING (teamid)
+    WHERE m.mapid = 0
+)
+SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team,
+       (SELECT s.name FROM sides s WHERE s.matchid = mo.matchid AND s.teamid <> ps.teamid LIMIT 1) AS opponent,
+       ps.k AS k_page, h.k AS k_stats, h.hs
+FROM match_overview mo
+JOIN match_maps mm ON mm.matchid = mo.matchid
+JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.sideid = 0
+JOIN players p ON p.playerid = ps.playerid
+JOIN teams t ON t.teamid = ps.teamid
+LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+WHERE mo.date BETWEEN %(start)s AND %(end)s
+"""
+
+
+def load_stats(db, start: date, end: date) -> pd.DataFrame:
+    """One row per player and played map of every match between ``start`` and ``end``."""
+    return db.frame(STATS_SQL, {"start": start, "end": end})
+
+
+def closing_lines(history: pd.DataFrame, tz: tzinfo) -> pd.DataFrame:
+    """Last version of each line seen before its start time (or the last version at all)."""
+    df = history.copy()
+    df["start_utc"] = pd.to_datetime(df["start_time"]).dt.tz_localize(
+        tz, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
+    df["seen_utc"] = pd.to_datetime(df["seen_at"]).dt.tz_localize("UTC")
+    df = df.sort_values(["line_id", "seen_utc"], kind="stable")
+    before = df[df["seen_utc"] < df["start_utc"]]
+    last_before = before.drop_duplicates("line_id", keep="last")
+    rest = df[~df["line_id"].isin(last_before["line_id"])].drop_duplicates("line_id", keep="last")
+    return pd.concat([last_before, rest]).sort_values(["start_utc", "player", "market"], kind="stable")
+
+
+def _pick_match(rows: pd.DataFrame, prop) -> tuple[int | None, str]:
+    """The match these stat rows belong to; several candidates are narrowed by team names."""
+    ids = rows["matchid"].unique().tolist()
+    if len(ids) > 1:
+        fits = [m for m in ids
+                if any(same_team(prop.team, t) for t in rows.loc[rows["matchid"] == m, "team"])
+                or any(same_team(prop.opponent, t) for t in rows.loc[rows["matchid"] == m, "opponent"])]
+        ids = fits or ids
+    if len(ids) > 1:
+        start = prop.start_utc.date()
+        ids.sort(key=lambda m: abs((rows.loc[rows["matchid"] == m, "date"].iloc[0] - start).days))
+        return ids[0], f"{len(ids)} HLTV matches fit, took the closest by date"
+    return (ids[0], "") if ids else (None, "")
+
+
+def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
+          tz: tzinfo = timezone.utc) -> pd.DataFrame:
+    now = pd.Timestamp(now or datetime.now(timezone.utc))
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    stats = stats.copy()
+    stats["key"] = stats["player"].map(name_key)
+    stats["date"] = pd.to_datetime(stats["date"]).dt.date
+    by_player = dict(tuple(stats.groupby("key"))) if len(stats) else {}
+
+    out = []
+    for prop in closing_lines(history, tz).itertuples(index=False):
+        row = {c: getattr(prop, c, "") for c in COLUMNS if hasattr(prop, c)}
+        row.update(status="pending", result="", actual=None, map_values="", matchid=None,
+                   hltv_date=None, note="")
+        start = prop.start_utc
+        if pd.isna(start):
+            row.update(note="no start time")
+            out.append(row)
+            continue
+        candidates = by_player.get(name_key(prop.player))
+        if candidates is not None:
+            days = candidates["date"].map(lambda d: abs((d - start.date()).days))
+            candidates = candidates[days <= 1]
+        if candidates is None or candidates.empty:
+            if now - start > NO_MATCH_AFTER:
+                row.update(status="no_match", note="no HLTV match for this player within a day of the start")
+            else:
+                row.update(note="not played or not scraped yet")
+            out.append(row)
+            continue
+
+        match_id, note = _pick_match(candidates, prop)
+        match_rows = stats[stats["matchid"] == match_id]
+        played = sorted(match_rows["number"].unique())
+        mine = candidates[candidates["matchid"] == match_id].set_index("number")
+        wanted = map_numbers(prop.maps)
+        row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]), note=note)
+
+        if not wanted or len(played) < max(wanted):
+            row.update(status="void", note=f"only {len(played)} map(s) played")
+            out.append(row)
+            continue
+        missing = [n for n in wanted if n not in mine.index]
+        if missing:
+            row.update(status="void", note=f"did not play map {', '.join(map(str, missing))}")
+            out.append(row)
+            continue
+
+        values = []
+        for n in wanted:
+            r = mine.loc[n]
+            if prop.market == "headshots":
+                v = r["hs"]
+            else:
+                v = r["k_stats"] if pd.notna(r["k_stats"]) else r["k_page"]
+            values.append(None if pd.isna(v) else int(v))
+        if None in values:
+            row.update(note=f"{prop.market} for map {wanted[values.index(None)]} not scraped yet")
+            out.append(row)
+            continue
+
+        actual = sum(values)
+        line = float(prop.line)
+        row.update(status="graded", actual=actual, map_values="+".join(map(str, values)),
+                   result="higher" if actual > line else "lower" if actual < line else "push")
+        out.append(row)
+
+    df = pd.DataFrame(out, columns=COLUMNS)
+    for col in ("actual", "matchid"):
+        df[col] = df[col].astype("Int64")
+    return df
+
+
+def summary(graded: pd.DataFrame) -> str:
+    counts = graded["status"].value_counts()
+    done = graded[graded["status"] == "graded"]
+    parts = [f"{counts.get(s, 0)} {s}" for s in ("graded", "void", "pending", "no_match")]
+    if len(done):
+        higher = (done["result"] == "higher").sum()
+        parts.append(f"higher hit {higher}/{len(done)} ({higher / len(done):.0%})")
+    return ", ".join(parts)
