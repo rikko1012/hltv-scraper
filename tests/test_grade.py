@@ -59,6 +59,24 @@ def test_void_pending_and_no_match():
     assert g.loc["gone", "status"] == "no_match"
 
 
+def test_maps_1_3_and_bo1_map_1():
+    # Maps 1-3 settles on the maps played (match 3 is a 2-0 for apEX's side); BO1 lines are "Map 1"
+    stats = pd.concat([STATS, pd.DataFrame([stat(3, 1, "ropz", 21, 7), stat(3, 2, "ropz", 19, 9)])])
+    history = pd.DataFrame([
+        prop("m13_three", "ZywOo", "kills", 60.5, maps="1-3"),
+        prop("m13_two", "ropz", "kills", 39.5, maps="1-3"),
+        prop("m13_hs", "ropz", "headshots", 15.5, maps="1-3"),
+        prop("bo1", "donk", "kills", 28.5, maps="1", team="Team Spirit", opponent="ShindeN"),
+        prop("map3_unplayed", "ropz", "kills", 18.5, maps="3"),
+    ])
+    g = grade(history, stats, now=NOW, tz=NY).set_index("line_id")
+    assert g.loc["m13_three", ["status", "actual", "map_values", "result"]].tolist() == ["graded", 63, "20+18+25", "higher"]
+    assert g.loc["m13_two", ["status", "actual", "map_values", "result"]].tolist() == ["graded", 40, "21+19", "higher"]
+    assert g.loc["m13_hs", ["status", "actual", "result"]].tolist() == ["graded", 16, "higher"]
+    assert g.loc["bo1", ["status", "actual", "result"]].tolist() == ["graded", 30, "higher"]
+    assert g.loc["map3_unplayed", ["status", "note"]].tolist() == ["void", "only 2 map(s) played"]
+
+
 def test_closing_line_is_the_last_seen_before_start():
     history = pd.DataFrame([
         prop("a", "ZywOo", "kills", 35.5, seen="2026-10-02 20:00"),

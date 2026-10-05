@@ -1,4 +1,4 @@
-"""Settle Underdog CS2 lines (kills / headshots on Maps 1-2) against the scraped HLTV stats.
+"""Settle Underdog CS2 lines (kills / headshots on Maps 1-2, Maps 1-3 and BO1 Map 1) against the scraped HLTV stats.
 
 Input is the ``history.csv`` written by ``props --history``; for each line the last version
 seen before the match started (the closing line) is graded. Stats come from the database:
@@ -140,6 +140,10 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
         wanted = map_numbers(prop.maps)
         row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]), note=note)
 
+        if len(wanted) >= 3 and wanted[0] == 1:
+            # "Maps 1-3" is a series line: it settles on the maps actually played (a 2-0 counts
+            # Maps 1-2), like Underdog and the grader do; fewer than two maps is void.
+            wanted = [n for n in wanted if n in played] if len(played) >= 2 else wanted
         if not wanted or len(played) < max(wanted):
             row.update(status="void", note=f"only {len(played)} map(s) played")
             out.append(row)
