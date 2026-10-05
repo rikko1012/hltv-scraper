@@ -102,7 +102,7 @@ class BlockedError(RuntimeError):
 
 
 def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict | None = None) -> dict:
-    """GET a JSON document with browser-like headers, retrying network errors and 5xx/429."""
+    """GET a JSON document with browser-like headers, retrying network errors, 5xx/429 and 403."""
     request = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/json, text/plain, */*",
@@ -120,6 +120,10 @@ def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and attempt < retries:
                 time.sleep(2 * 2 ** attempt)
+                continue
+            if e.code == 403 and attempt < retries:
+                # seen live: Underdog briefly refuses some cloud IPs; it answers again within a minute
+                time.sleep(15 * 3 ** attempt)
                 continue
             raise BlockedError(f"{url}: HTTP {e.code}") from e
         except (urllib.error.URLError, TimeoutError) as e:

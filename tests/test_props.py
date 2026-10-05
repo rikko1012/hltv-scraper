@@ -125,3 +125,34 @@ def test_props_history_records_new_and_moved_lines_only(monkeypatch, tmp_path):
     assert cli.main(["props", "--history", str(tmp_path)]) == 0
     rows = (tmp_path / "history.csv").read_text().splitlines()
     assert len(rows) == len(first) + 1 and ",35.5," in rows[-1] and "ZywOo" in rows[-1]
+
+
+def test_get_json_waits_out_a_brief_403(monkeypatch):
+    # seen live 2026-10-05: Underdog answered 403 to one GitHub runner, then 200 minutes later
+    import io
+    import urllib.error
+
+    from hltv_scraper import props
+
+    answers = [urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b"")), b'{"ok": true}']
+    sleeps = []
+
+    class Response(io.BytesIO):
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *exc): pass
+
+    def urlopen(request, timeout=None):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return Response(answer)
+
+    monkeypatch.setattr(props.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(props.time, "sleep", sleeps.append)
+    assert props.get_json("https://example.test/x") == {"ok": True}
+    assert sleeps == [15]
+
+    answers[:] = [urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b""))] * 3
+    with pytest.raises(props.BlockedError, match="HTTP 403"):
+        props.get_json("https://example.test/x")
