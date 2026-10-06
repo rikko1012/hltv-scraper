@@ -82,6 +82,14 @@ def test_match_team_country_code():
     assert _flag(soup, soup.select_one(".team1-gradient"), "team1-gradient") == ("RU", "Russia")
 
 
+def test_match_lan_or_online():
+    from hltv_scraper.parsers.match import _lan
+    from bs4 import BeautifulSoup
+    assert _lan(BeautifulSoup('<div class="preformatted-text">Best of 3 (LAN)</div>', "html.parser")) is True
+    assert _lan(BeautifulSoup('<div class="preformatted-text">Best of 3 (Online) * Playoffs</div>', "html.parser")) is False
+    assert _lan(BeautifulSoup("<div>nothing</div>", "html.parser")) is None
+
+
 def test_match_without_teams_raises():
     with pytest.raises(MatchParseError):
         parse_match("<html><body>Just a moment...</body></html>", 1)

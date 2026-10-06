@@ -45,6 +45,7 @@ def parse_match(html: str, match_id: int) -> Match:
         event=_event(soup),
         team1=team1,
         team2=team2,
+        lan=_lan(soup),
     )
 
     if score1 is not None and score2 is not None:
@@ -94,6 +95,17 @@ def _flag(soup, box, gradient: str) -> tuple[str | None, str | None]:
     m = re.search(r"/flags/\d+x\d+/([A-Za-z]{2,3})\.", img.get("src") or "")
     name = (img.get("title") or img.get("alt") or "").strip() or None
     return (m.group(1).upper() if m else None), name
+
+
+def _lan(soup) -> bool | None:
+    """LAN or online, from the match format line: "Best of 3 (LAN)" / "Best of 3 (Online)"."""
+    for tag in soup.select(".preformatted-text, .veto-box"):
+        t = text(tag).lower()
+        if "(lan)" in t:
+            return True
+        if "(online)" in t:
+            return False
+    return None
 
 
 def _date(soup) -> date:
