@@ -81,7 +81,19 @@ def _team(soup, gradient: str) -> tuple[Team | None, int | None]:
     if team_id is None or not name:
         return None, None
     score = parse_int(text(box.select_one(".won, .lost, .tie")))
-    return Team(team_id, name), score
+    return Team(team_id, name, *_flag(soup, box, gradient)), score
+
+
+def _flag(soup, box, gradient: str) -> tuple[str | None, str | None]:
+    """The team's country, from the flag HLTV shows next to it:
+    <img alt="Russia" src="/img/static/flags/300x200/RU.png" class="team1" title="Russia"> -> ("RU", "Russia")."""
+    side = gradient.split("-")[0]                      # "team1" / "team2"
+    img = soup.select_one(f".teamsBox img.{side}") or (box.parent.select_one("img:not(.logo)") if box.parent else None)
+    if img is None:
+        return None, None
+    m = re.search(r"/flags/\d+x\d+/([A-Za-z]{2,3})\.", img.get("src") or "")
+    name = (img.get("title") or img.get("alt") or "").strip() or None
+    return (m.group(1).upper() if m else None), name
 
 
 def _date(soup) -> date:
