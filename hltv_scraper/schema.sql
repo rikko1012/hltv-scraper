@@ -166,6 +166,8 @@ CREATE TABLE IF NOT EXISTS scraper_state (
 
 -- Maps awarded by forfeit ("Default" on HLTV): part of the series score, no map row.
 ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS forfeited_maps INT NOT NULL DEFAULT 0;
+-- LAN (true) or online (false) from the match page format line; NULL when the page doesn't say
+ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS lan BOOLEAN;
 
 -- Played maps in veto order (number 1 = Map 1) with their map-stats page.
 CREATE TABLE IF NOT EXISTS match_maps (

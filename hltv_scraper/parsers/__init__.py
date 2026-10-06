@@ -2,7 +2,7 @@ from .fantasy import parse_fantasy
 
 # Bump whenever a parser change alters extracted data: stored matches with an
 # older version are re-extracted from the raw page archive on the next update.
-PARSER_VERSION = 5  # 3: forfeited maps recorded; 4: map order + map-stats ids; 5: team countries
+PARSER_VERSION = 6  # 3: forfeited maps recorded; 4: map order + map-stats ids; 5: team countries; 6: LAN / online
 
 from .mapstats import parse_mapstats
 from .match import MatchParseError, parse_match

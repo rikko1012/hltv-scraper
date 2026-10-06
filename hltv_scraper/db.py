@@ -180,13 +180,13 @@ class Database:
                     (f"stored from {source}; waiting for HLTV", match.match_id),
                 )
             cur.execute(
-                "INSERT INTO match_overview (matchid, event, date, parser_version, source, forfeited_maps) "
-                "VALUES (%s, %s, %s, %s, %s, %s) "
+                "INSERT INTO match_overview (matchid, event, date, parser_version, source, forfeited_maps, lan) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (matchid) DO UPDATE SET event = EXCLUDED.event, date = EXCLUDED.date, "
                 "parser_version = EXCLUDED.parser_version, source = EXCLUDED.source, "
-                "forfeited_maps = EXCLUDED.forfeited_maps",
+                "forfeited_maps = EXCLUDED.forfeited_maps, lan = COALESCE(EXCLUDED.lan, match_overview.lan)",
                 (match.match_id, match.event, match.date, PARSER_VERSION if source == "hltv" else 0, source,
-                 match.forfeited_maps),
+                 match.forfeited_maps, getattr(match, "lan", None)),
             )
             # A re-save (re-scrape, reparse, HLTV correction) replaces the match's rows wholesale.
             for table in ("data_issues", "player_stats", "matches", "match_maps"):

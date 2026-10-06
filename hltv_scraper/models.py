@@ -119,6 +119,7 @@ class Match:
     players: dict[int, str] = field(default_factory=dict)
     maps: list[MapPlayed] = field(default_factory=list)  # played maps in veto order
     forfeited_maps: int = 0  # maps awarded by forfeit ("Default" on HLTV): count in the series score only
+    lan: bool | None = None  # "Best of 3 (LAN)" / "(Online)" on the match page; None when not shown
 
 
 @dataclass(frozen=True)
