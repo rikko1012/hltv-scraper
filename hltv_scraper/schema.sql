@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS teams (
     teamid INT PRIMARY KEY,
     name   VARCHAR(255) NOT NULL
 );
+-- the team's country (flag shown on HLTV match pages, ISO code); filled on save and by reparse
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS country VARCHAR(3);
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS country_name VARCHAR(64);
 
 CREATE TABLE IF NOT EXISTS maps (
     mapid INT PRIMARY KEY,

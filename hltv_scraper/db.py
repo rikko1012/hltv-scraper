@@ -197,8 +197,8 @@ class Database:
                     "INSERT INTO data_issues (matchid, severity, code, message) VALUES %s",
                     [(match.match_id, i.severity, i.code, i.message) for i in issues],
                 )
-            teams = {match.team1.team_id: match.team1.name, match.team2.team_id: match.team2.name}
-            self._upsert_teams(cur, list(teams.items()))
+            teams = {t.team_id: (t.team_id, t.name, t.country, t.country_name) for t in (match.team1, match.team2)}
+            self._upsert_teams(cur, list(teams.values()))
             if match.players:
                 execute_values(
                     cur,
@@ -518,13 +518,17 @@ class Database:
     # -- helpers -------------------------------------------------------------
 
     @staticmethod
-    def _upsert_teams(cur, teams: list[tuple[int, str]]) -> None:
+    def _upsert_teams(cur, teams: list[tuple]) -> None:
+        """(teamid, name) or (teamid, name, country, country_name); a missing country never erases a known one."""
         if not teams:
             return
+        rows = [(t[0], t[1], t[2] if len(t) > 2 else None, t[3] if len(t) > 3 else None) for t in teams]
         execute_values(
             cur,
-            "INSERT INTO teams (teamid, name) VALUES %s ON CONFLICT (teamid) DO UPDATE SET name = EXCLUDED.name",
-            teams,
+            "INSERT INTO teams (teamid, name, country, country_name) VALUES %s ON CONFLICT (teamid) DO UPDATE SET "
+            "name = EXCLUDED.name, country = COALESCE(EXCLUDED.country, teams.country), "
+            "country_name = COALESCE(EXCLUDED.country_name, teams.country_name)",
+            rows,
         )
 
     def _map_id(self, cur, name: str) -> int:

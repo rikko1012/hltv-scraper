@@ -68,6 +68,20 @@ def test_match_player_stats(match):
     assert {s.team_id for s in match.player_stats} == {4863, 9996}
 
 
+def test_match_team_countries(match):
+    # the flag next to each team in the match header
+    assert (match.team1.country_name, match.team2.country_name) == ("China", "South America")
+
+
+def test_match_team_country_code():
+    from hltv_scraper.parsers.match import _flag
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup('<div class="teamsBox"><div class="team"><img alt="Russia" src="/img/static/flags/300x200/RU.png" '
+                         'class="team1" title="Russia"><div class="team1-gradient"><a href="/team/1/x"></a></div></div></div>',
+                         "html.parser")
+    assert _flag(soup, soup.select_one(".team1-gradient"), "team1-gradient") == ("RU", "Russia")
+
+
 def test_match_without_teams_raises():
     with pytest.raises(MatchParseError):
         parse_match("<html><body>Just a moment...</body></html>", 1)

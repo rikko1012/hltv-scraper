@@ -52,6 +52,8 @@ class UpcomingMatch:
 class Team:
     team_id: int
     name: str
+    country: str | None = None       # ISO code of the team's flag on HLTV (e.g. "RU"), None when not shown
+    country_name: str | None = None  # the flag's name ("Russia", or a region like "Europe")
 
 
 @dataclass(frozen=True)
