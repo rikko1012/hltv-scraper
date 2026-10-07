@@ -256,3 +256,17 @@ def test_map_order_and_headshots(db):
     assert db.frame("SELECT attempts FROM mapstats_status")["attempts"].tolist() == [1]
     db.save_match(seeded(db))  # a re-save keeps map order and stored headshots
     assert count(db, "match_maps") == 2 and count(db, "map_headshots") == 10
+
+
+def test_headshots_limit_and_time_budget(db):
+    from conftest import FakeFetcher
+    from hltv_scraper import pipeline
+
+    seeded(db)
+    fetcher = FakeFetcher({})
+    ticks = iter([0, 1000])
+    assert pipeline.scrape_headshots(db, lambda: fetcher, days=100000, max_seconds=10,
+                                     clock=lambda: next(ticks)) == (0, 0)
+    assert fetcher.requested == []  # budget used up before the first page
+    assert pipeline.scrape_headshots(db, lambda: fetcher, days=100000, limit=1) == (0, 1)
+    assert len(fetcher.requested) == 1  # only the newest page

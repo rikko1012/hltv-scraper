@@ -239,21 +239,30 @@ def scrape_matches(
 HLTV = "https://www.hltv.org"
 
 
-def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 150, days: int = 45,
-                     give_up_after: int = 3) -> tuple[int, int]:
-    """Headshot kills per player and map from the map-stats pages of recently stored matches.
+def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int = 365,
+                     give_up_after: int = 3, max_seconds: float = 600,
+                     clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
+    """Headshot kills per player and map from the map-stats pages of stored matches, newest
+    first, back ``days`` (older matches fill in over the following scans): up to ``limit``
+    pages and ``max_seconds`` per call, so a scan stays short.
 
     A page is only stored when its kills match the match page exactly (same 10 players, same
     kills), so a half-loaded or changed page never writes wrong numbers; it is retried later.
     Stops early after ``give_up_after`` failures in a row (blocked). Returns (stored, failed).
     """
-    todo = db.headshots_todo(limit=limit, days=days)
+    todo = db.headshots_todo(limit=100_000, days=days)
     if not todo:
         return 0, 0
-    log.info("headshots: %d map-stats pages to read", len(todo))
+    log.info("headshots: %d map-stats pages without headshots (last %d days); reading up to %d",
+             len(todo), days, limit)
+    todo = todo[:limit]
     stored = failed = streak = 0
+    deadline = clock() + max_seconds
     with fetcher_factory() as fetcher:
         for match_id, mapstats_id, url, map_id in todo:
+            if clock() > deadline:
+                log.info("headshots: time budget used - the rest wait for the next scan")
+                break
             try:
                 rows = parse_mapstats(fetcher.get(url if url.startswith("http") else HLTV + url,
                                                   wait_for=".stats-table"))

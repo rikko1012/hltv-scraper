@@ -236,8 +236,10 @@ db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 
 ## Player roles and AWP kills
 
-Every scan also fills two extras (they never fail a scan):
+Every scan also fills these extras (they never fail a scan):
 
+- **`map_headshots`**: kills and headshot kills per player and map from the map-stats pages,
+  back 12 months, newest first; up to 400 pages and 10 minutes per scan.
 - **`player_roles`**: IGL / AWPer / ... for every player seen in the last 90 days, from
   [Liquipedia](https://liquipedia.net/counterstrike/) (HLTV has no roles), refreshed daily through
   its API within its terms (identifying User-Agent, one request per 2 s; content CC-BY-SA 3.0).
