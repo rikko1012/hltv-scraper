@@ -49,3 +49,9 @@ def db():
     with database.con, database.con.cursor() as cur:
         cur.execute(f"DROP SCHEMA {schema} CASCADE")
     database.close()
+
+
+@pytest.fixture(autouse=True)
+def no_liquipedia(monkeypatch):
+    """Tests never call the real Liquipedia API (scans look up roles as an extra step)."""
+    monkeypatch.setattr("hltv_scraper.sources.liquipedia.API", "http://127.0.0.1:9/api.php")

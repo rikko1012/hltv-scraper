@@ -183,6 +183,26 @@ def cmd_fetch(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_roles(args) -> int:
+    """IGL / AWPer roles from Liquipedia for recently seen players (normally done by every scan, daily)."""
+    with _db(args) as db:
+        db.init_schema()
+        pipeline.refresh_roles(db, days=args.days, force=True)
+        _write(db.frame("SELECT nickname, hltv_team, roles, is_igl, is_awper, team_match, status "
+                        "FROM player_roles ORDER BY hltv_team, nickname"), args.output)
+    return 0
+
+
+def cmd_weapons(args) -> int:
+    """AWP (and other weapon) kills from HLTV weapon pages (normally done by every scan, capped)."""
+    with _db(args) as db:
+        db.init_schema()
+        stored, failed = pipeline.scrape_weapons(db, _fetcher_factory(args), limit=args.limit, days=args.days,
+                                                 max_seconds=args.minutes * 60)
+        _write(db.frame("SELECT * FROM player_awp ORDER BY awp_share DESC NULLS LAST"), args.output)
+    return 1 if failed and not stored else 0
+
+
 def cmd_match(args) -> int:
     from .models import Result
 
@@ -512,6 +532,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dir", "-d", default="pages")
     _browser_args(p)
     p.set_defaults(func=cmd_fetch)
+
+    p = sub.add_parser("roles", help="IGL / AWPer roles from Liquipedia -> database")
+    p.add_argument("--days", type=int, default=90, help="players seen in the last DAYS (default 90)")
+    p.add_argument("--output", "-o")
+    _db_args(p)
+    p.set_defaults(func=cmd_roles)
+
+    p = sub.add_parser("weapons", help="AWP kills per player from HLTV weapon pages -> database")
+    p.add_argument("--limit", type=int, default=200, help="players to read (default 200)")
+    p.add_argument("--days", type=int, default=90, help="stats window in days (default 90)")
+    p.add_argument("--minutes", type=float, default=30, help="stop after MINUTES (default 30)")
+    p.add_argument("--output", "-o")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_weapons)
 
     p = sub.add_parser("match", help="scrape one or more match pages")
     p.add_argument("urls", nargs="+", metavar="URL")

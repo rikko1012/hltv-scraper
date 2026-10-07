@@ -206,3 +206,56 @@ CREATE TABLE IF NOT EXISTS mapstats_status (
     not_before TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Player roles from Liquipedia (HLTV publishes none), refreshed about daily for players
+-- seen in the last 90 days. roles: comma-separated igl, awp, rifle, entry, support, lurk,
+-- anchor, coach. team_match = the Liquipedia page's current team is the team the player
+-- last played for here (false: wrong page or a stale/unknown team - do not rely on it).
+CREATE TABLE IF NOT EXISTS player_roles (
+    playerid   INT PRIMARY KEY,
+    nickname   TEXT NOT NULL,
+    hltv_team  TEXT,
+    wiki_title TEXT,
+    wiki_team  TEXT,
+    roles      TEXT NOT NULL DEFAULT '',
+    is_igl     BOOLEAN NOT NULL DEFAULT false,
+    is_awper   BOOLEAN NOT NULL DEFAULT false,
+    team_match BOOLEAN NOT NULL DEFAULT false,
+    status     TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Kills per weapon from each player's HLTV weapon stats page, over the window
+-- start_date..end_date (the 90 days before it was read; refreshed about weekly).
+CREATE TABLE IF NOT EXISTS player_weapon_kills (
+    playerid   INT NOT NULL,
+    weapon     TEXT NOT NULL,
+    kills      INT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date   DATE NOT NULL,
+    PRIMARY KEY (playerid, weapon)
+);
+
+-- When each player's weapon page was last read, and failures (retried later, a few times).
+CREATE TABLE IF NOT EXISTS weapons_status (
+    playerid   INT PRIMARY KEY,
+    fetched_at TIMESTAMPTZ,
+    attempts   INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    not_before TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One row per player: AWP kills and their share of all kills, plus the Liquipedia roles.
+CREATE OR REPLACE VIEW player_awp AS
+SELECT p.playerid, p.name AS nickname,
+       sum(w.kills)::INT AS kills,
+       coalesce(sum(w.kills) FILTER (WHERE w.weapon = 'awp'), 0)::INT AS awp_kills,
+       round(coalesce(sum(w.kills) FILTER (WHERE w.weapon = 'awp'), 0)::NUMERIC
+             / nullif(sum(w.kills), 0), 3) AS awp_share,
+       min(w.start_date) AS start_date, max(w.end_date) AS end_date,
+       r.roles, r.is_igl, r.is_awper, r.team_match
+FROM players p
+JOIN player_weapon_kills w USING (playerid)
+LEFT JOIN player_roles r USING (playerid)
+GROUP BY p.playerid, p.name, r.roles, r.is_igl, r.is_awper, r.team_match;

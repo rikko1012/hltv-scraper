@@ -1,0 +1,168 @@
+import io
+import json
+import urllib.error
+from datetime import date
+
+import pytest
+from conftest import FakeFetcher, load
+
+from hltv_scraper.parsers.weapons import WeaponsParseError, parse_weapons
+from hltv_scraper.sources import liquipedia
+from hltv_scraper.sources.liquipedia import LiquipediaClient, parse_page, parse_roles, same_team
+
+
+# -- HLTV weapon pages -------------------------------------------------------------
+
+def test_weapon_page_awp_kills():
+    zywoo = parse_weapons(load("weapons_zywoo.html"))
+    assert zywoo["awp"] == 291 and sum(zywoo.values()) == 811
+    karrigan = parse_weapons(load("weapons_karrigan.html"))
+    assert karrigan["awp"] == 3 and sum(karrigan.values()) == 329
+
+
+def test_weapon_parser_rejects_other_pages():
+    with pytest.raises(WeaponsParseError):
+        parse_weapons("<html><title>Just a moment...</title></html>")
+    with pytest.raises(WeaponsParseError):
+        parse_weapons("<html><title>ZywOo weapon stats</title><body>changed layout</body></html>")
+
+
+# -- Liquipedia ----------------------------------------------------------------------
+
+AWPER = "{{Infobox player\n|id=ZywOo\n|team=Team Vitality\n|roles=awp,rifle\n}}\nText"
+IGL = "{{Infobox player\n|id=karrigan\n|team=[[FaZe Clan|FaZe]]<ref>x</ref>\n|roles=igl, entry\n}}"
+DISAMBIG = "{{Disambiguation}}\n* [[Zeus (Ukrainian player)]]\n* [[Zeus (Brazilian player)]]\n* [[Zeus (god)]]"
+
+
+def test_parse_player_pages():
+    r = parse_page("ZywOo", "ZywOo", AWPER)
+    assert (r.status, r.wiki_team, r.roles) == ("ok", "Team Vitality", ["awp", "rifle"])
+    r = parse_page("karrigan", "Karrigan", IGL)
+    assert (r.wiki_team, r.roles) == ("FaZe", ["igl", "entry"])
+    r = parse_page("zeus", "Zeus", DISAMBIG)
+    assert r.status == "disambiguation"
+    assert r.candidates == ("Zeus (Ukrainian player)", "Zeus (Brazilian player)")
+    assert parse_page("x", None, None).status == "missing"
+    assert parse_page("x", "X", "{{Infobox team\n|name=X\n}}").status == "no_infobox"
+    assert parse_roles("AWPer / In-game leader, IGL") == ["awp", "igl"]
+
+
+def test_team_matching():
+    assert same_team("Vitality", "Team Vitality")
+    assert same_team("FaZe", "FaZe Clan")
+    assert same_team("Natus Vincere", "Natus Vincere")
+    assert not same_team("Vitality", "G2 Esports")
+    assert not same_team(None, "G2 Esports")
+
+
+class FakeApi:
+    """Answers MediaWiki queries from a {title: wikitext} dict; optionally fails first with a 429."""
+
+    def __init__(self, pages, redirects=None, throttle_first=False):
+        self.pages, self.redirects, self.throttle = pages, redirects or {}, throttle_first
+        self.calls = []
+
+    def __call__(self, request, timeout=None):
+        url = request.full_url
+        assert request.headers["User-agent"] == liquipedia.USER_AGENT
+        assert "action=parse" not in url
+        self.calls.append(url)
+        if self.throttle:
+            self.throttle = False
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"Retry-After": "7"}, None)
+        from urllib.parse import parse_qs, urlparse
+        titles = parse_qs(urlparse(url).query)["titles"][0].split("|")
+        redirects, pages = [], {}
+        for i, t in enumerate(titles):
+            name = t.replace("_", " ")
+            if name in self.redirects:
+                redirects.append({"from": name, "to": self.redirects[name]})
+                name = self.redirects[name]
+            if name in self.pages:
+                pages[str(i)] = {"title": name, "revisions": [{"slots": {"main": {"*": self.pages[name]}}}]}
+            else:
+                pages[str(-i - 1)] = {"title": name, "missing": ""}
+        body = json.dumps({"query": {"redirects": redirects, "pages": pages}}).encode()
+        response = io.BytesIO(body)
+        response.headers = {}
+        return response
+
+
+def client(api, waits=None):
+    clock = iter(range(0, 10_000, 3))  # 3 s between calls: no pacing sleeps needed
+    return LiquipediaClient(opener=api, sleep=(waits.append if waits is not None else lambda s: None),
+                            clock=lambda: next(clock))
+
+
+def test_liquipedia_client_batches_redirects_and_disambiguation():
+    pages = {
+        "ZywOo": AWPER, "Karrigan": IGL, "Zeus": DISAMBIG,
+        "Zeus (Ukrainian player)": "{{Infobox player\n|team=Monte\n|roles=igl\n}}",
+        "Zeus (Brazilian player)": "{{Infobox player\n|team=Fluxo\n|roles=awp\n}}",
+        "Dev1ce": "{{Infobox player\n|team=100 Thieves\n|roles=awp\n}}",
+    }
+    api = FakeApi(pages, redirects={"Device": "Dev1ce"})
+    names = ["ZywOo", "karrigan", "zeus", "device", "nobody"] + [f"p{i}" for i in range(50)]
+    out = client(api).players(names, teams={"zeus": "Monte", "ZywOo": "Vitality"})
+    by = {r.nickname: r for r in out}
+    assert len(out) == len(names) and len(api.calls) == 3  # 2 batches of <= 50 + the disambiguation lookup
+    assert by["ZywOo"].roles == ["awp", "rifle"]
+    assert by["karrigan"].roles == ["igl", "entry"]
+    assert (by["zeus"].status, by["zeus"].wiki_title, by["zeus"].roles) == ("ok", "Zeus (Ukrainian player)", ["igl"])
+    assert (by["device"].wiki_title, by["device"].roles) == ("Dev1ce", ["awp"])
+    assert by["nobody"].status == "missing"
+
+
+def test_liquipedia_client_waits_when_throttled():
+    waits = []
+    out = client(FakeApi({"ZywOo": AWPER}, throttle_first=True), waits).players(["ZywOo"])
+    assert out[0].roles == ["awp", "rifle"]
+    assert 7.0 in waits  # honoured Retry-After
+
+
+# -- database + pipeline ------------------------------------------------------------
+
+def test_roles_and_weapons_in_the_database(db):
+    from test_db import seeded
+
+    from hltv_scraper import pipeline
+
+    seeded(db)
+    players = db.recent_players(days=100000)
+    assert len(players) == 10
+    (pid1, nick1, team1), (pid2, nick2, _) = players[0], players[-1]
+
+    # roles: one player's Liquipedia page matches his team, the other's names another team
+    pages = {liquipedia.title_of(nick1).replace("_", " "): f"{{{{Infobox player\n|team={team1}\n|roles=igl\n}}}}",
+             liquipedia.title_of(nick2).replace("_", " "): "{{Infobox player\n|team=Somebody Else\n|roles=awp\n}}"}
+    assert pipeline.refresh_roles(db, client=client(FakeApi(pages)), days=100000) == 10
+    assert pipeline.refresh_roles(db, client=client(FakeApi(pages)), days=100000) == 0  # not due again yet
+    roles = db.frame("SELECT playerid, roles, is_igl, is_awper, team_match, status FROM player_roles").set_index("playerid")
+    assert len(roles) == 10
+    assert roles.loc[pid1].tolist() == ["igl", True, False, True, "ok"]
+    assert roles.loc[pid2].tolist() == ["awp", False, True, False, "ok"]
+
+    # weapons: two pages load, the other players' pages fail and are retried later
+    from datetime import timedelta
+
+    today, days = date(2026, 10, 7), 100000
+    start = today - timedelta(days=days)
+    assert len(db.weapons_todo(days=days)) == 10
+    pages = {pipeline.weapons_url(pid1, nick1, start, today): load("weapons_karrigan.html"),
+             pipeline.weapons_url(pid2, nick2, start, today): load("weapons_zywoo.html")}
+    stored, failed = pipeline.scrape_weapons(db, lambda: FakeFetcher(pages), days=days, today=today,
+                                             give_up_after=99)
+    assert (stored, failed) == (2, 8)
+    assert db.weapons_todo(days=days) == []  # stored: fresh for a week; failed: wait an hour
+    awp = db.frame("SELECT playerid, kills, awp_kills, awp_share, is_igl, is_awper FROM player_awp").set_index("playerid")
+    assert awp.loc[pid2, ["kills", "awp_kills"]].tolist() == [811, 291]
+    assert float(awp.loc[pid2, "awp_share"]) == 0.359
+    assert awp.loc[pid1, ["kills", "awp_kills"]].tolist() == [329, 3]
+    assert bool(awp.loc[pid1, "is_igl"]) and bool(awp.loc[pid2, "is_awper"])
+
+    # time budget: nothing read once it is used up
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE weapons_status SET not_before = NULL")
+    ticks = iter([0, 1000])
+    assert pipeline.scrape_weapons(db, lambda: FakeFetcher(pages), days=days, today=today,
+                                   max_seconds=10, clock=lambda: next(ticks)) == (0, 0)

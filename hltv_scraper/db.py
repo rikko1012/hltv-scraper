@@ -21,7 +21,7 @@ SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
     "matches", "player_stats", "fantasy_overview", "fantasies", "scrape_queue",
-    "data_issues", "upcoming_matches",
+    "data_issues", "upcoming_matches", "player_roles", "player_weapon_kills",
 )
 
 
@@ -295,6 +295,95 @@ class Database:
                 "ON CONFLICT (mapstatsid) DO UPDATE SET attempts = mapstats_status.attempts + 1, "
                 "last_error = EXCLUDED.last_error, not_before = EXCLUDED.not_before, updated_at = now()",
                 (mapstats_id, error[:500], minutes),
+            )
+
+    # -- roles (Liquipedia) and weapon kills (HLTV weapon pages) --------------------
+
+    def recent_players(self, days: int = 90) -> list[tuple]:
+        """Players seen in the last ``days``, most recent first, with the team of their latest
+        match: (playerid, nickname, team name)."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT playerid, nickname, team FROM (
+                       SELECT DISTINCT ON (ps.playerid) ps.playerid, p.name AS nickname, t.name AS team,
+                              mo.date, ps.matchid
+                       FROM player_stats ps
+                       JOIN match_overview mo USING (matchid)
+                       JOIN players p USING (playerid)
+                       JOIN teams t ON t.teamid = ps.teamid
+                       WHERE mo.date >= current_date - %s
+                       ORDER BY ps.playerid, mo.date DESC, ps.matchid DESC) latest
+                   ORDER BY date DESC, matchid DESC, playerid""",
+                (days,),
+            )
+            rows = cur.fetchall()
+        self.con.commit()
+        return rows
+
+    def save_roles(self, rows) -> None:
+        """rows: (playerid, nickname, hltv_team, PlayerRole, team_match)."""
+        if not rows:
+            return
+        with self.con, self.con.cursor() as cur:
+            execute_values(
+                cur,
+                "INSERT INTO player_roles (playerid, nickname, hltv_team, wiki_title, wiki_team, roles, "
+                "is_igl, is_awper, team_match, status) VALUES %s "
+                "ON CONFLICT (playerid) DO UPDATE SET nickname = EXCLUDED.nickname, hltv_team = EXCLUDED.hltv_team, "
+                "wiki_title = EXCLUDED.wiki_title, wiki_team = EXCLUDED.wiki_team, roles = EXCLUDED.roles, "
+                "is_igl = EXCLUDED.is_igl, is_awper = EXCLUDED.is_awper, team_match = EXCLUDED.team_match, "
+                "status = EXCLUDED.status, updated_at = now()",
+                [(pid, nick, team, r.wiki_title, r.wiki_team, ",".join(r.roles),
+                  "igl" in r.roles, "awp" in r.roles, match, r.status)
+                 for pid, nick, team, r, match in rows],
+            )
+
+    def weapons_todo(self, limit: int = 80, days: int = 90, refresh_days: int = 7,
+                     max_attempts: int = 5) -> list[tuple]:
+        """Recently seen players whose weapon page was never read or is older than
+        ``refresh_days``; never-read first, then by latest match: (playerid, nickname)."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT p.playerid, p.name
+                   FROM (SELECT ps.playerid, max(mo.date) AS last_played
+                         FROM player_stats ps JOIN match_overview mo USING (matchid)
+                         WHERE mo.date >= current_date - %s GROUP BY ps.playerid) recent
+                   JOIN players p USING (playerid)
+                   LEFT JOIN weapons_status st USING (playerid)
+                   WHERE (st.fetched_at IS NULL OR st.fetched_at < now() - make_interval(days => %s))
+                     AND (coalesce(st.attempts, 0) < %s OR st.fetched_at IS NOT NULL)
+                     AND (st.not_before IS NULL OR st.not_before <= now())
+                   ORDER BY st.fetched_at IS NOT NULL, st.fetched_at, recent.last_played DESC, p.playerid
+                   LIMIT %s""",
+                (days, refresh_days, max_attempts, limit),
+            )
+            rows = cur.fetchall()
+        self.con.commit()
+        return rows
+
+    def save_weapons(self, player_id: int, kills: dict[str, int], start: date, end: date) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM player_weapon_kills WHERE playerid = %s", (player_id,))
+            execute_values(
+                cur,
+                "INSERT INTO player_weapon_kills (playerid, weapon, kills, start_date, end_date) VALUES %s",
+                [(player_id, w, k, start, end) for w, k in kills.items()],
+            )
+            cur.execute(
+                "INSERT INTO weapons_status (playerid, fetched_at, attempts) VALUES (%s, now(), 0) "
+                "ON CONFLICT (playerid) DO UPDATE SET fetched_at = now(), attempts = 0, last_error = NULL, "
+                "not_before = NULL, updated_at = now()",
+                (player_id,),
+            )
+
+    def mark_weapons_failed(self, player_id: int, error: str, minutes: float = 60) -> None:
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO weapons_status (playerid, attempts, last_error, not_before) "
+                "VALUES (%s, 1, %s, now() + make_interval(mins => %s)) "
+                "ON CONFLICT (playerid) DO UPDATE SET attempts = weapons_status.attempts + 1, "
+                "last_error = EXCLUDED.last_error, not_before = EXCLUDED.not_before, updated_at = now()",
+                (player_id, error[:500], minutes),
             )
 
     # -- scrape queue & raw page archive ---------------------------------------

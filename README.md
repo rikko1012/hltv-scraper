@@ -234,6 +234,20 @@ db = Database.from_config()
 db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 ```
 
+## Player roles and AWP kills
+
+Every scan also fills two extras (they never fail a scan):
+
+- **`player_roles`**: IGL / AWPer / ... for every player seen in the last 90 days, from
+  [Liquipedia](https://liquipedia.net/counterstrike/) (HLTV has no roles), refreshed daily through
+  its API within its terms (identifying User-Agent, one request per 2 s; content CC-BY-SA 3.0).
+  Use rows with `team_match = true`: the Liquipedia page's team is the team the player last played for.
+- **`player_weapon_kills`**: kills per weapon over the last 90 days from each player's HLTV weapon
+  stats page; up to 80 players and 15 minutes per scan, each refreshed weekly.
+- **`player_awp`** (view): one row per player with `kills`, `awp_kills`, `awp_share` and the roles.
+
+`hltv-scraper roles` and `hltv-scraper weapons` run either step on demand.
+
 ## CS2 pick'em lines (Underdog)
 
 `hltv-scraper props` pulls Underdog's CS2 player props, kills and headshots on Maps 1-2 by default

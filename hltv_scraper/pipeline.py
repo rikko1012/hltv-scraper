@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from datetime import date
+import re
+from datetime import date, datetime, timedelta, timezone
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from .browser import BlockedError, Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_events, parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
+from .parsers.weapons import parse_weapons
 from .validate import RETRY, validate_match
 
 log = logging.getLogger(__name__)
@@ -274,6 +276,89 @@ def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 15
     return stored, failed
 
 
+def weapons_url(player_id: int, nickname: str, start: date, end: date) -> str:
+    slug = re.sub(r"[^a-z0-9-]+", "-", nickname.lower()).strip("-") or "player"
+    return f"{HLTV}/stats/players/weapon/{player_id}/{slug}?startDate={start}&endDate={end}"
+
+
+def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 80, days: int = 90,
+                   refresh_days: int = 7, give_up_after: int = 3, max_seconds: float = 900,
+                   today: date | None = None, clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
+    """Kills per weapon (AWP kills above all) over the last ``days`` for players seen in that
+    window, from their HLTV weapon stats pages: up to ``limit`` per call and ``max_seconds``
+    (so a scan stays short), never-read players first, each refreshed every ``refresh_days``.
+    Returns (stored, failed)."""
+    todo = db.weapons_todo(limit=limit, days=days, refresh_days=refresh_days)
+    if not todo:
+        return 0, 0
+    end = today or date.today()
+    start = end - timedelta(days=days)
+    log.info("weapons: %d player weapon pages to read", len(todo))
+    stored = failed = streak = 0
+    deadline = clock() + max_seconds
+    with fetcher_factory() as fetcher:
+        for player_id, nickname in todo:
+            if clock() > deadline:
+                log.info("weapons: time budget used - the rest wait for the next scan")
+                break
+            try:
+                kills = parse_weapons(fetcher.get(weapons_url(player_id, nickname, start, end),
+                                                  wait_for=".stats-row"))
+                db.save_weapons(player_id, kills, start, end)
+                stored += 1
+                streak = 0
+            except Exception as e:
+                failed += 1
+                streak += 1
+                db.mark_weapons_failed(player_id, _short(e))
+                log.info("weapons for %s (%s) not stored: %s", nickname, player_id, _short(e))
+                if streak >= give_up_after:
+                    log.warning("weapons: %d failures in a row - stopping for this cycle", streak)
+                    break
+    log.info("weapons: %d players stored, %d failed", stored, failed)
+    return stored, failed
+
+
+ROLES_KEY = "roles_refreshed_at"
+
+
+def refresh_roles(db, client=None, days: int = 90, every_hours: float = 20, force: bool = False) -> int:
+    """IGL / AWPer roles from Liquipedia for every player seen in the last ``days``, at most
+    once per ``every_hours``. Returns the number of players looked up (0 when not due)."""
+    from .sources.liquipedia import LiquipediaClient, same_team
+
+    last = db.get_state(ROLES_KEY)
+    now = datetime.now(timezone.utc)
+    if not force and last and now - datetime.fromisoformat(last) < timedelta(hours=every_hours):
+        return 0
+    players = db.recent_players(days=days)
+    if not players:
+        return 0
+    client = client or LiquipediaClient()
+    teams = {nick: team for _, nick, team in players}
+    found = client.players([nick for _, nick, _ in players], teams=teams)
+    rows = [(pid, nick, team, r, r.status == "ok" and same_team(team, r.wiki_team))
+            for (pid, nick, team), r in zip(players, found)]
+    db.save_roles(rows)
+    db.set_state(ROLES_KEY, now.isoformat())
+    matched = sum(1 for row in rows if row[4])
+    log.info("roles: %d players looked up on Liquipedia, %d matched their team, %d IGLs, %d AWPers",
+             len(rows), matched, sum(1 for row in rows if row[4] and "igl" in row[3].roles),
+             sum(1 for row in rows if row[4] and "awp" in row[3].roles))
+    return len(rows)
+
+
+def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
+    """Headshots, weapon kills and roles: extra data that never fails a pass or cycle."""
+    for name, step in (("headshots", lambda: scrape_headshots(db, fetcher_factory)),
+                       ("weapons", lambda: scrape_weapons(db, fetcher_factory)),
+                       ("roles", lambda: refresh_roles(db))):
+        try:
+            step()
+        except Exception as e:
+            log.warning("%s failed: %s", name, _short(e))
+
+
 class Failsafe:
     """Backup data source (the Cito API) for when HLTV cannot be scraped.
 
@@ -428,10 +513,7 @@ def update(
     report = scrape_queue(db, fetcher_factory, workers, retries, backoff, max_attempts, limit, failsafe=failsafe)
     log.info("done: %d scraped, %d waiting for stats, %d failed",
              len(report.scraped), len(report.waiting), len(report.failed))
-    try:
-        scrape_headshots(db, fetcher_factory)
-    except Exception as e:  # headshots are extra: never fail the pass for them
-        log.warning("headshots failed: %s", _short(e))
+    scrape_extras(db, fetcher_factory)
     return report
 
 
@@ -618,10 +700,7 @@ def watch(
 
             report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
                                   wait_minutes=wait_minutes, failsafe=failsafe)
-            try:
-                scrape_headshots(db, fetcher_factory)
-            except Exception as e:  # headshots are extra: never fail the cycle for them
-                log.warning("headshots failed this cycle: %s", _short(e))
+            scrape_extras(db, fetcher_factory)
             if report.failed and not report.scraped and failsafe is None:
                 raise RuntimeError(f"every match page failed this cycle ({len(report.failed)})")
             if listings_down:
