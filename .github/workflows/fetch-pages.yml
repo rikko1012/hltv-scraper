@@ -1,0 +1,46 @@
+# Saves raw HLTV pages as a downloadable artifact, fetched the same way the scans do
+# (FlareSolverr + Scrapling past Cloudflare). Used to build and fix parsers against
+# what HLTV really serves: pass up to ~10 URLs separated by spaces.
+name: fetch-pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "HLTV URLs, separated by spaces"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+    env:
+      FLARESOLVERR_URL: http://localhost:8191/v1
+      URLS: ${{ inputs.urls }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Second browser backend
+        continue-on-error: true
+        run: pip install -q "scrapling[fetchers]" && scrapling install
+      - name: Wait for FlareSolverr
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Fetch
+        run: |
+          # word-splitting of the input into separate URLs is intended
+          hltv-scraper fetch --browser auto --timeout 90 --dir pages $URLS
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: pages/

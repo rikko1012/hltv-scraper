@@ -162,6 +162,27 @@ def cmd_upcoming(args) -> int:
     return 0
 
 
+def cmd_fetch(args) -> int:
+    """Save raw pages (for building parsers / test fixtures from what HLTV really serves)."""
+    from pathlib import Path
+
+    out = Path(args.dir)
+    out.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    with _fetcher_factory(args)() as fetcher:
+        for i, url in enumerate(args.urls, 1):
+            try:
+                html = fetcher.get(url)
+            except Exception as e:
+                log.error("%s: %s", url, e)
+                failed += 1
+                continue
+            path = out / f"page{i}.html"
+            path.write_text(html, encoding="utf-8")
+            log.info("saved %s (%d bytes) -> %s", url, len(html), path)
+    return 1 if failed else 0
+
+
 def cmd_match(args) -> int:
     from .models import Result
 
@@ -485,6 +506,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _browser_args(p)
     p.set_defaults(func=cmd_upcoming)
+
+    p = sub.add_parser("fetch", help="save raw pages to a folder (parser fixtures)")
+    p.add_argument("urls", nargs="+")
+    p.add_argument("--dir", "-d", default="pages")
+    _browser_args(p)
+    p.set_defaults(func=cmd_fetch)
 
     p = sub.add_parser("match", help="scrape one or more match pages")
     p.add_argument("urls", nargs="+", metavar="URL")
