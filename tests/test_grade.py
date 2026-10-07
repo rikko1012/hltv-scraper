@@ -153,3 +153,18 @@ def test_opponent_spellings():
     assert opponent_fits("FURIA Esports", "FURIA") and opponent_fits("MOUZ", "MOUZ NXT") is True
     assert not opponent_fits("Reign Above", "Team X") and not opponent_fits("Spirit", "Vitality")
     assert not opponent_fits("Metizport", "K27") and not opponent_fits(None, "Vitality")
+    # abbreviations HLTV uses (seen on real lines, 2026-10-07)
+    assert opponent_fits("Esport Academy Copenhagen", "EAC") and opponent_fits("Nice Try", "NT")
+    assert opponent_fits("Rebels Gaming", "RBLS") and opponent_fits("Natus Vincere Junior", "NAVI Junior")
+    assert not opponent_fits("Natus Vincere Junior", "Lazer Cats") and not opponent_fits("Bestia Academy", "Procyon")
+    assert not opponent_fits("Nice Try", "INFINITE") and not opponent_fits("Esport Academy Copenhagen", "NT")
+
+
+def test_closest_opponent_name_wins():
+    stats = pd.concat([STATS, pd.DataFrame([
+        stat(7, 1, "kyuubii", 20, 9, team="SAW", opponent="NAVI Junior"), stat(7, 2, "kyuubii", 18, 8, team="SAW", opponent="NAVI Junior"),
+        stat(8, 1, "kyuubii", 5, 1, team="SAW", opponent="Natus Vincere Junior"), stat(8, 2, "kyuubii", 5, 1, team="SAW", opponent="Natus Vincere Junior"),
+    ])])
+    line = prop("a", "kyuubii", "kills", 30.5, team="SAW", opponent="Natus Vincere Junior")
+    (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
+    assert row.matchid == 8

@@ -44,20 +44,38 @@ def same_team(a, b) -> bool:
     return bool(a and b) and (a == b or (min(len(a), len(b)) >= 3 and (a in b or b in a)))
 
 
-def opponent_fits(underdog: str | None, hltv: str | None) -> bool:
-    """Looser than ``same_team``: Underdog and HLTV spell some teams differently ("1w Team" /
-    "1win", "ex-Keyd Stars" / "Keyd Stars"), so a shared start of 2+ characters or close
-    spelling also counts."""
+def _is_subsequence(short: str, long: str) -> bool:
+    it = iter(long)
+    return all(c in it for c in short)
+
+
+def opponent_fit(underdog: str | None, hltv: str | None) -> int:
+    """How well an HLTV team name fits the line's opponent: 3 same team, 2 close spelling
+    ("1w Team" / "1win", "ex-Keyd Stars" / "Keyd Stars"), 1 abbreviation ("Esport Academy
+    Copenhagen" / "EAC", "Rebels Gaming" / "RBLS", "Natus Vincere Junior" / "NAVI Junior"), 0 none."""
     a, b = team_key(underdog), team_key(hltv)
     if not a or not b:
-        return False
+        return 0
     if same_team(underdog, hltv):
-        return True
+        return 3
     a2, b2 = (re.sub(r"^ex", "", x) for x in (a, b))
     if a2 and b2 and (a2 == b2 or (min(len(a2), len(b2)) >= 4 and (a2 in b2 or b2 in a2))):
-        return True
-    short = min(len(a), len(b))
-    return (short >= 2 and (a.startswith(b) or b.startswith(a))) or SequenceMatcher(None, a, b).ratio() >= 0.75
+        return 2
+    if (min(len(a), len(b)) >= 2 and (a.startswith(b) or b.startswith(a))) or SequenceMatcher(None, a, b).ratio() >= 0.75:
+        return 2
+    for x, y in ((underdog, hltv), (hltv, underdog)):
+        short = team_key(y)
+        words = re.findall(r"[a-z0-9]+", plain(str(x or "")).lower())
+        if len(short) >= 2 and "".join(w[0] for w in words) == short:
+            return 1                          # initials
+        full = "".join(words)
+        if 2 <= len(short) < len(full) and short[0] == full[0] and _is_subsequence(short, full):
+            return 1                          # letters dropped
+    return 0
+
+
+def opponent_fits(underdog: str | None, hltv: str | None) -> bool:
+    return opponent_fit(underdog, hltv) > 0
 
 
 def map_numbers(maps: str) -> list[int]:
@@ -149,10 +167,10 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             candidates = candidates[days <= 1]
             if str(prop.opponent or "").strip() and not candidates.empty:
                 # never settle on another match the team played that day or the day before/after
-                fits = candidates["opponent"].map(lambda o: opponent_fits(prop.opponent, o))
-                if not fits.any():
+                fit = candidates["opponent"].map(lambda o: opponent_fit(prop.opponent, o))
+                if not fit.any():
                     other = ", ".join(sorted(candidates["opponent"].dropna().astype(str).unique()))
-                candidates = candidates[fits]
+                candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
         if candidates is None or candidates.empty:
             vs = f" (HLTV has this player's team vs {other} only)" if other else ""
             if now - start > NO_MATCH_AFTER:
