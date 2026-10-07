@@ -247,6 +247,9 @@ class Database:
                     [(match.match_id, m.number, self._map_id(cur, m.map), m.mapstats_id, m.mapstats_url)
                      for m in match.maps],
                 )
+                # (re)saved match: its map-stats pages without headshots are worth trying right away
+                cur.execute("UPDATE mapstats_status SET not_before = NULL WHERE mapstatsid = ANY(%s)",
+                            ([m.mapstats_id for m in match.maps if m.mapstats_id],))
 
     # -- headshots (map-stats pages) ----------------------------------------------
 
@@ -450,6 +453,23 @@ class Database:
                 fetch=True,  # rowcount only covers the last page of a multi-page insert
             )
             return len(inserted)
+
+    def requeue_for_correction(self, match_id: int, reason: str, hours: float = 6) -> bool:
+        """Scrape a stored match page again (HLTV corrected its stats after we saved it), at most
+        once per ``hours``. Returns True when it was queued."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO scrape_queue (matchid, url, status) SELECT matchid, url, 'done' FROM raw_pages "
+                "WHERE matchid = %s ON CONFLICT (matchid) DO NOTHING",
+                (match_id,),
+            )
+            cur.execute(
+                "UPDATE scrape_queue SET status = 'pending', attempts = 0, not_before = NULL, last_error = %s, "
+                "updated_at = now() WHERE matchid = %s AND status = 'done' "
+                "AND updated_at < now() - make_interval(secs => %s) RETURNING matchid",
+                (reason[:2000], match_id, hours * 3600),
+            )
+            return cur.fetchone() is not None
 
     def pending(self, max_attempts: int = 5, limit: int | None = None,
                 shard: tuple[int, int] | None = None) -> list[Result]:

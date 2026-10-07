@@ -239,6 +239,10 @@ def scrape_matches(
 HLTV = "https://www.hltv.org"
 
 
+class KillsMismatch(ValueError):
+    """A map-stats page's kills differ from the stored match page."""
+
+
 def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int | None = None,
                      give_up_after: int = 3, max_seconds: float = 600,
                      clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
@@ -271,7 +275,7 @@ def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 40
                 kills = db.map_kills(match_id, map_id)
                 got = {r.player_id: r.k for r in rows}
                 if not kills or got != kills:
-                    raise ValueError(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
+                    raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
                 db.save_headshots(match_id, mapstats_id, rows)
                 stored += 1
                 streak = 0
@@ -280,6 +284,10 @@ def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 40
                 streak += 1
                 db.mark_headshots_failed(mapstats_id, _short(e))
                 log.info("headshots %s (match %s) not stored: %s", mapstats_id, match_id, _short(e))
+                if isinstance(e, KillsMismatch) and db.requeue_for_correction(match_id, _short(e)):
+                    # HLTV corrected the match after we stored it: the match page is read again
+                    # (next queue pass), then this map-stats page is tried again right away
+                    log.info("match %s queued to be read again (stats changed on HLTV)", match_id)
                 if streak >= give_up_after:
                     log.warning("headshots: %d failures in a row - stopping for this cycle", streak)
                     break

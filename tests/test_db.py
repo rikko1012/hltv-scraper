@@ -5,7 +5,7 @@ from datetime import date
 
 from conftest import load
 from hltv_scraper.analysis import fantasy_sheets, player_performance, write_workbook
-from hltv_scraper.models import MapScore, RankedTeam
+from hltv_scraper.models import MapScore, RankedTeam, Result
 from hltv_scraper.parsers import parse_fantasy, parse_match, parse_rankings
 
 DAY = date(2026, 6, 20)
@@ -294,3 +294,25 @@ def test_headshots_shards_and_order(db):
     assert sorted(t[1] for t in db.headshots_todo(oldest_first=True)) == sorted(newest)
     parts = [{t[1] for t in db.headshots_todo(shard=(i, 2))} for i in range(2)]
     assert parts[0] | parts[1] == set(newest) and not parts[0] & parts[1]
+
+
+def test_corrected_match_is_read_again(db):
+    from conftest import FakeFetcher
+    from hltv_scraper import pipeline
+
+    match = seeded(db)
+    (m1, s1, u1, map1), _ = db.headshots_todo()
+    rows = "".join(f'<tr><td><a href="/stats/players/{p}/x">x</a></td><td class="st-kills traditional-data">'
+                   f"{k + 1} ({k // 2})</td></tr>" for p, k in db.map_kills(m1, map1).items())
+    pages = {pipeline.HLTV + u1: f'<table class="stats-table totalstats">{rows}</table>'}
+    db.enqueue([Result(m1, "A", 2, "B", 0, "E", f"https://www.hltv.org/matches/{m1}/x", "bo3")])
+    with db.con, db.con.cursor() as cur:  # stored days ago
+        cur.execute("UPDATE scrape_queue SET status = 'done', updated_at = now() - interval '2 days'")
+    assert pipeline.scrape_headshots(db, lambda: FakeFetcher(pages), limit=1) == (0, 1)
+    assert [r.match_id for r in db.pending()] == [m1]  # the match page is read again
+    assert s1 not in [t[1] for t in db.headshots_todo()]  # map waits ...
+    db.save_match(match)
+    assert s1 in [t[1] for t in db.headshots_todo()]  # ... until the match is saved again
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE scrape_queue SET status = 'done', updated_at = now()")
+    assert not db.requeue_for_correction(m1, "again")  # not twice within 6 hours
