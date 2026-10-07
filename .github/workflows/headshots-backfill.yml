@@ -1,0 +1,63 @@
+# One-off catch-up of headshot data for every stored match: N machines read the map-stats
+# pages that have no headshots yet, oldest matches first (the scheduled scans read the
+# newest first, so the two meet in the middle without doing the same pages). Each machine
+# takes its own share (mapstatsid % N) and has its own FlareSolverr. Pages that fail are
+# retried later by the scans - never dropped.
+name: headshots-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      machines:
+        description: "Parallel machines (1-8)"
+        default: "4"
+      minutes:
+        description: "Minutes of reading per machine"
+        default: "110"
+
+permissions:
+  contents: read
+
+env:
+  HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+  FLARESOLVERR_URL: http://localhost:8191/v1
+
+jobs:
+  shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - id: shards
+        run: |
+          N=${{ inputs.machines }}
+          echo "shards=$(python3 -c "import json; print(json.dumps([f'{i}/$N' for i in range($N)]))")" >> "$GITHUB_OUTPUT"
+
+  read:
+    needs: shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.shards) }}
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports: ["8191:8191"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Second browser backend
+        continue-on-error: true
+        run: pip install -q "scrapling[fetchers]" && scrapling install
+      - name: Wait for FlareSolverr
+        run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Read headshots, shard ${{ matrix.shard }}
+        run: |
+          hltv-scraper headshots --browser auto --timeout 90 --oldest-first \
+            --shard "${{ matrix.shard }}" --minutes "${{ inputs.minutes }}"

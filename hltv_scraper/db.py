@@ -250,10 +250,13 @@ class Database:
 
     # -- headshots (map-stats pages) ----------------------------------------------
 
-    def headshots_todo(self, limit: int = 80, days: int | None = None) -> list[tuple]:
+    def headshots_todo(self, limit: int = 80, days: int | None = None, oldest_first: bool = False,
+                       shard: tuple[int, int] | None = None) -> list[tuple]:
         """Played maps (every stored match, or the last ``days``) whose map-stats page is not stored
         yet, newest first: (matchid, mapstatsid, url, mapid). Failed pages come back after their
-        wait (``not_before``) - never dropped."""
+        wait (``not_before``) - never dropped. ``shard=(i, n)``: only mapstatsid % n == i."""
+        index, count = shard or (0, 1)
+        order = "ASC" if oldest_first else "DESC"
         with self.con.cursor() as cur:
             cur.execute(
                 """SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
@@ -264,10 +267,11 @@ class Database:
                    WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
                      AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
                      AND (st.not_before IS NULL OR st.not_before <= now())
+                     AND mm.mapstatsid %% %s = %s
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
-                   ORDER BY mo.date DESC, mm.matchid DESC, mm.mapstatsid
-                   LIMIT %s""",
-                (days, days, limit),
+                   ORDER BY mo.date {0}, mm.matchid {0}, mm.mapstatsid
+                   LIMIT %s""".format(order),
+                (days, days, count, index, limit),
             )
             rows = cur.fetchall()
         self.con.commit()

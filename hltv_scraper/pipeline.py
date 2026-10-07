@@ -241,7 +241,8 @@ HLTV = "https://www.hltv.org"
 
 def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int | None = None,
                      give_up_after: int = 3, max_seconds: float = 600,
-                     clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
+                     clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
+                     shard: tuple[int, int] | None = None) -> tuple[int, int]:
     """Headshot kills per player and map from the map-stats pages of every stored match (or the
     last ``days``), newest first; older matches fill in over the following scans: up to
     ``limit`` pages and ``max_seconds`` per call, so a scan stays short. A page that fails is
@@ -251,7 +252,7 @@ def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 40
     kills), so a half-loaded or changed page never writes wrong numbers; it is retried later.
     Stops early after ``give_up_after`` failures in a row (blocked). Returns (stored, failed).
     """
-    todo = db.headshots_todo(limit=100_000, days=days)
+    todo = db.headshots_todo(limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
     if not todo:
         return 0, 0
     log.info("headshots: %d map-stats pages without headshots ready to read; reading up to %d",

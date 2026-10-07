@@ -286,3 +286,11 @@ def test_failed_headshot_pages_are_never_dropped(db):
     cov = db.headshot_coverage()
     assert (cov["matches"], cov["matches_without_maps"], cov["maps"], cov["maps_with_headshots"],
             cov["maps_failing"]) == (1, 0, 2, 0, 1)
+
+
+def test_headshots_shards_and_order(db):
+    seeded(db)
+    newest = [t[1] for t in db.headshots_todo()]
+    assert sorted(t[1] for t in db.headshots_todo(oldest_first=True)) == sorted(newest)
+    parts = [{t[1] for t in db.headshots_todo(shard=(i, 2))} for i in range(2)]
+    assert parts[0] | parts[1] == set(newest) and not parts[0] & parts[1]

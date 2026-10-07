@@ -183,6 +183,17 @@ def cmd_fetch(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_headshots(args) -> int:
+    """Headshot pages for stored matches (every scan does some; this catches up a backlog)."""
+    with _db(args) as db:
+        db.init_schema()
+        stored, failed = pipeline.scrape_headshots(
+            db, _fetcher_factory(args), limit=args.limit, max_seconds=args.minutes * 60,
+            oldest_first=args.oldest_first, shard=_shard(args.shard), give_up_after=args.give_up_after)
+        log.info("headshots coverage: %s", ", ".join(f"{k} {v}" for k, v in db.headshot_coverage().items()))
+    return 1 if failed and not stored else 0
+
+
 def cmd_roles(args) -> int:
     """IGL / AWPer roles from Liquipedia for recently seen players (normally done by every scan, daily)."""
     with _db(args) as db:
@@ -532,6 +543,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dir", "-d", default="pages")
     _browser_args(p)
     p.set_defaults(func=cmd_fetch)
+
+    p = sub.add_parser("headshots", help="read map-stats pages without headshots yet -> database")
+    p.add_argument("--limit", type=int, default=100_000, help="pages to read at most")
+    p.add_argument("--minutes", type=float, default=60, help="stop after MINUTES (default 60)")
+    p.add_argument("--oldest-first", action="store_true", help="oldest matches first (backlog catch-up)")
+    p.add_argument("--shard", metavar="I/N", help="only this share (mapstatsid %% N == I), e.g. 0/4")
+    p.add_argument("--give-up-after", type=int, default=10, help="stop after this many failures in a row")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_headshots)
 
     p = sub.add_parser("roles", help="IGL / AWPer roles from Liquipedia -> database")
     p.add_argument("--days", type=int, default=90, help="players seen in the last DAYS (default 90)")
