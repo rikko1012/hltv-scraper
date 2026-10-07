@@ -136,6 +136,20 @@ def _pick_match(rows: pd.DataFrame, prop) -> tuple[int | None, str]:
     return (ids[0], "") if ids else (None, "")
 
 
+def _team_match(stats: pd.DataFrame, prop, start) -> tuple[int, date] | None:
+    """The HLTV match of the line's team vs its opponent within a day of the start, if stored."""
+    if stats.empty or not str(prop.team or "").strip() or not str(prop.opponent or "").strip():
+        return None
+    near = stats[stats["date"].map(lambda d: abs((d - start.date()).days) <= 1)]
+    teams = near[["matchid", "date", "team", "opponent"]].drop_duplicates()
+    fits = teams[teams.apply(lambda r: opponent_fit(prop.team, r["team"]) >= 2
+                             and opponent_fit(prop.opponent, r["opponent"]) > 0, axis=1)] if len(teams) else teams
+    if fits.empty:
+        return None
+    r = fits.iloc[0]
+    return int(r["matchid"]), r["date"]
+
+
 def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
           tz: tzinfo = timezone.utc) -> pd.DataFrame:
     now = pd.Timestamp(now or datetime.now(timezone.utc))
@@ -172,6 +186,12 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     other = ", ".join(sorted(candidates["opponent"].dropna().astype(str).unique()))
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
         if candidates is None or candidates.empty:
+            team_match = _team_match(stats, prop, start)
+            if team_match is not None:  # his team played this match on HLTV without him
+                row.update(status="void", matchid=int(team_match[0]), hltv_date=str(team_match[1]),
+                           note="did not play (not in the lineup on HLTV)")
+                out.append(row)
+                continue
             vs = f" (HLTV has this player's team vs {other} only)" if other else ""
             if now - start > NO_MATCH_AFTER:
                 row.update(status="no_match", note=f"no HLTV match for this player vs {prop.opponent} "

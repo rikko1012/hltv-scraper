@@ -168,3 +168,12 @@ def test_closest_opponent_name_wins():
     line = prop("a", "kyuubii", "kills", 30.5, team="SAW", opponent="Natus Vincere Junior")
     (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
     assert row.matchid == 8
+
+
+def test_player_who_sat_out_is_void():
+    # cej0t had lines for Fnatic vs Phantom but did not play: his teammates' match is on HLTV
+    stats = pd.concat([STATS, pd.DataFrame([stat(5, n, p, 15, 6, team="Phantom", opponent="Fnatic")
+                                            for p in ("a1", "a2") for n in (1, 2)])])
+    line = prop("dnp", "cej0t", "kills", 26.5, team="Phantom", opponent="Fnatic")
+    (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
+    assert (row.status, row.matchid, row.note) == ("void", 5, "did not play (not in the lineup on HLTV)")
