@@ -281,7 +281,7 @@ def weapons_url(player_id: int, nickname: str, start: date, end: date) -> str:
     return f"{HLTV}/stats/players/weapon/{player_id}/{slug}?startDate={start}&endDate={end}"
 
 
-def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 80, days: int = 90,
+def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300, days: int = 90,
                    refresh_days: int = 7, give_up_after: int = 3, max_seconds: float = 900,
                    today: date | None = None, clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
     """Kills per weapon (AWP kills above all) over the last ``days`` for players seen in that
@@ -316,6 +316,11 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 80, 
                     log.warning("weapons: %d failures in a row - stopping for this cycle", streak)
                     break
     log.info("weapons: %d players stored, %d failed", stored, failed)
+    try:  # how the measured AWP share lines up with Liquipedia's AWPer role (None = no matched page)
+        log.info("weapons: AWP share vs Liquipedia AWPer: %s",
+                 "; ".join(f"{band} {awper}: {n}" for band, awper, n in db.awp_summary()))
+    except Exception as e:
+        log.info("weapons: no summary (%s)", _short(e))
     return stored, failed
 
 

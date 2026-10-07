@@ -386,6 +386,21 @@ class Database:
                 (player_id, error[:500], minutes),
             )
 
+    def awp_summary(self, min_kills: int = 100) -> list[tuple]:
+        """Players by AWP share band and Liquipedia AWPer role (team-matched pages only):
+        (band, liquipedia awper True/False/None, players)."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT CASE WHEN awp_share >= 0.25 THEN '>=25%%' WHEN awp_share >= 0.10 THEN '10-25%%'
+                              ELSE '<10%%' END AS band,
+                          CASE WHEN team_match THEN is_awper END AS awper, count(*)
+                   FROM player_awp WHERE kills >= %s GROUP BY 1, 2 ORDER BY 1, 2""",
+                (min_kills,),
+            )
+            rows = cur.fetchall()
+        self.con.commit()
+        return rows
+
     # -- scrape queue & raw page archive ---------------------------------------
 
     def queued_match_ids(self) -> set[int]:

@@ -243,7 +243,7 @@ Every scan also fills two extras (they never fail a scan):
   its API within its terms (identifying User-Agent, one request per 2 s; content CC-BY-SA 3.0).
   Use rows with `team_match = true`: the Liquipedia page's team is the team the player last played for.
 - **`player_weapon_kills`**: kills per weapon over the last 90 days from each player's HLTV weapon
-  stats page; up to 80 players and 15 minutes per scan, each refreshed weekly.
+  stats page; up to 300 players and 15 minutes per scan, each refreshed weekly.
 - **`player_awp`** (view): one row per player with `kills`, `awp_kills`, `awp_share` and the roles.
 
 `hltv-scraper roles` and `hltv-scraper weapons` run either step on demand.

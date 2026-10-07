@@ -166,3 +166,13 @@ def test_roles_and_weapons_in_the_database(db):
     ticks = iter([0, 1000])
     assert pipeline.scrape_weapons(db, lambda: FakeFetcher(pages), days=days, today=today,
                                    max_seconds=10, clock=lambda: next(ticks)) == (0, 0)
+
+
+def test_awp_summary(db):
+    from test_db import seeded
+
+    seeded(db)
+    (p1, *_), (p2, *_) = db.recent_players(days=100000)[:2]
+    db.save_weapons(p1, {"awp": 291, "ak47": 520}, date(2026, 7, 9), date(2026, 10, 7))
+    db.save_weapons(p2, {"awp": 3, "ak47": 326}, date(2026, 7, 9), date(2026, 10, 7))
+    assert sorted(db.awp_summary()) == [("<10%", None, 1), (">=25%", None, 1)]
