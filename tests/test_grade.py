@@ -176,4 +176,12 @@ def test_player_who_sat_out_is_void():
                                             for p in ("a1", "a2") for n in (1, 2)])])
     line = prop("dnp", "cej0t", "kills", 26.5, team="Phantom", opponent="Fnatic")
     (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
-    assert (row.status, row.matchid, row.note) == ("void", 5, "did not play (not in the lineup on HLTV)")
+    assert (row.status, row.matchid, row.note) == ("void", 5, "did not play (HLTV lineup: a1, a2)")
+
+
+def test_player_under_another_spelling_is_graded():
+    stats = pd.concat([STATS, pd.DataFrame([stat(6, n, "device", 20, 8, team="100 Thieves", opponent="JiJieHao")
+                                            for n in (1, 2)])])
+    line = prop("d", "dev1ce", "kills", 35.5, team="100 Thieves", opponent="JiJieHao")
+    (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
+    assert (row.status, row.actual, row.result) == ("graded", 40, "higher")

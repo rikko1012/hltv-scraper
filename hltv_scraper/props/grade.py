@@ -34,6 +34,19 @@ def name_key(name) -> str:
     return re.sub(r"[^a-z0-9]", "", plain(str(name or "")).lower())
 
 
+_LEET = str.maketrans("0134578", "oieastb")
+
+
+def name_fit(underdog, hltv) -> bool:
+    """Same player under another spelling: "dev1ce" / "device", case, accents, a dropped letter."""
+    a, b = name_key(underdog), name_key(hltv)
+    if not a or not b:
+        return False
+    if a == b or a.translate(_LEET) == b.translate(_LEET):
+        return True
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a.translate(_LEET), b.translate(_LEET)).ratio() >= 0.85
+
+
 def team_key(name) -> str:
     words = re.findall(r"[a-z0-9]+", plain(str(name or "")).lower())
     return "".join(w for w in words if w not in _TEAM_WORDS) or "".join(words)
@@ -187,11 +200,19 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
         if candidates is None or candidates.empty:
             team_match = _team_match(stats, prop, start)
-            if team_match is not None:  # his team played this match on HLTV without him
-                row.update(status="void", matchid=int(team_match[0]), hltv_date=str(team_match[1]),
-                           note="did not play (not in the lineup on HLTV)")
-                out.append(row)
-                continue
+            if team_match is not None:  # his team's match is on HLTV: is he in it under another name?
+                lineup = stats[(stats["matchid"] == team_match[0])
+                               & stats["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]
+                same = lineup[lineup["player"].map(lambda n: name_fit(prop.player, n))]
+                if same["player"].nunique() == 1:
+                    candidates = same
+                else:
+                    names = ", ".join(sorted(lineup["player"].astype(str).unique()))
+                    row.update(status="void", matchid=int(team_match[0]), hltv_date=str(team_match[1]),
+                               note=f"did not play (HLTV lineup: {names})")
+                    out.append(row)
+                    continue
+        if candidates is None or candidates.empty:
             vs = f" (HLTV has this player's team vs {other} only)" if other else ""
             if now - start > NO_MATCH_AFTER:
                 row.update(status="no_match", note=f"no HLTV match for this player vs {prop.opponent} "
