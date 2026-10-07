@@ -17,6 +17,7 @@ Every line gets a ``status``:
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta, timezone, tzinfo
 
 import pandas as pd
@@ -41,6 +42,22 @@ def team_key(name) -> str:
 def same_team(a, b) -> bool:
     a, b = team_key(a), team_key(b)
     return bool(a and b) and (a == b or (min(len(a), len(b)) >= 3 and (a in b or b in a)))
+
+
+def opponent_fits(underdog: str | None, hltv: str | None) -> bool:
+    """Looser than ``same_team``: Underdog and HLTV spell some teams differently ("1w Team" /
+    "1win", "ex-Keyd Stars" / "Keyd Stars"), so a shared start of 2+ characters or close
+    spelling also counts."""
+    a, b = team_key(underdog), team_key(hltv)
+    if not a or not b:
+        return False
+    if same_team(underdog, hltv):
+        return True
+    a2, b2 = (re.sub(r"^ex", "", x) for x in (a, b))
+    if a2 and b2 and (a2 == b2 or (min(len(a2), len(b2)) >= 4 and (a2 in b2 or b2 in a2))):
+        return True
+    short = min(len(a), len(b))
+    return (short >= 2 and (a.startswith(b) or b.startswith(a))) or SequenceMatcher(None, a, b).ratio() >= 0.75
 
 
 def map_numbers(maps: str) -> list[int]:
@@ -121,15 +138,28 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             row.update(note="no start time")
             out.append(row)
             continue
+        if now < start:
+            row.update(note="not started yet")
+            out.append(row)
+            continue
         candidates = by_player.get(name_key(prop.player))
+        other = None
         if candidates is not None:
             days = candidates["date"].map(lambda d: abs((d - start.date()).days))
             candidates = candidates[days <= 1]
+            if str(prop.opponent or "").strip() and not candidates.empty:
+                # never settle on another match the team played that day or the day before/after
+                fits = candidates["opponent"].map(lambda o: opponent_fits(prop.opponent, o))
+                if not fits.any():
+                    other = ", ".join(sorted(candidates["opponent"].dropna().astype(str).unique()))
+                candidates = candidates[fits]
         if candidates is None or candidates.empty:
+            vs = f" (HLTV has this player's team vs {other} only)" if other else ""
             if now - start > NO_MATCH_AFTER:
-                row.update(status="no_match", note="no HLTV match for this player within a day of the start")
+                row.update(status="no_match", note=f"no HLTV match for this player vs {prop.opponent} "
+                                                   f"within a day of the start{vs}")
             else:
-                row.update(note="not played or not scraped yet")
+                row.update(note=f"not played or not scraped yet{vs}")
             out.append(row)
             continue
 

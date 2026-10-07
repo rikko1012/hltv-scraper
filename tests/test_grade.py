@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from hltv_scraper.props.grade import grade, map_numbers, same_team, summary
+from hltv_scraper.props.grade import grade, map_numbers, opponent_fits, same_team, summary
 
 NY = ZoneInfo("America/New_York")
 NOW = datetime(2026, 10, 5, 12, tzinfo=timezone.utc)
@@ -111,14 +111,16 @@ def test_grade_command_against_the_database(db, monkeypatch, tmp_path):
     mapids = {int(n): int(m) for n, m in db.frame(
         "SELECT number, mapid FROM match_maps WHERE matchid = %(m)s", {"m": match.match_id}).values}
     kills = {n: db.map_kills(match.match_id, mapids[n]) for n in (1, 2)}
-    player_id = next(iter(kills[1]))
+    tyloo = set(db.frame("SELECT DISTINCT ps.playerid FROM player_stats ps JOIN teams t USING (teamid) "
+                         "WHERE t.name = 'TYLOO'")["playerid"])
+    player_id = next(p for p in kills[1] if p in tyloo)  # the line is TYLOO vs 9z
     name = db.frame("SELECT name FROM players WHERE playerid = %(p)s", {"p": player_id})["name"][0]
     db.save_headshots(match.match_id, 231120, [SimpleNamespace(player_id=p, k=k, hs=k // 2) for p, k in kills[1].items()])
 
     history = tmp_path / "history.csv"
     pd.DataFrame([
-        prop("k", name.upper(), "kills", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO"),
-        prop("hs", name, "headshots", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO"),
+        prop("k", name.upper(), "kills", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO", opponent="9z"),
+        prop("hs", name, "headshots", 0.5, start="2026-06-08 06:00", seen="2026-06-08 09:00", team="TYLOO", opponent="9z"),
     ]).to_csv(history, index=False)
     monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
     out = tmp_path / "graded.csv"
@@ -129,3 +131,25 @@ def test_grade_command_against_the_database(db, monkeypatch, tmp_path):
         "graded", "higher", kills[1][player_id] + kills[2][player_id], match.match_id]
     # map 2's map-stats page is not stored yet: kills fall back to the match page, headshots wait
     assert g.loc["hs", ["status", "note"]].tolist() == ["pending", "headshots for map 2 not scraped yet"]
+
+
+def test_never_settled_on_another_match_or_before_the_start():
+    # Overtake Sector played Team X earlier the same day; the line is for tonight vs Reign Above
+    stats = pd.concat([STATS, pd.DataFrame([stat(9, 1, "Jason", 12, 7, team="Overtake Sector", opponent="Team X"),
+                                            stat(9, 2, "Jason", 10, 8, team="Overtake Sector", opponent="Team X")])])
+    tonight = prop("t", "Jason", "kills", 29.5, team="Overtake Sector", opponent="Reign Above",
+                   start="2026-10-03 21:00")
+    g = grade(pd.DataFrame([tonight]), stats, now=datetime(2026, 10, 4, 3, tzinfo=timezone.utc), tz=NY)
+    assert g.loc[0, "status"] == "pending" and "vs Team X only" in g.loc[0, "note"]
+    g = grade(pd.DataFrame([tonight]), stats, now=datetime(2026, 10, 3, 20, tzinfo=timezone.utc), tz=NY)
+    assert g.loc[0, ["status", "note"]].tolist() == ["pending", "not started yet"]
+    g = grade(pd.DataFrame([tonight]), stats, now=NOW + pd.Timedelta(days=3), tz=NY)
+    assert g.loc[0, "status"] == "no_match"
+
+
+def test_opponent_spellings():
+    assert opponent_fits("1w Team", "1win") and opponent_fits("ex-Keyd Stars", "Keyd Stars")
+    assert opponent_fits("9z Team", "9z") and opponent_fits("Natus Vincere", "Natus Vincere")
+    assert opponent_fits("FURIA Esports", "FURIA") and opponent_fits("MOUZ", "MOUZ NXT") is True
+    assert not opponent_fits("Reign Above", "Team X") and not opponent_fits("Spirit", "Vitality")
+    assert not opponent_fits("Metizport", "K27") and not opponent_fits(None, "Vitality")
