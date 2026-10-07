@@ -135,6 +135,15 @@ CREATE TABLE IF NOT EXISTS data_issues (
 CREATE INDEX IF NOT EXISTS data_issues_match_idx ON data_issues (matchid);
 
 -- Latest snapshot of hltv.org/matches.
+-- hltv.org/events: every listed event with LAN (true) / online (false); kept, updated on each refresh
+CREATE TABLE IF NOT EXISTS events (
+    eventid    INT PRIMARY KEY,
+    name       VARCHAR(255) NOT NULL,
+    lan        BOOLEAN,
+    location   VARCHAR(255),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS upcoming_matches (
     matchid    INT PRIMARY KEY,
     time       TIMESTAMPTZ,
