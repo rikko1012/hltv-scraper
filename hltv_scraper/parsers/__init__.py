@@ -1,3 +1,4 @@
+from .events import parse_events
 from .fantasy import parse_fantasy
 
 # Bump whenever a parser change alters extracted data: stored matches with an
@@ -10,4 +11,4 @@ from .rankings import parse_rankings
 from .results import parse_results
 from .upcoming import parse_upcoming
 
-__all__ = ["PARSER_VERSION", "MatchParseError", "parse_fantasy", "parse_mapstats", "parse_match", "parse_rankings", "parse_results", "parse_upcoming"]
+__all__ = ["PARSER_VERSION", "MatchParseError", "parse_events", "parse_fantasy", "parse_mapstats", "parse_match", "parse_rankings", "parse_results", "parse_upcoming"]

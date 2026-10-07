@@ -57,6 +57,16 @@ class Team:
 
 
 @dataclass(frozen=True)
+class Event:
+    """One event on hltv.org/events: LAN (True), online (False) or unknown (None)."""
+
+    event_id: int
+    name: str
+    lan: bool | None
+    location: str = ""
+
+
+@dataclass(frozen=True)
 class MapScore:
     """Rounds won by one team on one map and side ("total", "ct" or "t").
 

@@ -14,7 +14,7 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .models import FantasyPick, Match, RankedTeam, Result, UpcomingMatch
+from .models import Event, FantasyPick, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
@@ -473,6 +473,19 @@ class Database:
             ids = [r[0] for r in cur.fetchall()]
         self.con.commit()
         return ids
+
+    def save_events(self, events: list[Event]) -> None:
+        """Upsert hltv.org/events (a missing LAN/online label never erases a known one)."""
+        if not events:
+            return
+        with self.con, self.con.cursor() as cur:
+            execute_values(
+                cur,
+                "INSERT INTO events (eventid, name, lan, location) VALUES %s ON CONFLICT (eventid) DO UPDATE SET "
+                "name = EXCLUDED.name, lan = COALESCE(EXCLUDED.lan, events.lan), "
+                "location = COALESCE(NULLIF(EXCLUDED.location, ''), events.location), updated_at = now()",
+                [(e.event_id, e.name, e.lan, e.location) for e in events],
+            )
 
     def save_upcoming(self, matches: list[UpcomingMatch]) -> None:
         """Replace the upcoming-matches snapshot."""

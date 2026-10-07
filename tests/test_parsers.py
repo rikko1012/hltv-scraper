@@ -90,6 +90,17 @@ def test_match_lan_or_online():
     assert _lan(BeautifulSoup("<div>nothing</div>", "html.parser")) is None
 
 
+def test_events_lan_or_online():
+    from hltv_scraper.parsers import parse_events
+    ev = {e.event_id: e for e in parse_events(load("events.html"))}
+    assert ev[8244].lan is True and ev[8244].name == "ESL Pro League Season 24"   # ongoing, LAN marker
+    assert ev[9374].lan is False                                                 # ongoing, no marker
+    assert ev[8932].lan is True and ev[8932].location == "Malta"                  # big upcoming event
+    assert ev[9428].lan is True                                                  # "Local LAN"
+    assert ev[9500].lan is False                                                 # "Online"
+    assert ev[9501].lan is False                                                 # "Atlanta" is not a LAN
+
+
 def test_match_without_teams_raises():
     with pytest.raises(MatchParseError):
         parse_match("<html><body>Just a moment...</body></html>", 1)

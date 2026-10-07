@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .browser import BlockedError, Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
-from .parsers import parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
+from .parsers import parse_events, parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 from .validate import RETRY, validate_match
 
@@ -22,6 +22,7 @@ RANKINGS_URL = "https://www.hltv.org/valve-ranking/teams/"
 RESULTS_URL = "https://www.hltv.org/results"
 RESULTS_PER_PAGE = 100
 MATCHES_URL = "https://www.hltv.org/matches"
+EVENTS_URL = "https://www.hltv.org/events"
 
 
 def results_url(page: int, start: date | None = None, end: date | None = None) -> str:
@@ -408,6 +409,10 @@ def update(
             log.info("saved %d ranked teams", len(rankings))
             if upcoming:
                 refresh_upcoming(db, fetcher)
+                try:
+                    refresh_events(db, fetcher)
+                except Exception as e:      # the event list never blocks a run
+                    log.warning("events (hltv.org/events) failed: %s", _short(e))
 
             team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
             known = db.known_match_ids() | db.queued_match_ids()
@@ -441,6 +446,18 @@ def _stored_top_names(db, top: int) -> set[str] | None:
     except Exception:
         return None
     return names or None
+
+
+def refresh_events(db, fetcher: Fetcher) -> int:
+    """hltv.org/events -> events (LAN / online for every listed event). Returns how many."""
+    html = fetcher.get(EVENTS_URL, wait_for='a[href*="/events/"]')
+    events = parse_events(html)
+    if not events:
+        raise RuntimeError("no events found on hltv.org/events - has the HLTV layout changed?")
+    db.save_events(events)
+    log.info("events: %d (%d LAN, %d online)", len(events), sum(e.lan is True for e in events),
+             sum(e.lan is False for e in events))
+    return len(events)
 
 
 def refresh_upcoming(db, fetcher: Fetcher) -> list[UpcomingMatch]:
@@ -516,6 +533,7 @@ def watch(
     stop = stop or threading.Event()
     started = time.monotonic()
     last_rankings = float("-inf")
+    last_events = float("-inf")
     team_names: set[str] | None = None
     live_before: dict[int, UpcomingMatch] = {}
     done = failed = 0
@@ -544,6 +562,13 @@ def watch(
                             if top and team_names is None:
                                 team_names = _stored_top_names(db, top)
 
+                    if cycle_start - last_events >= 3600:   # the event list: hourly is plenty
+                        try:
+                            refresh_events(db, fetcher)
+                            last_events = cycle_start
+                        except Exception as e:
+                            broken.append("events")
+                            log.warning("events (hltv.org/events) failed this cycle: %s", _short(e))
                     finished: list[UpcomingMatch] = []
                     try:
                         upcoming = refresh_upcoming(db, fetcher)
