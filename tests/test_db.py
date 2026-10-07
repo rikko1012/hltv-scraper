@@ -270,3 +270,19 @@ def test_headshots_limit_and_time_budget(db):
     assert fetcher.requested == []  # budget used up before the first page
     assert pipeline.scrape_headshots(db, lambda: fetcher, days=100000, limit=1) == (0, 1)
     assert len(fetcher.requested) == 1  # only the newest page
+
+
+def test_failed_headshot_pages_are_never_dropped(db):
+    seeded(db)
+    (match_id, sid, url, map_id), _ = db.headshots_todo()  # every stored match, however old
+    for _ in range(8):
+        db.mark_headshots_failed(sid, "blocked")
+    assert sid not in [t[1] for t in db.headshots_todo()]  # waiting (at most a day)
+    wait = db.frame("SELECT not_before - now() AS w FROM mapstats_status")["w"][0]
+    assert wait.total_seconds() <= 86400 + 5
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE mapstats_status SET not_before = now() - interval '1 minute'")
+    assert sid in [t[1] for t in db.headshots_todo()]  # back after its wait, even after 8 failures
+    cov = db.headshot_coverage()
+    assert (cov["matches"], cov["matches_without_maps"], cov["maps"], cov["maps_with_headshots"],
+            cov["maps_failing"]) == (1, 0, 2, 0, 1)

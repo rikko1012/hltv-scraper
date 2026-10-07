@@ -250,9 +250,10 @@ class Database:
 
     # -- headshots (map-stats pages) ----------------------------------------------
 
-    def headshots_todo(self, limit: int = 80, days: int = 45, max_attempts: int = 5) -> list[tuple]:
-        """Played maps from the last ``days`` whose map-stats page is not stored yet, newest first:
-        (matchid, mapstatsid, url, mapid)."""
+    def headshots_todo(self, limit: int = 80, days: int | None = None) -> list[tuple]:
+        """Played maps (every stored match, or the last ``days``) whose map-stats page is not stored
+        yet, newest first: (matchid, mapstatsid, url, mapid). Failed pages come back after their
+        wait (``not_before``) - never dropped."""
         with self.con.cursor() as cur:
             cur.execute(
                 """SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
@@ -261,14 +262,37 @@ class Database:
                    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid
                    LEFT JOIN mapstats_status st ON st.mapstatsid = mm.mapstatsid
                    WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
-                     AND mo.date >= current_date - %s
-                     AND coalesce(st.attempts, 0) < %s AND (st.not_before IS NULL OR st.not_before <= now())
+                     AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
+                     AND (st.not_before IS NULL OR st.not_before <= now())
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
                    ORDER BY mo.date DESC, mm.matchid DESC, mm.mapstatsid
                    LIMIT %s""",
-                (days, max_attempts, limit),
+                (days, days, limit),
             )
-            return cur.fetchall()
+            rows = cur.fetchall()
+        self.con.commit()
+        return rows
+
+    def headshot_coverage(self) -> dict:
+        """How complete the headshot data is, over every stored match."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT count(DISTINCT mo.matchid),
+                          count(DISTINCT mo.matchid) FILTER (WHERE mm.matchid IS NULL),
+                          count(mm.mapstatsid),
+                          count(h.mapstatsid),
+                          count(st.mapstatsid) FILTER (WHERE h.mapstatsid IS NULL AND st.attempts > 0),
+                          count(*) FILTER (WHERE mm.matchid IS NOT NULL AND mm.mapstatsid IS NULL)
+                   FROM match_overview mo
+                   LEFT JOIN match_maps mm USING (matchid)
+                   LEFT JOIN (SELECT DISTINCT mapstatsid FROM map_headshots) h ON h.mapstatsid = mm.mapstatsid
+                   LEFT JOIN mapstats_status st ON st.mapstatsid = mm.mapstatsid"""
+            )
+            row = cur.fetchone()
+        self.con.commit()
+        keys = ("matches", "matches_without_maps", "maps", "maps_with_headshots", "maps_failing",
+                "maps_without_stats_page")
+        return dict(zip(keys, row))
 
     def map_kills(self, match_id: int, map_id: int) -> dict[int, int]:
         """Kills per player on one map (all sides) as stored from the match page."""
@@ -288,13 +312,15 @@ class Database:
             cur.execute("DELETE FROM mapstats_status WHERE mapstatsid = %s", (mapstats_id,))
 
     def mark_headshots_failed(self, mapstats_id: int, error: str, minutes: float = 60) -> None:
+        """Retry later: 1 h after the first failure, doubling each time up to once a day - never dropped."""
         with self.con, self.con.cursor() as cur:
             cur.execute(
                 "INSERT INTO mapstats_status (mapstatsid, attempts, last_error, not_before) "
                 "VALUES (%s, 1, %s, now() + make_interval(mins => %s)) "
                 "ON CONFLICT (mapstatsid) DO UPDATE SET attempts = mapstats_status.attempts + 1, "
-                "last_error = EXCLUDED.last_error, not_before = EXCLUDED.not_before, updated_at = now()",
-                (mapstats_id, error[:500], minutes),
+                "last_error = EXCLUDED.last_error, updated_at = now(), "
+                "not_before = now() + least(%s * power(2, mapstats_status.attempts), 1440) * interval '1 minute'",
+                (mapstats_id, error[:500], minutes, minutes),
             )
 
     # -- roles (Liquipedia) and weapon kills (HLTV weapon pages) --------------------

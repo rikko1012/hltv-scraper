@@ -239,12 +239,13 @@ def scrape_matches(
 HLTV = "https://www.hltv.org"
 
 
-def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int = 365,
+def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int | None = None,
                      give_up_after: int = 3, max_seconds: float = 600,
                      clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
-    """Headshot kills per player and map from the map-stats pages of stored matches, newest
-    first, back ``days`` (older matches fill in over the following scans): up to ``limit``
-    pages and ``max_seconds`` per call, so a scan stays short.
+    """Headshot kills per player and map from the map-stats pages of every stored match (or the
+    last ``days``), newest first; older matches fill in over the following scans: up to
+    ``limit`` pages and ``max_seconds`` per call, so a scan stays short. A page that fails is
+    retried on later scans (waiting longer each time, at most a day) - never dropped.
 
     A page is only stored when its kills match the match page exactly (same 10 players, same
     kills), so a half-loaded or changed page never writes wrong numbers; it is retried later.
@@ -253,8 +254,8 @@ def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 40
     todo = db.headshots_todo(limit=100_000, days=days)
     if not todo:
         return 0, 0
-    log.info("headshots: %d map-stats pages without headshots (last %d days); reading up to %d",
-             len(todo), days, limit)
+    log.info("headshots: %d map-stats pages without headshots ready to read; reading up to %d",
+             len(todo), limit)
     todo = todo[:limit]
     stored = failed = streak = 0
     deadline = clock() + max_seconds
@@ -365,6 +366,8 @@ def refresh_roles(db, client=None, days: int = 90, every_hours: float = 20, forc
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
     """Headshots, weapon kills and roles: extra data that never fails a pass or cycle."""
     for name, step in (("headshots", lambda: scrape_headshots(db, fetcher_factory)),
+                       ("headshot coverage", lambda: log.info(
+                           "headshots coverage: %s", ", ".join(f"{k} {v}" for k, v in db.headshot_coverage().items()))),
                        ("weapons", lambda: scrape_weapons(db, fetcher_factory)),
                        ("roles", lambda: refresh_roles(db))):
         try:
