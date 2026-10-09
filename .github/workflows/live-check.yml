@@ -85,6 +85,9 @@ jobs:
         with:
           name: live-${{ matrix.backend }}
           path: out/
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('scripts/alert.sh') == ''
+        uses: actions/checkout@v4
       - name: Alert
         if: failure() && github.event_name == 'schedule' && matrix.backend == 'auto'
         env:
@@ -128,6 +131,9 @@ jobs:
           ID=$(python -c "import pandas as pd; df = pd.read_csv('out/cito_results.csv'); print(df[df.format.str.startswith('bo')].match_id.iloc[0])")
           hltv-scraper cito match "$ID" | tee out/cito_match.txt
           grep -q rating out/cito_match.txt
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('scripts/alert.sh') == ''
+        uses: actions/checkout@v4
       - name: Alert
         if: failure() && github.event_name == 'schedule'
         run: |

@@ -113,6 +113,9 @@ jobs:
       - name: Health check
         id: check
         run: hltv-scraper check --markdown health.md
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('scripts/alert.sh') == ''
+        uses: actions/checkout@v4
       - name: Alert on data problems
         if: failure() && steps.check.outcome == 'failure'
         run: |

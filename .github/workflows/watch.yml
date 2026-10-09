@@ -42,7 +42,7 @@ jobs:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub's mirror on AWS: no anonymous pull limit
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: hltv
@@ -117,6 +117,14 @@ jobs:
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Data update $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
 
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('scripts/alert.sh') == ''
+        uses: actions/checkout@v4
+      - name: Alert when the scan could not start
+        if: failure() && steps.scan.outcome == 'skipped'
+        run: |
+          echo "The scan could not start (a setup step failed - e.g. a service container or package download). See the run log; the next scan usually works." > body.md
+          scripts/alert.sh open scan "HLTV scraper: scan failed" body.md
       - name: Alert on scan failure
         if: failure() && steps.scan.outcome == 'failure'
         run: |

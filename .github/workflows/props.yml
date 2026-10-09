@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub's mirror on AWS: no anonymous pull limit
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: hltv
@@ -97,6 +97,9 @@ jobs:
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Props update $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" props-data
 
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('scripts/alert.sh') == ''
+        uses: actions/checkout@v4
       - name: Alert on failure
         if: failure()
         run: |
