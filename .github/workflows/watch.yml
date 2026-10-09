@@ -42,7 +42,7 @@ jobs:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16  # Docker Hub mirror: avoids its anonymous pull rate limit
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: hltv
