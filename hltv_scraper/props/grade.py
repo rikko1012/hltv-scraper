@@ -1,9 +1,12 @@
-"""Settle Underdog CS2 lines (kills / headshots on Maps 1-2, Maps 1-3 and BO1 Map 1) against the scraped HLTV stats.
+"""Settle PrizePicks and Underdog CS2 lines (kills / headshots on Map 1, Map 2, Maps 1-2, Maps 1-3)
+against the scraped HLTV stats.
 
-Input is the ``history.csv`` written by ``props --history``; for each line the last version
-seen before the match started (the closing line) is graded. Stats come from the database:
-``match_maps`` gives the veto order (Map 1, Map 2), ``map_headshots`` the kills and headshot
-kills per player and map (map-stats pages), with ``player_stats`` kills as a fallback.
+Input is the ``history.csv`` written by ``props --history``; for each prop the last line seen
+before the match started (the closing line) is graded. A prop is a player's market and maps on
+one book (Underdog gives a moved line a new ``line_id``; the lines it replaced are not graded).
+Stats come from the database: ``match_maps`` gives the veto order (Map 1, Map 2),
+``map_headshots`` the kills and headshot kills per player and map (map-stats pages), with
+``player_stats`` kills as a fallback.
 
 Every line gets a ``status``:
 
@@ -23,8 +26,10 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 import pandas as pd
 
 from . import plain
+from .board import prop_keys
 
-COLUMNS = ["line_id", "start_time", "player", "team", "opponent", "market", "maps", "line", "seen_at",
+COLUMNS = ["line_id", "book", "start_time", "player", "team", "opponent", "market", "maps", "line", "odds_type",
+           "seen_at",
            "status", "result", "actual", "map_values", "matchid", "hltv_date", "note"]
 NO_MATCH_AFTER = timedelta(days=2)
 _TEAM_WORDS = {"team", "gaming", "esports", "esport", "club", "gg", "the"}
@@ -122,15 +127,17 @@ def load_stats(db, start: date, end: date) -> pd.DataFrame:
 
 
 def closing_lines(history: pd.DataFrame, tz: tzinfo) -> pd.DataFrame:
-    """Last version of each line seen before its start time (or the last version at all)."""
+    """Last line of each prop seen before its start time (or the last line at all)."""
     df = history.copy()
+    df["line_id"] = df["line_id"].astype(str)
+    df["prop"] = prop_keys(df)
     df["start_utc"] = pd.to_datetime(df["start_time"]).dt.tz_localize(
         tz, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
     df["seen_utc"] = pd.to_datetime(df["seen_at"]).dt.tz_localize("UTC")
-    df = df.sort_values(["line_id", "seen_utc"], kind="stable")
+    df = df.sort_values(["prop", "seen_utc"], kind="stable")
     before = df[df["seen_utc"] < df["start_utc"]]
-    last_before = before.drop_duplicates("line_id", keep="last")
-    rest = df[~df["line_id"].isin(last_before["line_id"])].drop_duplicates("line_id", keep="last")
+    last_before = before.drop_duplicates("prop", keep="last")
+    rest = df[~df["prop"].isin(last_before["prop"])].drop_duplicates("prop", keep="last")
     return pd.concat([last_before, rest]).sort_values(["start_utc", "player", "market"], kind="stable")
 
 

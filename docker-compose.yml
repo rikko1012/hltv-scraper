@@ -4,6 +4,7 @@
 #   docker compose logs -f watcher
 #   docker compose run --rm scraper update --max-pages 20 --no-stop   # one-off backfill
 #   docker compose run --rm scraper check                             # health report
+#   docker compose up -d props            # only the CS2 lines receiver (PrizePicks + Underdog, every minute)
 services:
   db:
     image: postgres:16
@@ -45,6 +46,21 @@ services:
       DB_USER: hltv_writer
       DB_PASSWORD: ${HLTV_WRITER_PASSWORD}
       FLARESOLVERR_URL: http://flaresolverr:8191/v1
+
+  props:
+    # CS2 lines receiver: reads PrizePicks and Underdog every minute and keeps
+    # data/props/scout.csv, latest.csv, history.csv and status.json current. Needs no
+    # database; a source outage never stops it (it fails over, backs off and keeps the
+    # last board). Optional relay for PrizePicks: PRIZEPICKS_RELAY_URL / _SECRET in .env.
+    build: .
+    restart: unless-stopped
+    command: ["props", "--history", "/app/data/props", "--watch", "1", "--tz", "America/New_York",
+              "--maps", "1-2", "1-3", "1", "2"]
+    environment:
+      PRIZEPICKS_RELAY_URL: ${PRIZEPICKS_RELAY_URL:-}
+      PRIZEPICKS_RELAY_SECRET: ${PRIZEPICKS_RELAY_SECRET:-}
+    volumes:
+      - ./data:/app/data
 
   scraper:
     build: .

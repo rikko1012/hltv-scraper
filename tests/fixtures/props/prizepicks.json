@@ -1,0 +1,2430 @@
+{
+ "data": [
+  {
+   "type": "projection",
+   "id": "15610354",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 16.5,
+    "odds_type": "demon",
+    "projection_type": "Single Stat",
+    "rank": 1,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610357",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 16.5,
+    "odds_type": "demon",
+    "projection_type": "Single Stat",
+    "rank": 2,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610364",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 16.5,
+    "odds_type": "demon",
+    "projection_type": "Single Stat",
+    "rank": 3,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610366",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 16.5,
+    "odds_type": "demon",
+    "projection_type": "Single Stat",
+    "rank": 4,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610355",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 15.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 6,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610358",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 15.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 7,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610367",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 15.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 8,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15612836",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 15.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 9,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610356",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 14.5,
+    "odds_type": "goblin",
+    "projection_type": "Single Stat",
+    "rank": 10,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610365",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-332-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 14.5,
+    "odds_type": "goblin",
+    "projection_type": "Single Stat",
+    "rank": 11,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Kills",
+    "stat_type": "MAP 1 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "332"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610368",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 14.5,
+    "odds_type": "goblin",
+    "projection_type": "Single Stat",
+    "rank": 12,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15612832",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 14.5,
+    "odds_type": "goblin",
+    "projection_type": "Single Stat",
+    "rank": 13,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15612825",
+   "attributes": {
+    "adjusted_odds": true,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "338741-333-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 12.5,
+    "odds_type": "demon",
+    "projection_type": "Single Stat",
+    "rank": 15,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Kills",
+    "stat_type": "MAP 2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "338741"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "333"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15612835",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 1",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-339-CS2_match_n4FHffGJPNgeyQTBRTtqice4-321-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 8.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 16,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 1 Headshots",
+    "stat_type": "MAP 1 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "321"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "339"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15612837",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAP 2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-340-CS2_match_n4FHffGJPNgeyQTBRTtqice4-322-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 8.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 17,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAP 2 Headshots",
+    "stat_type": "MAP 2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:17:38.285-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "322"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "340"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15605052",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "LP MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "LPBounty Hunters46305.7083333333",
+    "group_key": "199253-330-LPBounty Hunters46305.7083333333-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 27.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 23,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "trending_count": 139,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T16:47:40.262-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194019"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "199253"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15605056",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "Bounty Hunters MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "LPBounty Hunters46305.7083333333",
+    "group_key": "267597-330-LPBounty Hunters46305.7083333333-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 30.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 27,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "trending_count": 127,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T16:47:46.745-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194019"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "267597"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15605062",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "LP MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "LPBounty Hunters46305.7083333333",
+    "group_key": "199253-337-LPBounty Hunters46305.7083333333-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 10.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 33,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T16:47:40.262-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194019"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "199253"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15605066",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "Bounty Hunters MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "LPBounty Hunters46305.7083333333",
+    "group_key": "267597-337-LPBounty Hunters46305.7083333333-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 15,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 37,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T16:47:46.745-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194019"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "267597"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610506",
+   "attributes": {
+    "adjusted_odds": false,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "338741-330-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 24.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 49,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "338741"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610511",
+   "attributes": {
+    "adjusted_odds": false,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "338741-337-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 12.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 50,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "338741"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610508",
+   "attributes": {
+    "adjusted_odds": false,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-330-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 32.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 53,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610513",
+   "attributes": {
+    "adjusted_odds": false,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261216-337-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 17,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 54,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261216"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610509",
+   "attributes": {
+    "adjusted_odds": false,
+    "allowed_wager_types": "over",
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-330-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 31.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 55,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T14:35:45.688-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15610514",
+   "attributes": {
+    "adjusted_odds": false,
+    "board_time": "2026-10-01T17:00:00.000-04:00",
+    "custom_image": null,
+    "description": "MEIA NOITE MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "group_key": "261218-337-CS2_match_n4FHffGJPNgeyQTBRTtqice4-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "league_ppid": "CS2",
+    "line_score": 17,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 56,
+    "refundable": true,
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "trending_count": 130,
+    "tv_channel": null,
+    "updated_at": "2026-10-10T13:14:55.389-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194126"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "261218"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15608758",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T21:00:00.000-04:00",
+    "custom_image": null,
+    "description": "Chicken Coop MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "Chicken CoopOvertake Sector46305.875",
+    "group_key": "337825-330-Chicken CoopOvertake Sector46305.875-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 33.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 59,
+    "refundable": true,
+    "start_time": "2026-10-10T21:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Kills",
+    "stat_type": "MAPS 1-2 Kills",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T22:35:02.431-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194038"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "337825"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "330"
+     }
+    }
+   }
+  },
+  {
+   "type": "projection",
+   "id": "15608765",
+   "attributes": {
+    "adjusted_odds": null,
+    "board_time": "2026-10-01T21:00:00.000-04:00",
+    "custom_image": null,
+    "description": "Chicken Coop MAPS 1-2",
+    "end_time": null,
+    "event_type": "team",
+    "flash_sale_line_score": null,
+    "game_id": "Chicken CoopOvertake Sector46305.875",
+    "group_key": "337825-337-Chicken CoopOvertake Sector46305.875-723-false",
+    "hr_20": true,
+    "in_game": false,
+    "is_live": false,
+    "is_live_scored": true,
+    "is_promo": false,
+    "line_score": 18.5,
+    "odds_type": "standard",
+    "projection_type": "Single Stat",
+    "rank": 66,
+    "refundable": true,
+    "start_time": "2026-10-10T21:00:00.000-04:00",
+    "stat_display_name": "MAPS 1-2 Headshots",
+    "stat_type": "MAPS 1-2 Headshots",
+    "status": "pre_game",
+    "today": true,
+    "tv_channel": null,
+    "updated_at": "2026-10-09T22:35:02.431-04:00"
+   },
+   "relationships": {
+    "duration": {
+     "data": {
+      "type": "duration",
+      "id": "723"
+     }
+    },
+    "game": {
+     "data": {
+      "type": "game",
+      "id": "194038"
+     }
+    },
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "new_player": {
+     "data": {
+      "type": "new_player",
+      "id": "337825"
+     }
+    },
+    "projection_type": {
+     "data": {
+      "type": "projection_type",
+      "id": "2"
+     }
+    },
+    "score": {
+     "data": null
+    },
+    "stat_type": {
+     "data": {
+      "type": "stat_type",
+      "id": "337"
+     }
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "type": "game",
+   "id": "194019",
+   "attributes": {
+    "created_at": "2026-10-09T16:44:38.061-04:00",
+    "end_time": null,
+    "external_game_id": "LPBounty Hunters46305.7083333333",
+    "is_live": false,
+    "metadata": {
+     "game_id": "LPBounty Hunters46305.7083333333",
+     "game_info": {
+      "status": "pre-game"
+     },
+     "league_name": "CS2"
+    },
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "status": "pre-game",
+    "updated_at": "2026-10-09T16:44:38.061-04:00"
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "199253",
+   "attributes": {
+    "combo": false,
+    "display_name": "KAISER",
+    "image_url": "https://static.prizepicks.com/images/manual/UOu2TgH.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": null,
+    "name": "KAISER",
+    "position": "G",
+    "ppid": null,
+    "team": "Bounty Hunters",
+    "team_name": null
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "31178"
+     }
+    }
+   }
+  },
+  {
+   "type": "team",
+   "id": "27478",
+   "attributes": {
+    "abbreviation": "Galorys",
+    "logo": null,
+    "market": null,
+    "name": null,
+    "ppid": "CS2_team_09d13964-0ce2-4fa4-bfbf-07241c79f0a3",
+    "primary_color": "3c1a99",
+    "secondary_color": null,
+    "tertiary_color": null
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "333",
+   "attributes": {
+    "lfg_ignored_leagues": [],
+    "name": "MAP 2 Kills",
+    "rank": 30
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "330",
+   "attributes": {
+    "lfg_ignored_leagues": [
+     265
+    ],
+    "name": "MAPS 1-2 Kills",
+    "rank": 11
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "337",
+   "attributes": {
+    "lfg_ignored_leagues": [
+     265
+    ],
+    "name": "MAPS 1-2 Headshots",
+    "rank": 12
+   }
+  },
+  {
+   "type": "team",
+   "id": "55895",
+   "attributes": {
+    "abbreviation": "Overtake Sector",
+    "logo": null,
+    "market": null,
+    "name": "Overtake Sector",
+    "ppid": "CS2_team_OUTKgk20WXFo449LcZjgL57",
+    "primary_color": "f30b39",
+    "secondary_color": null,
+    "tertiary_color": null
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "337825",
+   "attributes": {
+    "combo": false,
+    "display_name": "intra",
+    "image_url": "https://static.prizepicks.com/images/manual/Elevate_jersey.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": null,
+    "name": "intra",
+    "position": "G",
+    "ppid": null,
+    "team": "Overtake Sector",
+    "team_name": "Overtake Sector"
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "55895"
+     }
+    }
+   }
+  },
+  {
+   "type": "league",
+   "id": "265",
+   "attributes": {
+    "active": true,
+    "f2p_enabled": false,
+    "full_logo": null,
+    "has_live_projections": false,
+    "icon": "csgo",
+    "image_url": "https://static.prizepicks.com/images/leagues/production/38.svg",
+    "last_five_games_enabled": true,
+    "league_icon_id": 38,
+    "logo": null,
+    "name": "CS2",
+    "parent_id": null,
+    "parent_name": null,
+    "player_headshot_fallback": null,
+    "projections_count": 0,
+    "rank": 250,
+    "show_trending": true
+   },
+   "relationships": {
+    "projection_filters": {
+     "data": []
+    }
+   }
+  },
+  {
+   "type": "team",
+   "id": "40280",
+   "attributes": {
+    "abbreviation": "LP",
+    "logo": null,
+    "market": null,
+    "name": null,
+    "ppid": "CS2_team_BmJsjQRCEo3Eakp30PVgxybt",
+    "primary_color": "093862",
+    "secondary_color": "010101",
+    "tertiary_color": null
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "267597",
+   "attributes": {
+    "combo": false,
+    "display_name": "Alisson",
+    "image_url": "https://static.prizepicks.com/images/manual/E1_jersey.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": null,
+    "name": "Alisson",
+    "position": "G",
+    "ppid": null,
+    "team": "LP",
+    "team_name": "LP"
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "40280"
+     }
+    }
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "332",
+   "attributes": {
+    "lfg_ignored_leagues": [],
+    "name": "MAP 1 Kills",
+    "rank": 20
+   }
+  },
+  {
+   "type": "projection_type",
+   "id": "2",
+   "attributes": {
+    "name": "Single Stat"
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "261216",
+   "attributes": {
+    "combo": false,
+    "display_name": "tomate",
+    "image_url": "https://static.prizepicks.com/images/manual/aVKF2fS.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": "",
+    "name": "tomate",
+    "position": "G",
+    "ppid": "CS2_player_8ffe4493-d232-4a9b-8576-86158e406d4c",
+    "team": "Galorys",
+    "team_name": "Galorys"
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "27478"
+     }
+    }
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "339",
+   "attributes": {
+    "lfg_ignored_leagues": [],
+    "name": "MAP 1 Headshots",
+    "rank": 21
+   }
+  },
+  {
+   "type": "duration",
+   "id": "723",
+   "attributes": {
+    "name": "MAPS 1-2"
+   }
+  },
+  {
+   "type": "team",
+   "id": "31178",
+   "attributes": {
+    "abbreviation": "Bounty Hunters",
+    "logo": null,
+    "market": null,
+    "name": null,
+    "ppid": "CS2_team_904e0dda-d9b3-44ad-a254-022184a0ffd9",
+    "primary_color": "e9c76f",
+    "secondary_color": "c9c9c9",
+    "tertiary_color": null
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "338741",
+   "attributes": {
+    "combo": false,
+    "display_name": "PKL",
+    "image_url": "https://static.prizepicks.com/images/manual/aVKF2fS.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": "",
+    "name": "PKL",
+    "position": "G",
+    "ppid": "CS2_player_1b56579b-be95-47a6-8523-51579e528709",
+    "team": "Galorys",
+    "team_name": "Galorys"
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "27478"
+     }
+    }
+   }
+  },
+  {
+   "type": "game",
+   "id": "194038",
+   "attributes": {
+    "created_at": "2026-10-09T21:36:45.535-04:00",
+    "end_time": null,
+    "external_game_id": "Chicken CoopOvertake Sector46305.875",
+    "is_live": false,
+    "metadata": {
+     "game_id": "Chicken CoopOvertake Sector46305.875",
+     "game_info": {
+      "status": "pre-game"
+     },
+     "league_name": "CS2"
+    },
+    "start_time": "2026-10-10T21:00:00.000-04:00",
+    "status": "pre-game",
+    "updated_at": "2026-10-09T21:36:45.535-04:00"
+   }
+  },
+  {
+   "type": "stat_type",
+   "id": "340",
+   "attributes": {
+    "lfg_ignored_leagues": [],
+    "name": "MAP 2 Headshots",
+    "rank": 31
+   }
+  },
+  {
+   "type": "duration",
+   "id": "321",
+   "attributes": {
+    "name": "MAP 1"
+   }
+  },
+  {
+   "type": "game",
+   "id": "194126",
+   "attributes": {
+    "created_at": "2026-10-10T00:59:23.056-04:00",
+    "end_time": null,
+    "external_game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+    "is_live": false,
+    "metadata": {
+     "game_id": "CS2_match_n4FHffGJPNgeyQTBRTtqice4",
+     "game_info": {
+      "status": "pre-game"
+     },
+     "league_name": "CS2"
+    },
+    "start_time": "2026-10-10T17:00:00.000-04:00",
+    "status": "pre-game",
+    "updated_at": "2026-10-10T00:59:23.056-04:00"
+   }
+  },
+  {
+   "type": "new_player",
+   "id": "261218",
+   "attributes": {
+    "combo": false,
+    "display_name": "gbb",
+    "image_url": "https://static.prizepicks.com/images/manual/aVKF2fS.png",
+    "jersey_number": null,
+    "league": "CS2",
+    "league_id": 265,
+    "market": "",
+    "name": "gbb",
+    "position": "G",
+    "ppid": "CS2_player_98b0f2c8-dd37-4367-a29f-3f39e528a696",
+    "team": "Galorys",
+    "team_name": "Galorys"
+   },
+   "relationships": {
+    "league": {
+     "data": {
+      "type": "league",
+      "id": "265"
+     }
+    },
+    "team_data": {
+     "data": {
+      "type": "team",
+      "id": "27478"
+     }
+    }
+   }
+  },
+  {
+   "type": "duration",
+   "id": "322",
+   "attributes": {
+    "name": "MAP 2"
+   }
+  }
+ ],
+ "links": {
+  "self": "partner-api.prod01.universe.prizepicks.com/projections?league_id=265&per_page=1000&single_stat=true&game_mode=pickem"
+ },
+ "meta": {
+  "current_page": 1,
+  "total_pages": 1
+ }
+}

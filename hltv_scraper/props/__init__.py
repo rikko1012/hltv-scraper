@@ -1,4 +1,4 @@
-"""Player prop lines from Underdog's pick'em board, read from its public JSON API.
+"""Player prop lines from the PrizePicks and Underdog pick'em boards, read from their JSON APIs.
 
 Each line becomes one :class:`Prop` row (``hltv-scraper props``).
 """
@@ -68,7 +68,7 @@ def plain(text: str | None) -> str:
 
 @dataclass
 class Prop:
-    book: str             # underdog
+    book: str             # prizepicks | underdog
     sport: str            # normalized, e.g. CS2, LOL, NFL
     league: str           # the book's own league name
     player: str
@@ -77,7 +77,7 @@ class Prop:
     matchup: str
     stat: str
     line: float
-    odds_type: str        # standard | alt (non-1.0 payout multipliers)
+    odds_type: str        # standard | alt (Underdog non-1.0 payouts) | goblin | demon (PrizePicks)
     higher: float | None  # payout multiplier for higher/over (1.0 = standard), None if not offered
     lower: float | None
     start_time: datetime | None  # UTC
@@ -101,8 +101,13 @@ class BlockedError(RuntimeError):
     """The API answered with a bot challenge or an error instead of JSON."""
 
 
-def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict | None = None) -> dict:
-    """GET a JSON document with browser-like headers, retrying network errors, 5xx/429 and 403."""
+def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict | None = None,
+             retry_403: bool = True) -> dict:
+    """GET a JSON document with browser-like headers, retrying network errors, 5xx/429 and 403.
+
+    ``retry_403=False`` gives up on a 403 at once (a bot wall that will not lift; the caller
+    has another source to try).
+    """
     request = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/json, text/plain, */*",
@@ -119,9 +124,9 @@ def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict
             break
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and attempt < retries:
-                time.sleep(2 * 2 ** attempt)
+                time.sleep(_retry_after(e) or 2 * 2 ** attempt)
                 continue
-            if e.code == 403 and attempt < retries:
+            if e.code == 403 and retry_403 and attempt < retries:
                 # seen live: Underdog briefly refuses some cloud IPs; it answers again within a minute
                 time.sleep(15 * 3 ** attempt)
                 continue
@@ -132,6 +137,14 @@ def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict
                 continue
             raise BlockedError(f"{url}: {e}") from e
     return parse_json(body, url)
+
+
+def _retry_after(error: urllib.error.HTTPError, cap: float = 60.0) -> float | None:
+    """Seconds from a ``Retry-After: <seconds>`` header (capped), if the server sent one."""
+    try:
+        return min(cap, max(0.0, float((error.headers or {}).get("Retry-After"))))
+    except (TypeError, ValueError):
+        return None
 
 
 def parse_json(body: bytes | str, url: str = "") -> dict:

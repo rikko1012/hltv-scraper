@@ -428,35 +428,78 @@ def cmd_export(args) -> int:
 
 
 SPORTS = ["CS2"]
+BOOKS = ["prizepicks", "underdog"]
+
+
+def _read_book(book: str, args, info: dict) -> list:
+    from .props import prizepicks, underdog
+
+    if book == "underdog":
+        info["source"] = "api.underdogfantasy.com"
+        return underdog.scrape(SPORTS)
+    return prizepicks.scrape(SPORTS, file=args.pp_file, relay=args.pp_relay, info=info)
+
+
+def _write_status(path: Path, books: dict, now: str) -> None:
+    """status.json: per book, whether the last read worked, lines, source and the last good read."""
+    import json
+
+    try:
+        old = json.loads(path.read_text()).get("books", {})
+    except (OSError, ValueError, AttributeError):
+        old = {}
+    for book, state in books.items():
+        state["last_ok"] = now if state["ok"] else (old.get(book) or {}).get("last_ok", "")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"checked_at": now, "books": {**old, **books}}, indent=1) + "\n")
 
 
 def _props_once(args, tz) -> int:
-    from .props import BlockedError as PropsBlocked, underdog
+    """One read of every book. Exit status: 0 all read, 3 some read (others failed), 1 none."""
+    from datetime import datetime, timezone
+
     from .props.board import frame, select
 
-    try:
-        props = underdog.scrape(SPORTS)
-    except (PropsBlocked, OSError) as e:
-        log.error("underdog: %s", e)
+    books = BOOKS if args.book == "all" else [args.book]
+    props, failed, state = [], [], {}
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    for book in books:
+        info: dict = {}
+        try:
+            rows = _read_book(book, args, info)
+        except Exception as e:  # one book's outage or format change never stops the other
+            log.error("%s: %s", book, e, exc_info=not isinstance(e, (OSError, RuntimeError, ValueError)))
+            failed.append(book)
+            state[book] = {"ok": False, "error": str(e)[:500], "checked_at": now}
+            continue
+        log.info("%s: %d lines (%s)", book, len(rows), info.get("source", ""))
+        state[book] = {"ok": True, "lines": len(rows), "source": info.get("source", ""), "error": "",
+                       "checked_at": now}
+        props += rows
+
+    out = Path(args.history) if args.history else None
+    if len(failed) == len(books):
+        if out:
+            _write_status(out / "status.json", state, now)
         return 1
-    log.info("underdog: %d lines", len(props))
     markets = None if "all" in args.market else args.market
     props = select(props, SPORTS, standard_only=args.standard_only, markets=markets,
                    maps=None if "all" in args.maps else args.maps)
     log.info("%d lines after filters", len(props))
     df = frame(props, tz)
-    if args.history:
-        from datetime import datetime, timezone
+    if out:
+        from .props.board import append_history, carry_over, scout
 
-        from .props.board import append_history
-
-        out = Path(args.history)
-        _write(df, str(out / "latest.csv"))
-        added = append_history(df, out / "history.csv", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
+        added = append_history(df, out / "history.csv", now[:16])
         log.info("history: %d new or moved lines", added)
+        df = carry_over(df, out / "latest.csv", failed, tz)  # an unreadable book keeps its last board
+        _write(df, str(out / "latest.csv"))
+        history = pd.read_csv(out / "history.csv", dtype={"line_id": str})
+        _write(scout(df, history), str(out / "scout.csv"))
+        _write_status(out / "status.json", state, now)
     else:
         _write(df, args.output)
-    return 0
+    return 3 if failed else 0
 
 
 def cmd_props(args) -> int:
@@ -468,10 +511,19 @@ def cmd_props(args) -> int:
         return _props_once(args, tz)
     import time
 
-    while True:  # like the old `while True: scrape()` loop, but paced and Ctrl+C-friendly
+    interval, down = args.watch * 60, 0
+    while True:  # runs until Ctrl+C: no error ends it
         try:
-            _props_once(args, tz)
-            time.sleep(args.watch * 60)
+            code = _props_once(args, tz)
+        except KeyboardInterrupt:
+            return 0
+        except Exception:
+            log.exception("props: this read failed, trying again")
+            code = 1
+        # nothing readable: wait a little longer each time (2x, 4x, ...), at most 5 minutes
+        down = down + 1 if code == 1 else 0
+        try:
+            time.sleep(min(interval * 2 ** down, max(interval, 300)))
         except KeyboardInterrupt:
             return 0
 
@@ -685,17 +737,26 @@ def build_parser() -> argparse.ArgumentParser:
     _db_args(p)
     p.set_defaults(func=cmd_grade)
 
-    p = sub.add_parser("props", help="CS2 pick'em lines from Underdog (kills and headshots on Maps 1-2)")
+    p = sub.add_parser("props", help="CS2 pick'em lines from PrizePicks and Underdog (kills and headshots on Maps 1-2)")
+    p.add_argument("--book", default="all", choices=["all", *BOOKS], help="default: all (both)")
     p.add_argument("--market", "-m", nargs="+", default=["kills", "headshots"], metavar="MARKET",
                    help="kills, headshots, ... or all (default: kills headshots)")
     p.add_argument("--maps", nargs="+", default=["1-2"], metavar="MAPS",
                    help="map scope: 1-2, 1, 2, 3, ... or all (default: 1-2)")
-    p.add_argument("--standard-only", action="store_true", help="drop alternate-payout lines")
+    p.add_argument("--standard-only", action="store_true",
+                   help="drop PrizePicks goblins, demons and promos, and Underdog alternate-payout lines")
     p.add_argument("--tz", help="time zone for start times, e.g. America/New_York (default: UTC)")
     p.add_argument("--output", "-o", help="CSV file to write (default: print)")
     p.add_argument("--history", metavar="DIR",
-                   help="write DIR/latest.csv and append new or moved lines to DIR/history.csv")
-    p.add_argument("--watch", type=float, metavar="MINUTES", help="keep refreshing every MINUTES")
+                   help="write DIR/latest.csv, DIR/scout.csv (with line bumps) and DIR/status.json, "
+                        "and append new or moved lines to DIR/history.csv")
+    p.add_argument("--watch", type=float, metavar="MINUTES",
+                   help="keep reading every MINUTES (e.g. 1) until stopped; errors never end it")
+    g = p.add_argument_group("PrizePicks")
+    g.add_argument("--pp-relay", metavar="URL", default=None,
+                   help="relay tried when PrizePicks blocks the direct requests (default: $PRIZEPICKS_RELAY_URL; "
+                        "$PRIZEPICKS_RELAY_SECRET is sent as X-Relay-Secret)")
+    g.add_argument("--pp-file", metavar="JSON", help="read a projections JSON saved from a browser instead")
     p.set_defaults(func=cmd_props)
 
     p = sub.add_parser("export", help="dump every table to CSV")

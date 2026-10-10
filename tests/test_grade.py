@@ -1,4 +1,4 @@
-"""Grading Underdog CS2 lines against HLTV stats."""
+"""Grading PrizePicks and Underdog CS2 lines against HLTV stats."""
 
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
@@ -85,6 +85,25 @@ def test_closing_line_is_the_last_seen_before_start():
     ])
     (row,) = grade(history, STATS, now=NOW, tz=NY).itertuples()
     assert (row.line, row.seen_at, row.result) == (38.5, "2026-10-03 11:00", "lower")
+
+
+def test_a_line_moved_under_a_new_id_is_graded_once_at_its_closing_number():
+    # Underdog re-posts a moved line under a new line_id; alternate-payout lines are their own props
+    def line(line_id, value, seen, book="underdog", odds_type="standard"):
+        return {**prop(line_id, "ZywOo", "kills", value, seen=seen), "book": book, "odds_type": odds_type}
+
+    history = pd.DataFrame([
+        line("first", 36.5, "2026-10-02 20:00"),
+        line("moved", 38.5, "2026-10-03 09:00"),
+        line("alt", 33.5, "2026-10-03 09:00", odds_type="alt"),
+        line("pp", 37.5, "2026-10-02 20:00", book="prizepicks"),
+        line("pp_goblin", 35.5, "2026-10-02 20:00", book="prizepicks", odds_type="goblin"),
+    ])
+    g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
+    assert sorted(g.index) == ["alt", "moved", "pp", "pp_goblin"]
+    assert g.loc["moved", ["book", "line", "result"]].tolist() == ["underdog", 38.5, "lower"]
+    assert g.loc["pp", ["book", "odds_type", "result"]].tolist() == ["prizepicks", "standard", "higher"]
+    assert g.loc["pp_goblin", ["odds_type", "result"]].tolist() == ["goblin", "higher"]
 
 
 def test_same_nickname_in_two_matches_is_settled_by_team():
