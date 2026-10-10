@@ -80,7 +80,7 @@ def _board(url: str, league_id: int, headers: dict, max_pages: int = 10) -> dict
     while True:
         query = {**QUERY, "league_id": league_id, **({"page": page} if page > 1 else {})}
         body = _get(f"{url}?{urlencode(query)}", headers)
-        if not isinstance(body.get("data"), list):
+        if not isinstance(body, dict) or not isinstance(body.get("data"), list):
             raise BlockedError(f"{url}: unexpected response {str(body)[:200]}")
         pages.append(body)
         total = int(((body.get("meta") or {}).get("total_pages")) or 1)
@@ -114,7 +114,7 @@ def find_league(sport: str) -> int | None:
             body = _get(f"{host}/leagues", HEADERS)
         except BlockedError:
             continue
-        for league in body.get("data") or []:
+        for league in (body.get("data") if isinstance(body, dict) else None) or []:
             a = league.get("attributes") or {}
             if (not a.get("parent_id") and str(league.get("id", "")).isdigit()
                     and normalize_sport(plain(a.get("name"))) == sport):
@@ -160,6 +160,10 @@ def parse(body: dict, include_live: bool = False) -> list[Prop]:
         odds_type = str(a.get("odds_type") or "standard").lower()
         if a.get("is_promo") and odds_type == "standard":
             odds_type = "promo"
+        # a line PrizePicks offers one way only: goblins and demons, and lines marked
+        # allowed_wager_types "over" (More only) or "under"
+        wagers = a.get("allowed_wager_types")
+        wagers = {wagers} if isinstance(wagers, str) else set(wagers or [])
         start = parse_time(a.get("start_time"))
         props.append(Prop(
             book=BOOK,
@@ -173,8 +177,8 @@ def parse(body: dict, include_live: bool = False) -> list[Prop]:
                        or _attrs(linked(projection, "stat_type")).get("name")),
             line=line,
             odds_type=odds_type,
-            higher=1.0,
-            lower=None if odds_type in ("goblin", "demon") else 1.0,  # goblins and demons: "more" only
+            higher=None if wagers and "over" not in wagers else 1.0,
+            lower=None if odds_type in ("goblin", "demon") or (wagers and "under" not in wagers) else 1.0,
             start_time=start.astimezone(timezone.utc) if start else None,
             line_id=str(projection.get("id", "")),
             updated_at=a.get("updated_at") or "",

@@ -62,6 +62,13 @@ def select(props: list[Prop], sports: list[str] | None = None, esports: bool = F
 HISTORY_KEY = ["line_id", "line", "higher", "lower"]
 
 
+def _same(a: pd.DataFrame, b: pd.DataFrame) -> pd.Series:
+    """Row by row: the same line and payouts (a payout that is not offered equals one not offered)."""
+    a = a.apply(pd.to_numeric, errors="coerce").round(4)
+    b = b.apply(pd.to_numeric, errors="coerce").round(4)
+    return ((a == b) | (a.isna() & b.isna())).all(axis=1)
+
+
 def append_history(df: pd.DataFrame, path, seen_at: str) -> int:
     """Append lines that are new, or whose line/payouts moved, to the CSV at ``path``.
 
@@ -77,7 +84,7 @@ def append_history(df: pd.DataFrame, path, seen_at: str) -> int:
         current = rows.set_index("line_id")[HISTORY_KEY[1:]]
         common = current.index.intersection(last.index)
         same = pd.Series(False, index=current.index)
-        same[common] = (current.loc[common].astype(str) == last.loc[common].astype(str)).all(axis=1)
+        same[common] = _same(current.loc[common], last.loc[common])
         rows = rows[~same.reindex(rows["line_id"]).to_numpy()]
         rows.to_csv(path, mode="a", header=False, index=False, columns=list(old.columns))
     else:
@@ -86,25 +93,37 @@ def append_history(df: pd.DataFrame, path, seen_at: str) -> int:
     return len(rows)
 
 
-# One line of these kinds per prop at a time, so a new line_id for the same prop is the same
-# line moved (Underdog issues a new id on every move); alternate-payout lines stay apart
-CHAINED = {"standard", "goblin", "demon", "promo"}
+MATCH_WINDOW = pd.Timedelta(hours=3)  # books push a start back by minutes and re-post the line
 
 
 def prop_keys(df: pd.DataFrame) -> pd.Series:
-    """The prop each row belongs to: book, player, market, maps, start time and line kind.
+    """The prop each row belongs to, so a line that moved is followed across line_ids.
 
-    The start time is the line's last seen one (a rescheduled match keeps its line together).
+    A prop is a book, player, market and maps in one match: the same opponent and a start within
+    3 hours of the prop's other lines (each line's start is its last seen one). Lines that replace
+    one another are chained: Underdog's (one line per player stat; a moved line comes back under a
+    new line_id, and payout-skewed "alt" lines are that same line) and PrizePicks' standard line.
+    PrizePicks goblins, demons and promos can be up several at once and are followed by line_id,
+    as is any prop with two lines up together (same ``seen_at``; rows without one count as one board).
     """
     def col(name, default=""):
         return df[name].fillna(default).astype(str) if name in df.columns else pd.Series(default, index=df.index)
 
     line_id = col("line_id")
+    book = col("book")
     odds_type = col("odds_type", "standard").replace("", "standard")
-    start = col("start_time").groupby(line_id).transform("last")
-    key = (col("book") + "|" + col("player").map(player_key) + "|" + col("market") + "|" + col("maps")
-           + "|" + start + "|" + odds_type)
-    return key.where(odds_type.isin(CHAINED), "id|" + line_id)
+    base = (book + "|" + col("player").map(player_key) + "|" + col("market") + "|" + col("maps")
+            + "|" + col("opponent").map(player_key)).groupby(line_id).transform("last")
+    start = pd.to_datetime(col("start_time").groupby(line_id).transform("last"), errors="coerce")
+    lines = (pd.DataFrame({"base": base, "line_id": line_id, "start": start})
+             .drop_duplicates("line_id", keep="last").sort_values(["base", "start"], kind="stable"))
+    gap = lines.groupby("base")["start"].diff()
+    match = (gap.isna() | (gap > MATCH_WINDOW)).groupby(lines["base"]).cumsum()
+    key = base + "|" + line_id.map(dict(zip(lines["line_id"], match.astype(str))))
+    key = key.where((book == "underdog") | (odds_type == "standard"), "id|" + line_id)
+    together = pd.DataFrame({"key": key, "seen": col("seen_at"), "id": line_id}).groupby(["key", "seen"])["id"].nunique()
+    split = together[together > 1].index.get_level_values("key")
+    return key.where(~key.isin(split), "id|" + line_id)
 
 
 SCOUT_COLUMNS = ["book", "start_time", "player", "team", "opponent", "market", "maps", "line", "odds_type",
@@ -119,28 +138,26 @@ def player_key(name) -> str:
 def scout(latest: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
     """Every line on the board now, with its bumps and the other book's line.
 
-    From ``history`` (``append_history`` rows, ``seen_at`` UTC): ``open_line`` (first line seen),
-    ``prev_line`` / ``move`` / ``moved_at`` (the latest bump; empty if it never moved), ``moves``
-    (number of bumps) and ``first_seen`` (when it went up). ``other_line`` is the other book's
-    standard line for the same player, market and maps.
+    From ``history`` (``append_history`` rows, ``seen_at`` UTC), per prop (see :func:`prop_keys`):
+    ``open_line`` (first line seen), ``prev_line`` / ``move`` / ``moved_at`` (the latest bump; empty
+    if it never moved), ``moves`` (number of bumps) and ``first_seen`` (when it went up).
+    ``other_line`` is the other book's main line (PrizePicks standard, Underdog's line) for the same
+    player, market and maps in the same match (starts within 3 hours).
     """
-    df = latest.copy()
+    df = latest.copy().reset_index(drop=True)
     df["line_id"] = df["line_id"].astype(str)
     df["line"] = pd.to_numeric(df["line"], errors="coerce")
-    # a prop with several lines up at once (e.g. two goblins) is followed line by line instead
-    df["_key"] = prop_keys(df)
-    shared = df["_key"].duplicated(keep=False)
-    df.loc[shared, "_key"] = "id|" + df.loc[shared, "line_id"]
-    bumps = {}
+    now = df.assign(seen_at=None)
     if history is not None and len(history):
         h = history.copy()
         h["line_id"] = h["line_id"].astype(str)
         h["line"] = pd.to_numeric(h["line"], errors="coerce")
-        # a rescheduled match: history may still hold the old start of a line that did not move
-        h["start_time"] = h["line_id"].map(dict(zip(df["line_id"], df["start_time"]))).fillna(h["start_time"])
-        h["_key"] = prop_keys(h)
-        by_id = h["line_id"].isin(df.loc[shared, "line_id"])
-        h.loc[by_id, "_key"] = "id|" + h.loc[by_id, "line_id"]
+        keys = prop_keys(pd.concat([h, now], ignore_index=True))  # the board last: its starts count
+        h["_key"], df["_key"] = keys.iloc[:len(h)].to_numpy(), keys.iloc[len(h):].to_numpy()
+    else:
+        h, df["_key"] = None, prop_keys(now).to_numpy()
+    bumps = {}
+    if h is not None:
         h = h[h["_key"].isin(df["_key"])]
         for key, rows in h.sort_values("seen_at", kind="stable").groupby("_key", sort=False):
             values = rows["line"].tolist()
@@ -160,14 +177,33 @@ def scout(latest: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
     df["moved_at"] = [b.get("moved_at", "") for b in seen]
     df["first_seen"] = [b.get("first_seen", "") for b in seen]
     df["move"] = (df["line"] - df["prev_line"]).round(2)
-
-    standard = df[df["odds_type"] == "standard"]
-    lines = {(b, player_key(p), m, str(s)): v for b, p, m, s, v in
-             zip(standard["book"], standard["player"], standard["market"], standard["maps"], standard["line"])}
-    books = set(df["book"])
-    df["other_line"] = [next((lines.get((o, player_key(p), m, str(s))) for o in sorted(books - {b})
-                              if (o, player_key(p), m, str(s)) in lines), None)
-                        for b, p, m, s in zip(df["book"], df["player"], df["market"], df["maps"])]
+    df["other_line"] = _other_lines(df)
     return (df.reindex(columns=SCOUT_COLUMNS)
             .sort_values(["start_time", "player", "market", "maps", "book", "odds_type", "line"], kind="stable")
             .reset_index(drop=True))
+
+
+def _other_lines(df: pd.DataFrame) -> list:
+    """For each line, the other book's main line for the same player, market, maps and match."""
+    starts = pd.to_datetime(df["start_time"], errors="coerce")
+    offers: dict[tuple, list[int]] = {}
+    main = df["book"].eq("underdog") | df["odds_type"].eq("standard")
+    for i in df.index[main]:
+        offers.setdefault((df.at[i, "book"], player_key(df.at[i, "player"]), df.at[i, "market"],
+                           str(df.at[i, "maps"])), []).append(i)
+    books = sorted(set(df["book"]))
+    out = []
+    for i in df.index:
+        best = None
+        for other in books:
+            if other == df.at[i, "book"]:
+                continue
+            for j in offers.get((other, player_key(df.at[i, "player"]), df.at[i, "market"], str(df.at[i, "maps"])), []):
+                gap = abs(starts[j] - starts[i]) if pd.notna(starts[j]) and pd.notna(starts[i]) else pd.Timedelta(0)
+                if gap > MATCH_WINDOW:
+                    continue
+                rank = (df.at[j, "odds_type"] != "standard", gap)
+                if best is None or rank < best[0]:
+                    best = (rank, df.at[j, "line"])
+        out.append(best[1] if best else None)
+    return out

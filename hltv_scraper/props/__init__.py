@@ -6,6 +6,7 @@ Each line becomes one :class:`Prop` row (``hltv-scraper props``).
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import logging
 import re
@@ -13,6 +14,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+import zlib
 from dataclasses import dataclass, fields
 from datetime import datetime
 
@@ -131,12 +133,17 @@ def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict
                 time.sleep(15 * 3 ** attempt)
                 continue
             raise BlockedError(f"{url}: HTTP {e.code}") from e
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, EOFError, zlib.error) as e:
+            # also a reset connection, a truncated body or a broken gzip stream (urllib wraps only
+            # errors from sending the request in URLError)
             if attempt < retries:
                 time.sleep(2 * 2 ** attempt)
                 continue
-            raise BlockedError(f"{url}: {e}") from e
-    return parse_json(body, url)
+            raise BlockedError(f"{url}: {type(e).__name__}: {e}") from e
+    data = parse_json(body, url)
+    if not isinstance(data, dict):
+        raise BlockedError(f"{url}: unexpected JSON {str(data)[:120]!r}")
+    return data
 
 
 def _retry_after(error: urllib.error.HTTPError, cap: float = 60.0) -> float | None:

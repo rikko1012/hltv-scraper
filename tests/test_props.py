@@ -64,8 +64,11 @@ def pp_player(body: dict, name: str) -> dict:
 
 
 def in_the_future(body: dict) -> dict:
-    for p in body["data"]:
+    """Move a PrizePicks or Underdog board's matches to 2099-10-10 17:00 New York."""
+    for p in body.get("data", []):
         p["attributes"]["start_time"] = "2099-10-10T17:00:00.000-04:00"
+    for g in body.get("games", []):
+        g["scheduled_at"] = "2099-10-10T21:00:00Z"
     return body
 
 
@@ -136,6 +139,8 @@ def test_prizepicks_board():
     assert gbb["demon"].lower is None and gbb["goblin"].lower is None  # "more" only
     (hs,) = by(props, "tomate", "MAP 2 Headshots")
     assert (hs.market, hs.maps, hs.line) == ("headshots", "2", 8.5)
+    (more_only,) = by(props, "gbb", "MAPS 1-2 Kills")  # standard, allowed_wager_types "over"
+    assert (more_only.odds_type, more_only.higher, more_only.lower) == ("standard", 1.0, None)
 
 
 def test_prizepicks_skips_live_and_combo_lines_and_marks_promos():
@@ -188,6 +193,10 @@ def test_prizepicks_fails_over_to_the_next_source(monkeypatch):
     blocked = ("https://",)
     with pytest.raises(BlockedError, match="every source failed"):
         REAL_PP_FETCH(265)
+
+    # an answer that is not a board (JSON null, a list) moves on to the next source too
+    monkeypatch.setattr(prizepicks, "_get", lambda url, headers: None if "partner" in url else copy.deepcopy(PP))
+    assert REAL_PP_FETCH(265)["source"] == "api.prizepicks.com"
 
 
 def test_prizepicks_finds_a_renumbered_league(monkeypatch, boards):
@@ -274,7 +283,7 @@ def test_one_book_down_never_stops_the_other(boards, capsys):
     assert "ZywOo" in capsys.readouterr().out
 
     boards["ud"] = BlockedError("HTTP 403")
-    assert cli.main(["props"]) == 1  # nothing read
+    assert cli.main(["props"]) == 4  # nothing read (1 is left to crashes)
 
 
 def test_props_history_records_new_and_moved_lines_only(boards, tmp_path):
@@ -296,6 +305,7 @@ def test_props_history_records_new_and_moved_lines_only(boards, tmp_path):
 
 def test_scout_follows_bumps_and_shows_the_other_books_line(boards, tmp_path):
     pp = in_the_future(boards["pp"])
+    in_the_future(boards["ud"])  # the same match on both books
     pp_player(pp, "intra").update(name="ZywOo", display_name="ZywOo")  # on both books
     args = ["props", "--history", str(tmp_path), "--tz", "America/New_York"]
     assert cli.main(args) == 0
@@ -305,6 +315,9 @@ def test_scout_follows_bumps_and_shows_the_other_books_line(boards, tmp_path):
     assert zywoo.loc["prizepicks", ["line", "other_line", "moves"]].tolist() == [33.5, 34.5, 0]
     assert zywoo.loc["underdog", ["line", "other_line"]].tolist() == [34.5, 33.5]
     assert zywoo["prev_line"].isna().all() and zywoo["first_seen"].notna().all()
+
+    history = pd.read_csv(tmp_path / "history.csv", dtype=str)
+    history.assign(seen_at="2026-01-01 00:00").to_csv(tmp_path / "history.csv", index=False)  # an earlier read
 
     # PrizePicks moves a line in place; Underdog re-posts its moved line under a new line_id
     pp_projection(pp, "gbb", "MAPS 1-2 Kills")["attributes"]["line_score"] = 32.5
@@ -342,14 +355,20 @@ def test_a_book_that_fails_keeps_its_last_board(boards, tmp_path):
     assert status2["prizepicks"]["last_ok"] == status["prizepicks"]["last_ok"] and status2["underdog"]["ok"]
 
     boards["ud"] = BlockedError("HTTP 403")
-    assert cli.main(args) == 1
-    assert pd.read_csv(tmp_path / "latest.csv", dtype={"line_id": str}).equals(after)  # untouched
+    assert cli.main(args) == 4
+    left = pd.read_csv(tmp_path / "latest.csv", dtype={"line_id": str})
+    assert set(left["book"]) == {"prizepicks"}  # Underdog's 2026-10-03 matches have started: off the board
+    assert sorted(left["line_id"]) == sorted(after.loc[after["book"] == "prizepicks", "line_id"])
+    assert len(pd.read_csv(tmp_path / "scout.csv")) == len(left)
+    assert (tmp_path / "history.csv").read_text() == history
+    status3 = json.loads((tmp_path / "status.json").read_text())["books"]
+    assert not status3["prizepicks"]["ok"] and not status3["underdog"]["ok"]
 
 
 def test_watch_keeps_going_through_errors(monkeypatch):
     import time
 
-    results = iter([RuntimeError("boom"), 1, 0, KeyboardInterrupt()])
+    results = iter([RuntimeError("boom"), 4, 0] + [4] * 1100 + [KeyboardInterrupt()])
 
     def once(args, tz):
         r = next(results)
@@ -361,7 +380,69 @@ def test_watch_keeps_going_through_errors(monkeypatch):
     monkeypatch.setattr(cli, "_props_once", once)
     monkeypatch.setattr(time, "sleep", sleeps.append)
     assert cli.main(["props", "--watch", "1"]) == 0
-    assert sleeps == [120, 240, 60]  # backs off while nothing can be read, back to every minute after
+    assert sleeps[:3] == [120, 240, 60]  # backs off while nothing can be read, back to every minute after
+    assert len(sleeps) == 1103 and max(sleeps) == 300  # at most 5 minutes, however long the outage
+
+
+def test_history_does_not_grow_while_the_board_stands_still(boards, tmp_path):
+    # goblins and demons have no Less payout: a missing payout must equal a missing payout
+    in_the_future(boards["pp"])
+    args = ["props", "--history", str(tmp_path), "--maps", "all"]
+    assert cli.main(args) == 0
+    first = (tmp_path / "history.csv").read_text()
+    assert cli.main(args) == 0 and cli.main(args) == 0
+    assert (tmp_path / "history.csv").read_text() == first
+
+    pp_projection(boards["pp"], "tomate", "MAP 1 Kills", "goblin")["attributes"]["line_score"] = 13.5
+    assert cli.main(args) == 0
+    added = (tmp_path / "history.csv").read_text()[len(first):].splitlines()
+    assert len(added) == 1 and ",13.5," in added[0]
+
+
+def test_other_line_is_the_same_match():
+    from hltv_scraper.props.board import scout
+
+    def row(book, start, line, line_id, odds_type="standard"):
+        return {"book": book, "sport": "CS2", "player": "adamS-", "team": "x", "opponent": "y", "market": "kills",
+                "maps": "1", "stat": "MAP 1 Kills", "line": line, "odds_type": odds_type, "higher": 1.0,
+                "lower": 1.0, "start_time": start, "line_id": line_id}
+
+    latest = pd.DataFrame([row("prizepicks", "2026-10-07 13:30", 15.0, "p"),
+                           row("underdog", "2026-10-07 13:40", 15.5, "u1"),   # pushed back 10 minutes
+                           row("underdog", "2026-10-07 18:00", 13.5, "u3")])  # a later match
+    other = scout(latest, None).set_index("line_id")["other_line"]
+    assert other["p"] == 15.5 and other["u1"] == 15.0 and pd.isna(other["u3"])
+
+
+def test_get_json_retries_a_dropped_connection_and_rejects_non_objects(monkeypatch):
+    import http.client
+    import io
+
+    from hltv_scraper import props
+
+    class Response(io.BytesIO):
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *exc): pass
+
+    answers = [http.client.RemoteDisconnected("closed"), b'{"ok": true}']
+
+    def urlopen(request, timeout=None):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return Response(answer)
+
+    monkeypatch.setattr(props.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(props.time, "sleep", lambda s: None)
+    assert props.get_json("https://example.test/x") == {"ok": True}
+
+    answers[:] = [ConnectionResetError("reset")] * 3
+    with pytest.raises(props.BlockedError, match="ConnectionResetError"):
+        props.get_json("https://example.test/x")
+    answers[:] = [b"null"]
+    with pytest.raises(props.BlockedError, match="unexpected JSON"):
+        props.get_json("https://example.test/x")
 
 
 def test_get_json_waits_out_a_brief_403(monkeypatch):

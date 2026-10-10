@@ -454,8 +454,11 @@ def _write_status(path: Path, books: dict, now: str) -> None:
     path.write_text(json.dumps({"checked_at": now, "books": {**old, **books}}, indent=1) + "\n")
 
 
+NONE_READ = 4  # exit status when no book could be read (1 stays Python's own for a crash)
+
+
 def _props_once(args, tz) -> int:
-    """One read of every book. Exit status: 0 all read, 3 some read (others failed), 1 none."""
+    """One read of every book. Exit status: 0 all read, 3 some read (others failed), 4 none."""
     from datetime import datetime, timezone
 
     from .props.board import frame, select
@@ -477,11 +480,10 @@ def _props_once(args, tz) -> int:
                        "checked_at": now}
         props += rows
 
+    none_read = len(failed) == len(books)
     out = Path(args.history) if args.history else None
-    if len(failed) == len(books):
-        if out:
-            _write_status(out / "status.json", state, now)
-        return 1
+    if none_read and not out:
+        return NONE_READ
     markets = None if "all" in args.market else args.market
     props = select(props, SPORTS, standard_only=args.standard_only, markets=markets,
                    maps=None if "all" in args.maps else args.maps)
@@ -490,16 +492,20 @@ def _props_once(args, tz) -> int:
     if out:
         from .props.board import append_history, carry_over, scout
 
-        added = append_history(df, out / "history.csv", now[:16])
-        log.info("history: %d new or moved lines", added)
-        df = carry_over(df, out / "latest.csv", failed, tz)  # an unreadable book keeps its last board
-        _write(df, str(out / "latest.csv"))
-        history = pd.read_csv(out / "history.csv", dtype={"line_id": str})
-        _write(scout(df, history), str(out / "scout.csv"))
+        if not none_read:
+            added = append_history(df, out / "history.csv", now[:16])
+            log.info("history: %d new or moved lines", added)
+        # an unreadable book keeps its last board, without the matches that have started since
+        df = carry_over(df, out / "latest.csv", failed, tz)
+        if not none_read or (out / "latest.csv").exists():
+            _write(df, str(out / "latest.csv"))
+            history = (pd.read_csv(out / "history.csv", dtype={"line_id": str})
+                       if (out / "history.csv").exists() else None)
+            _write(scout(df, history), str(out / "scout.csv"))
         _write_status(out / "status.json", state, now)
     else:
         _write(df, args.output)
-    return 3 if failed else 0
+    return NONE_READ if none_read else 3 if failed else 0
 
 
 def cmd_props(args) -> int:
@@ -521,7 +527,7 @@ def cmd_props(args) -> int:
             log.exception("props: this read failed, trying again")
             code = 1
         # nothing readable: wait a little longer each time (2x, 4x, ...), at most 5 minutes
-        down = down + 1 if code == 1 else 0
+        down = min(down + 1, 10) if code in (1, NONE_READ) else 0
         try:
             time.sleep(min(interval * 2 ** down, max(interval, 300)))
         except KeyboardInterrupt:
