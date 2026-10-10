@@ -12,6 +12,8 @@
 #   graded.csv   - each prop's closing line settled: higher / lower / push,
 #                  void, pending or no_match (see hltv_scraper/props/grade.py)
 #   status.json  - per book: read ok, lines, source used, last good read, error
+# The same board, grades and status also go to the shared database (tables prop_lines,
+# prop_grades, prop_status) for CS2 Scout.
 #
 # Sources fail over by themselves: PrizePicks partner API -> app API -> a relay
 # if the PRIZEPICKS_RELAY_URL secret is set (PRIZEPICKS_RELAY_SECRET optional).
@@ -136,6 +138,13 @@ jobs:
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Props update $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" props-data
 
+      - name: Give the lines to CS2 Scout (shared database)
+        # both books' boards with their moves, the grades and each book's status: tables
+        # prop_lines, prop_grades and prop_status, which CS2 Scout reads like the HLTV data
+        id: db
+        if: always() && steps.save.outcome == 'success' && env.EXTERNAL_DSN != ''
+        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York
+
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
         uses: actions/checkout@v4
@@ -154,6 +163,14 @@ jobs:
               scripts/alert.sh close "$book"
             fi
           done
+      - name: Alert when CS2 Scout could not be given the lines
+        if: always() && steps.db.outcome == 'failure'
+        run: |
+          echo "The props were saved to the props-data branch, but not to the database CS2 Scout reads (prop_lines / prop_grades). See the 'Give the lines to CS2 Scout' step in the run log." > body.md
+          scripts/alert.sh open propsdb "Props scraper: lines not saved for CS2 Scout" body.md
+      - name: Close that alert when saved
+        if: always() && steps.db.outcome == 'success'
+        run: scripts/alert.sh close propsdb
       - name: Alert on failure
         # a book that is down has its own alert above; this is for everything else (a crash, git, save)
         if: failure() && (steps.scrape.outputs.clean != 'true' || steps.save.outcome != 'success')

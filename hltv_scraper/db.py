@@ -434,6 +434,44 @@ class Database:
         self.con.commit()
         return rows
 
+    # -- PrizePicks / Underdog lines (props workflow) for CS2 Scout --------------------
+
+    def save_props(self, lines: pd.DataFrame, grades: pd.DataFrame | None, status: dict | None) -> None:
+        """Replace the stored board, grades and per-book status in one transaction (readers never
+        see a half-written board). ``start_time`` columns must already be timezone-aware."""
+        def val(v):
+            if v is None or (isinstance(v, float) and v != v) or v is pd.NaT:
+                return None
+            if isinstance(v, pd.Timestamp):
+                return v.to_pydatetime()
+            return v.item() if hasattr(v, "item") else v
+
+        def rows(df, cols):
+            return [tuple(val(r.get(c)) for c in cols) for r in df.to_dict("records")]
+
+        line_cols = ["book", "line_id", "start_time", "player", "team", "opponent", "market", "maps", "line",
+                     "odds_type", "open_line", "prev_line", "move", "moves", "moved_at", "first_seen",
+                     "other_line", "higher", "lower", "stat"]
+        grade_cols = ["book", "line_id", "start_time", "player", "team", "opponent", "market", "maps", "line",
+                      "odds_type", "status", "result", "actual", "map_values", "matchid", "note"]
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM prop_lines")
+            if len(lines):
+                execute_values(cur, f"INSERT INTO prop_lines ({', '.join(line_cols)}) VALUES %s "
+                                    "ON CONFLICT (book, line_id) DO NOTHING", rows(lines.reindex(columns=line_cols), line_cols))
+            if grades is not None:
+                cur.execute("DELETE FROM prop_grades")
+                if len(grades):
+                    execute_values(cur, f"INSERT INTO prop_grades ({', '.join(grade_cols)}) VALUES %s "
+                                        "ON CONFLICT (book, line_id) DO NOTHING",
+                                   rows(grades.reindex(columns=grade_cols), grade_cols))
+            if status:
+                cur.execute("DELETE FROM prop_status")
+                execute_values(cur, "INSERT INTO prop_status (book, ok, lines, source, error, checked_at, last_ok) VALUES %s",
+                               [(book, bool(s.get("ok")), s.get("lines"), s.get("source") or None, s.get("error") or None,
+                                 s.get("checked_at") or None, s.get("last_ok") or None)
+                                for book, s in status.items()])
+
     # -- scrape queue & raw page archive ---------------------------------------
 
     def queued_match_ids(self) -> set[int]:

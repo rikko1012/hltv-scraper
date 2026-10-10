@@ -222,3 +222,47 @@ def test_player_under_another_spelling_is_graded():
     line = prop("d", "dev1ce", "kills", 35.5, team="100 Thieves", opponent="JiJieHao")
     (row,) = grade(pd.DataFrame([line]), stats, now=NOW, tz=NY).itertuples()
     assert (row.status, row.actual, row.result) == ("graded", 40, "higher")
+
+
+def test_prizepicks_lines_get_every_check():
+    """PrizePicks lines go through the same checks as Underdog's: right opponent, not before the
+    start, did-not-play, other spellings, HLTV's abbreviations, Map 1 / Map 2 / Maps 1-3."""
+    def pp(line_id, player, market, line, **kw):
+        return {**prop(line_id, player, market, line, **kw), "book": "prizepicks", "odds_type": kw.get("odds_type", "standard")}
+
+    stats = pd.concat([STATS, pd.DataFrame(
+        [stat(9, n, "Jason", 12, 7, team="Overtake Sector", opponent="Team X") for n in (1, 2)]          # earlier match
+        + [stat(6, n, "device", 20, 8, team="100 Thieves", opponent="JiJieHao") for n in (1, 2)]         # spelt "dev1ce"
+        + [stat(5, n, p, 15, 6, team="Phantom", opponent="Fnatic") for p in ("a1", "a2") for n in (1, 2)]  # cej0t sat out
+        + [stat(7, n, "kyuubii", 20 + n, 9, team="SAW", opponent="NAVI Junior") for n in (1, 2, 3)]       # abbreviation
+    )])
+    history = pd.DataFrame([
+        pp("wrong_match", "Jason", "kills", 29.5, team="Overtake Sector", opponent="Reign Above"),
+        pp("not_started", "ZywOo", "kills", 30.5, start="2026-10-05 21:00"),
+        pp("dnp", "cej0t", "kills", 26.5, team="Phantom", opponent="Fnatic"),
+        pp("spelling", "dev1ce", "kills", 35.5, team="100 Thieves", opponent="JiJieHao"),
+        pp("abbrev", "kyuubii", "kills", 40.5, team="SAW", opponent="Natus Vincere Junior"),
+        pp("map1", "kyuubii", "kills", 20.5, team="SAW", opponent="Natus Vincere Junior", maps="1"),
+        pp("map2", "kyuubii", "kills", 22.5, team="SAW", opponent="Natus Vincere Junior", maps="2"),
+        pp("maps13", "kyuubii", "kills", 64.5, team="SAW", opponent="Natus Vincere Junior", maps="1-3"),
+        pp("goblin", "ZywOo", "kills", 33.5, odds_type="goblin"),
+    ])
+    g = grade(history, stats, now=NOW, tz=NY).set_index("line_id")
+    assert (g["book"] == "prizepicks").all()
+    assert g.loc["wrong_match", "status"] == "no_match" and "vs Team X only" in g.loc["wrong_match", "note"]
+    assert g.loc["not_started", ["status", "note"]].tolist() == ["pending", "not started yet"]
+    assert g.loc["dnp", ["status", "note"]].tolist() == ["void", "did not play (HLTV lineup: a1, a2)"]
+    assert g.loc["spelling", ["status", "actual", "result"]].tolist() == ["graded", 40, "higher"]
+    assert g.loc["abbrev", ["status", "actual", "result"]].tolist() == ["graded", 43, "higher"]
+    assert g.loc["map1", ["status", "actual", "result"]].tolist() == ["graded", 21, "higher"]
+    assert g.loc["map2", ["status", "actual", "result"]].tolist() == ["graded", 22, "lower"]
+    assert g.loc["maps13", ["status", "actual", "result"]].tolist() == ["graded", 66, "higher"]
+    assert g.loc["goblin", ["status", "actual", "result"]].tolist() == ["graded", 38, "higher"]
+
+
+def test_same_prop_on_both_books_is_graded_on_each():
+    history = pd.DataFrame([{**prop("ud", "ZywOo", "kills", 37.5), "book": "underdog", "odds_type": "standard"},
+                            {**prop("pp", "ZywOo", "kills", 38.5), "book": "prizepicks", "odds_type": "standard"}])
+    g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
+    assert g.loc["ud", ["book", "result"]].tolist() == ["underdog", "higher"]
+    assert g.loc["pp", ["book", "result"]].tolist() == ["prizepicks", "lower"]

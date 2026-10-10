@@ -330,6 +330,10 @@ database: kills and headshot kills from the map-stats pages for Map 1, Map 2 and
 
 The `props` workflow runs hourly and after every HLTV scan: it reads both books, grades, and saves
 `scout.csv`, `latest.csv`, `history.csv`, `graded.csv` and `status.json` to the `props-data` branch.
+Each run also gives them to CS2 Scout through the shared database (`hltv-scraper props-db DIR`):
+`prop_lines` (both books' boards with their moves and the other book's line; start times in UTC),
+`prop_grades` (each prop's closing line settled against HLTV) and `prop_status` (per book: read ok,
+source, last good read). A failure there opens its own alert; the branch is saved either way.
 GitHub skips many scheduled runs, so the status workflow starts one whenever the last is over 70
 minutes old. A book that cannot be read opens its own `scraper-alert` issue (closed again when it
 answers) and fails the run after the other book is saved, so the status report and the auto-repair

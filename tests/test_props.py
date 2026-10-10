@@ -486,3 +486,41 @@ def test_get_json_waits_out_a_brief_403(monkeypatch):
 
     answers[:] = [http_error(429, {"Retry-After": "7"}), b'{"ok": 1}']
     assert props.get_json("https://example.test/x") == {"ok": 1} and sleeps == [7.0]
+
+
+def test_props_db_gives_both_books_to_the_database(db, monkeypatch, tmp_path):
+    """props-db: the board (both books, with moves), the grades and the per-book status replace the
+    stored ones; start times in the files are New York time, stored as UTC."""
+    import json
+    from contextlib import nullcontext
+
+    from hltv_scraper import cli
+
+    pd.DataFrame([
+        {"book": "prizepicks", "line_id": "p1", "start_time": "2026-10-10 21:00", "player": "intra", "team": "Overtake Sector",
+         "opponent": "Chicken Coop", "market": "kills", "maps": "1-2", "line": 33.5, "odds_type": "standard",
+         "open_line": 32.5, "prev_line": 32.5, "move": 1.0, "moves": 1, "moved_at": "2026-10-10 20:00",
+         "first_seen": "2026-10-10 18:00", "other_line": 31.5, "higher": None, "lower": None, "stat": "MAPS 1-2 Kills"},
+        {"book": "underdog", "line_id": "u1", "start_time": "2026-10-10 21:00", "player": "intra", "team": "Overtake Sector",
+         "opponent": "Chicken Coop", "market": "kills", "maps": "1-2", "line": 31.5, "odds_type": "standard",
+         "open_line": 31.5, "prev_line": None, "move": None, "moves": 0, "moved_at": None,
+         "first_seen": "2026-10-10 17:00", "other_line": 33.5, "higher": 1.0, "lower": 1.0, "stat": "Kills on Maps 1+2"},
+    ]).to_csv(tmp_path / "scout.csv", index=False)
+    pd.DataFrame([{"line_id": "u0", "book": "underdog", "start_time": "2026-10-09 13:00", "player": "ZywOo", "team": "Vitality",
+                   "opponent": "FaZe", "market": "kills", "maps": "1-2", "line": 37.5, "odds_type": "standard",
+                   "status": "graded", "result": "higher", "actual": 40, "map_values": "21+19", "matchid": 1, "note": ""}]
+                 ).to_csv(tmp_path / "graded.csv", index=False)
+    (tmp_path / "status.json").write_text(json.dumps({"books": {
+        "prizepicks": {"ok": True, "lines": 1, "source": "partner-api.prizepicks.com", "error": "",
+                       "checked_at": "2026-10-10 20:30:00", "last_ok": "2026-10-10 20:30:00"},
+        "underdog": {"ok": False, "lines": 1, "source": "", "error": "HTTP 503",
+                     "checked_at": "2026-10-10 20:30:00", "last_ok": "2026-10-10 19:30:00"}}}))
+    monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
+    for _ in range(2):  # a second run replaces, never duplicates
+        assert cli.main(["props-db", str(tmp_path)]) == 0
+    lines = db.frame("SELECT book, line, other_line, moves, start_time FROM prop_lines ORDER BY book")
+    assert lines[["book", "line", "other_line", "moves"]].values.tolist() == [["prizepicks", 33.5, 31.5, 1], ["underdog", 31.5, 33.5, 0]]
+    assert str(lines["start_time"][0].tz_convert("UTC")) == "2026-10-11 01:00:00+00:00"  # 21:00 New York
+    assert db.frame("SELECT status, result, actual FROM prop_grades").values.tolist() == [["graded", "higher", 40]]
+    assert db.frame("SELECT book, ok, coalesce(error, '-') AS e FROM prop_status ORDER BY book").values.tolist() == [
+        ["prizepicks", True, "-"], ["underdog", False, "HTTP 503"]]

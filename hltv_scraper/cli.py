@@ -534,6 +534,47 @@ def cmd_props(args) -> int:
             return 0
 
 
+def cmd_props_db(args) -> int:
+    """Give the props files (scout.csv, graded.csv, status.json in DIR) to CS2 Scout: the database."""
+    import json
+    from zoneinfo import ZoneInfo
+
+    folder = Path(args.dir)
+    tz = ZoneInfo(args.tz)
+
+    def read(name):
+        path = folder / name
+        return pd.read_csv(path, dtype={"line_id": str}) if path.exists() and path.stat().st_size else None
+
+    def local(col):  # start times in the files are local (--tz); the database keeps UTC
+        t = pd.to_datetime(col, errors="coerce")
+        return t.dt.tz_localize(tz, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
+
+    def utc(col):
+        return pd.to_datetime(col, errors="coerce").dt.tz_localize("UTC")
+
+    lines = read("scout.csv")
+    if lines is None:
+        log.error("props-db: no scout.csv in %s - nothing saved", folder)
+        return 1
+    lines["start_time"] = local(lines["start_time"])
+    for c in ("moved_at", "first_seen"):
+        if c in lines:
+            lines[c] = utc(lines[c])
+    grades = read("graded.csv")
+    if grades is not None:
+        grades["start_time"] = local(grades["start_time"])
+    status_file = folder / "status.json"
+    status = json.loads(status_file.read_text()).get("books") if status_file.exists() else None
+    with _db(args) as db:
+        db.init_schema()
+        db.save_props(lines, grades, status)
+    log.info("props-db: %d lines (%s), %s grades saved for CS2 Scout", len(lines),
+             ", ".join(f"{b} {n}" for b, n in lines["book"].value_counts().items()),
+             "no" if grades is None else len(grades))
+    return 0
+
+
 def cmd_grade(args) -> int:
     from datetime import timedelta
     from zoneinfo import ZoneInfo
@@ -734,6 +775,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _db_args(p)
     p.set_defaults(func=cmd_performance)
+
+    p = sub.add_parser("props-db", help="save the props files (scout.csv, graded.csv, status.json) to the database for CS2 Scout")
+    p.add_argument("dir", help="folder written by `props --history`")
+    p.add_argument("--tz", default="America/New_York", help="time zone of the files' start times (default America/New_York)")
+    _db_args(p)
+    p.set_defaults(func=cmd_props_db)
 
     p = sub.add_parser("grade", help="settle props from `props --history` against the scraped HLTV stats")
     p.add_argument("history", help="history.csv written by `props --history`")

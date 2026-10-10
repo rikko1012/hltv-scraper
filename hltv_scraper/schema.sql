@@ -259,3 +259,65 @@ FROM players p
 JOIN player_weapon_kills w USING (playerid)
 LEFT JOIN player_roles r USING (playerid)
 GROUP BY p.playerid, p.name, r.roles, r.is_igl, r.is_awper, r.team_match;
+
+-- CS2 pick'em lines from PrizePicks and Underdog (props workflow, hourly), for CS2 Scout.
+-- prop_lines: the board now, one row per line, with its moves (open_line .. moved_at, UTC) and
+-- the other book's standard line for the same prop. Replaced every props run.
+CREATE TABLE IF NOT EXISTS prop_lines (
+    book       TEXT NOT NULL,          -- prizepicks | underdog
+    line_id    TEXT NOT NULL,
+    start_time TIMESTAMPTZ,
+    player     TEXT NOT NULL,
+    team       TEXT,
+    opponent   TEXT,
+    market     TEXT NOT NULL,          -- kills | headshots
+    maps       TEXT NOT NULL,          -- 1, 2, 1-2, 1-3
+    line       NUMERIC NOT NULL,
+    odds_type  TEXT,                   -- standard | goblin | demon | ...
+    open_line  NUMERIC,
+    prev_line  NUMERIC,
+    move       NUMERIC,
+    moves      INT,
+    moved_at   TIMESTAMPTZ,
+    first_seen TIMESTAMPTZ,
+    other_line NUMERIC,
+    higher     NUMERIC,                -- payout multipliers (Underdog)
+    lower      NUMERIC,
+    stat       TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (book, line_id)
+);
+
+-- prop_grades: each prop's closing line settled against HLTV (see hltv_scraper/props/grade.py).
+-- Recomputed from the full line history every props run.
+CREATE TABLE IF NOT EXISTS prop_grades (
+    book       TEXT NOT NULL,
+    line_id    TEXT NOT NULL,
+    start_time TIMESTAMPTZ,
+    player     TEXT,
+    team       TEXT,
+    opponent   TEXT,
+    market     TEXT,
+    maps       TEXT,
+    line       NUMERIC,
+    odds_type  TEXT,
+    status     TEXT NOT NULL,          -- graded | void | pending | no_match
+    result     TEXT,                   -- higher | lower | push
+    actual     NUMERIC,
+    map_values TEXT,
+    matchid    INT,
+    note       TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (book, line_id)
+);
+
+-- prop_status: per book, whether the last read worked (a book that is down keeps its last board).
+CREATE TABLE IF NOT EXISTS prop_status (
+    book       TEXT PRIMARY KEY,
+    ok         BOOLEAN NOT NULL,
+    lines      INT,
+    source     TEXT,
+    error      TEXT,
+    checked_at TIMESTAMPTZ,
+    last_ok    TIMESTAMPTZ
+);
