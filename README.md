@@ -276,7 +276,8 @@ Columns: `book, sport, league, player, team, opponent, matchup, stat, market, ma
 higher, lower, start_time, line_id, updated_at`. `market` (kills / headshots) and `maps` (`1-2`, `1`,
 `2`, `1-3`, ...) are read from the stat name. `odds_type` is `standard`, PrizePicks `goblin` / `demon`
 (more only: `lower` is empty) / `promo`, or Underdog `alt` (`higher`/`lower` payout multipliers other
-than `1.0`); `--standard-only` keeps standard lines.
+than `1.0`); `--standard-only` keeps standard lines. A side the book does not offer is empty: Underdog's
+inactive options, PrizePicks goblins / demons and lines it marks More only.
 
 ```bash
 hltv-scraper props --tz America/New_York -o data/cs2_props.csv
@@ -296,11 +297,13 @@ current:
 | `history.csv` | every line when first seen, plus a row each time its line or payouts move (`seen_at`, UTC) |
 | `status.json` | per book: last read ok or not, lines, source used, last good read, last error |
 
-A moved line replaces the old one everywhere (Underdog re-posts a moved line under a new `line_id`;
-bumps are followed per prop: book, player, market, maps, start and line kind). Nothing stops it:
-one book failing never affects the other, a book that cannot be read keeps its last board in
-`latest.csv` / `scout.csv` (until its matches start) and is retried every minute, and with no source
-answering it backs off to at most 5 minutes. Run it on any always-on machine:
+A moved line replaces the old one everywhere. Bumps are followed per prop, not per `line_id`:
+Underdog re-posts a moved line under a new id, sometimes with skewed payouts or with the start pushed
+back a few minutes, so a prop is a book, player, market and maps in one match (same opponent, starts
+within 3 hours); PrizePicks goblins, demons and promos (several can be up at once) are followed line
+by line. Nothing stops it: one book failing never affects the other, a book that cannot be read keeps
+its last board in `latest.csv` / `scout.csv` (matches that have not started) and is retried every
+minute, and with no source answering it backs off to at most 5 minutes. Run it on any always-on machine:
 
 ```bash
 docker compose up -d props                        # writes data/props/ (after cp .env.example .env)
@@ -309,7 +312,7 @@ hltv-scraper props --history data/props --watch 1 --tz America/New_York --maps 1
 ```
 
 Exit status of a single read: 0 both books read, 3 one read and the other failed (its error is logged
-as `ERROR <book>: ...`), 1 none.
+as `ERROR <book>: ...`), 4 none read (1 and 2 mean the command itself failed).
 
 ### Grading
 
@@ -330,7 +333,8 @@ The `props` workflow runs hourly and after every HLTV scan: it reads both books,
 GitHub skips many scheduled runs, so the status workflow starts one whenever the last is over 70
 minutes old. A book that cannot be read opens its own `scraper-alert` issue (closed again when it
 answers) and fails the run after the other book is saved, so the status report and the auto-repair
-routine see it; a failed grade opens one too. Optional repository secrets: `PRIZEPICKS_RELAY_URL`,
+routine see it; a failed grade opens one too. A crash, or a `props-data` branch that cannot be
+fetched, saves nothing (a new history is started only when the branch does not exist). Optional repository secrets: `PRIZEPICKS_RELAY_URL`,
 `PRIZEPICKS_RELAY_SECRET`. Hourly is what a private repository's Actions minutes allow; for
 minute-by-minute lines run the receiver above.
 

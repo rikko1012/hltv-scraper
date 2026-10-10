@@ -15,9 +15,11 @@
 #
 # Sources fail over by themselves: PrizePicks partner API -> app API -> a relay
 # if the PRIZEPICKS_RELAY_URL secret is set (PRIZEPICKS_RELAY_SECRET optional).
-# A book that cannot be read keeps its last board in latest/scout, opens its own
-# alert and fails the run (after saving), so the status report and the
-# auto-repair routine see the error; the other book is saved either way.
+# A book that cannot be read keeps its last board in latest/scout (matches not
+# started yet), opens its own alert and fails the run (after saving), so the
+# status report and the auto-repair routine see the error; the other book is
+# saved either way. A crash, or a props-data branch that cannot be fetched,
+# saves nothing.
 #
 # Database for grading: same as the watch workflow - the HLTV_DB_DSN secret, or
 # else the dump on the `data` branch.
@@ -69,12 +71,20 @@ jobs:
 
       - name: Restore the last snapshot from the props-data branch
         run: |
+          # Only a branch that does not exist starts a new history: any other git error stops the
+          # run here, before the save step could force-push a history of one scrape over it.
           mkdir -p /tmp/props
-          if git fetch --depth 1 origin props-data 2>/dev/null; then
+          if git ls-remote --exit-code --heads origin props-data >/dev/null; then
+            git fetch --depth 1 origin props-data
             for f in history.csv latest.csv status.json; do
               git show "origin/props-data:$f" > "/tmp/props/$f" 2>/dev/null || rm -f "/tmp/props/$f"
             done
           else
+            rc=$?
+            if [ "$rc" != 2 ]; then
+              echo "::error::could not reach the props-data branch (git ls-remote exit $rc) - not starting a new history"
+              exit 1
+            fi
             echo "No props-data branch yet - starting a new history."
           fi
 
@@ -90,9 +100,13 @@ jobs:
           code=${PIPESTATUS[0]}
           set -e
           failed=$(sed -nE 's/.* ERROR (prizepicks|underdog): .*/\1/p' /tmp/scrape.log | sort -u | tr '\n' ' ' | xargs)
+          # 0 both read, 3 one read, 4 none read: the files are written either way (a book that
+          # failed keeps its last board) and are saved. Anything else (1, 2) is a crash: stop here.
+          case "$code" in 0|3|4) clean=true ;; *) clean=false ;; esac
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          echo "clean=$clean" >> "$GITHUB_OUTPUT"
           echo "exit status $code; books that could not be read: ${failed:-none}"
-          [ "$code" = 0 ] || [ "$code" = 3 ]  # 3: one book read, the other failed (saved anyway)
+          [ "$clean" = true ]
 
       - name: Grade against HLTV stats
         id: grade
@@ -114,6 +128,7 @@ jobs:
         run: git show origin/props-data:graded.csv > /tmp/props/graded.csv 2>/dev/null || true
 
       - name: Save to the props-data branch
+        id: save
         run: |
           cd /tmp/props
           printf '# CS2 props (PrizePicks + Underdog)\n\nUpdated %s by the props workflow.\n\n- `scout.csv`: the board now, each line with its bumps (`open_line`, `prev_line`, `move`, `moves`, `moved_at`, `first_seen` in UTC) and the other book line for the same prop (`other_line`)\n- `latest.csv`: current CS2 kills/headshots lines on Map 1, Map 2, Maps 1-2 and Maps 1-3 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n- `graded.csv`: each prop at its closing line, settled against HLTV: `graded` (higher/lower/push), `void`, `pending` or `no_match`\n- `status.json`: per book, whether the last read worked, the source used and the last good read\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
@@ -125,14 +140,14 @@ jobs:
         if: failure() && hashFiles('scripts/alert.sh') == ''
         uses: actions/checkout@v4
       - name: Alert per book
-        if: always() && (steps.scrape.outcome == 'success' || steps.scrape.outcome == 'failure')
+        if: always() && steps.scrape.outputs.clean == 'true'  # after a crash the log says nothing about the books
         env:
           FAILED: ${{ steps.scrape.outputs.failed }}
         run: |
           for book in prizepicks underdog; do
             name=$([ "$book" = prizepicks ] && echo PrizePicks || echo Underdog)
             if [[ " $FAILED " == *" $book "* ]]; then
-              { echo "The $name CS2 lines could not be read; its last board stays in latest.csv and scout.csv until it answers again."
+              { echo "The $name CS2 lines could not be read; its last board (matches not started yet) stays in latest.csv and scout.csv until it answers again."
                 echo; echo '```'; grep -E " ERROR $book: " /tmp/scrape.log | tail -n 5; echo '```'; } > body.md
               scripts/alert.sh open "$book" "Props scraper: $name lines could not be read" body.md
             else
@@ -140,9 +155,10 @@ jobs:
             fi
           done
       - name: Alert on failure
-        if: failure() && (steps.scrape.outputs.failed == '' || steps.scrape.outcome == 'success')
+        # a book that is down has its own alert above; this is for everything else (a crash, git, save)
+        if: failure() && (steps.scrape.outputs.clean != 'true' || steps.save.outcome != 'success')
         run: |
-          echo "The CS2 props snapshot failed (not a single book being down - see the failed step). See the run log." > body.md
+          echo "The CS2 props snapshot failed (not a book being down - see the failed step). Nothing was saved. See the run log." > body.md
           scripts/alert.sh open props "Props scraper: snapshot failed" body.md
       - name: Alert on grading failure
         if: steps.grade.outcome == 'failure'

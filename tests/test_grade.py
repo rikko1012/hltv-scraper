@@ -88,22 +88,40 @@ def test_closing_line_is_the_last_seen_before_start():
 
 
 def test_a_line_moved_under_a_new_id_is_graded_once_at_its_closing_number():
-    # Underdog re-posts a moved line under a new line_id; alternate-payout lines are their own props
-    def line(line_id, value, seen, book="underdog", odds_type="standard"):
-        return {**prop(line_id, "ZywOo", "kills", value, seen=seen), "book": book, "odds_type": odds_type}
+    # Underdog re-posts a moved line under a new line_id, sometimes with skewed payouts ("alt")
+    # or with the start pushed back a few minutes: still one prop, graded at its closing line
+    def line(line_id, value, seen, book="underdog", odds_type="standard", start="2026-10-03 07:30"):
+        return {**prop(line_id, "ZywOo", "kills", value, seen=seen, start=start), "book": book, "odds_type": odds_type}
 
     history = pd.DataFrame([
         line("first", 36.5, "2026-10-02 20:00"),
-        line("moved", 38.5, "2026-10-03 09:00"),
-        line("alt", 33.5, "2026-10-03 09:00", odds_type="alt"),
+        line("skewed", 37.5, "2026-10-03 06:00", odds_type="alt"),
+        line("moved", 38.5, "2026-10-03 09:00", start="2026-10-03 07:40"),
         line("pp", 37.5, "2026-10-02 20:00", book="prizepicks"),
-        line("pp_goblin", 35.5, "2026-10-02 20:00", book="prizepicks", odds_type="goblin"),
+        # PrizePicks goblins can be up several at once: each is its own line
+        line("goblin_a", 35.5, "2026-10-02 20:00", book="prizepicks", odds_type="goblin"),
+        line("goblin_b", 33.5, "2026-10-02 20:00", book="prizepicks", odds_type="goblin"),
     ])
     g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
-    assert sorted(g.index) == ["alt", "moved", "pp", "pp_goblin"]
+    assert sorted(g.index) == ["goblin_a", "goblin_b", "moved", "pp"]
     assert g.loc["moved", ["book", "line", "result"]].tolist() == ["underdog", 38.5, "lower"]
     assert g.loc["pp", ["book", "odds_type", "result"]].tolist() == ["prizepicks", "standard", "higher"]
-    assert g.loc["pp_goblin", ["odds_type", "result"]].tolist() == ["goblin", "higher"]
+    assert g.loc[["goblin_a", "goblin_b"], "result"].tolist() == ["higher", "higher"]
+
+
+def test_lines_up_together_or_in_another_match_are_not_chained():
+    def line(line_id, value, seen, start="2026-10-03 07:30", opponent="1w Team"):
+        return {**prop(line_id, "ZywOo", "kills", value, seen=seen, start=start, opponent=opponent),
+                "book": "underdog", "odds_type": "standard"}
+
+    history = pd.DataFrame([
+        line("a", 36.5, "2026-10-02 20:00"),
+        line("b", 34.5, "2026-10-02 20:00"),                           # up in the same scrape as "a"
+        line("other_day", 30.5, "2026-10-01 20:00", start="2026-10-02 07:30"),
+        line("other_team", 31.5, "2026-10-02 21:00", opponent="Team Spirit"),
+    ])
+    g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
+    assert sorted(g.index) == ["a", "b", "other_day", "other_team"]
 
 
 def test_same_nickname_in_two_matches_is_settled_by_team():
