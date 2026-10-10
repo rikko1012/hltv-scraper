@@ -1,21 +1,31 @@
-# Scheduled Underdog CS2 prop snapshot (kills and headshots on Maps 1-2), graded
-# against the scraped HLTV stats.
+# Scheduled CS2 prop snapshot from PrizePicks and Underdog (kills and headshots on
+# Map 1, Map 2, Maps 1-2 and Maps 1-3), graded against the scraped HLTV stats.
 #
 # Saved to the `props-data` branch (separate from the HLTV `data` branch, which
 # the watch workflow replaces on every run):
+#   scout.csv    - the board now, one row per line: opening line, previous line,
+#                  size and time of the latest bump, number of bumps, when it went
+#                  up, and the other book's line for the same prop
 #   latest.csv   - the board as of the last run
 #   history.csv  - every line the first time it was seen, plus a new row each
 #                  time its line or payouts moved (`seen_at`, UTC)
-#   graded.csv   - every line's closing number settled: higher / lower / push,
+#   graded.csv   - each prop's closing line settled: higher / lower / push,
 #                  void, pending or no_match (see hltv_scraper/props/grade.py)
+#   status.json  - per book: read ok, lines, source used, last good read, error
+#
+# Sources fail over by themselves: PrizePicks partner API -> app API -> a relay
+# if the PRIZEPICKS_RELAY_URL secret is set (PRIZEPICKS_RELAY_SECRET optional).
+# A book that cannot be read keeps its last board in latest/scout, opens its own
+# alert and fails the run (after saving), so the status report and the
+# auto-repair routine see the error; the other book is saved either way.
 #
 # Database for grading: same as the watch workflow - the HLTV_DB_DSN secret, or
 # else the dump on the `data` branch.
 #
 # Cadence: hourly at :41 and after every HLTV scan; GitHub skips many scheduled
 # runs, so the status workflow also starts one when the last is over 70 minutes old.
-# One run takes about a minute of Actions time.
-# A failed scrape or grade opens a "scraper-alert" issue, closed again on the next good run.
+# One run takes about a minute of Actions time. For lines within a minute of a
+# board drop, run `hltv-scraper props --watch 1` on an always-on machine (README).
 name: props
 
 on:
@@ -57,18 +67,32 @@ jobs:
           python-version: "3.12"
       - run: pip install .
 
-      - name: Restore history from the props-data branch
+      - name: Restore the last snapshot from the props-data branch
         run: |
           mkdir -p /tmp/props
           if git fetch --depth 1 origin props-data 2>/dev/null; then
-            git show origin/props-data:history.csv > /tmp/props/history.csv || true
+            for f in history.csv latest.csv status.json; do
+              git show "origin/props-data:$f" > "/tmp/props/$f" 2>/dev/null || rm -f "/tmp/props/$f"
+            done
           else
             echo "No props-data branch yet - starting a new history."
           fi
 
-      - name: Scrape Underdog CS2 props
+      - name: Scrape CS2 props (PrizePicks + Underdog)
         id: scrape
-        run: hltv-scraper props --history /tmp/props --tz America/New_York --maps 1-2 1-3 1  # the grader also grades Maps 1-3 and BO1 Map 1
+        env:
+          PRIZEPICKS_RELAY_URL: ${{ secrets.PRIZEPICKS_RELAY_URL }}
+          PRIZEPICKS_RELAY_SECRET: ${{ secrets.PRIZEPICKS_RELAY_SECRET }}
+        run: |
+          # the grader also grades Map 1 (BO1 and PrizePicks), Map 2 and Maps 1-3
+          set +e
+          hltv-scraper props --history /tmp/props --tz America/New_York --maps 1-2 1-3 1 2 2>&1 | tee /tmp/scrape.log
+          code=${PIPESTATUS[0]}
+          set -e
+          failed=$(sed -nE 's/.* ERROR (prizepicks|underdog): .*/\1/p' /tmp/scrape.log | sort -u | tr '\n' ' ' | xargs)
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          echo "exit status $code; books that could not be read: ${failed:-none}"
+          [ "$code" = 0 ] || [ "$code" = 3 ]  # 3: one book read, the other failed (saved anyway)
 
       - name: Grade against HLTV stats
         id: grade
@@ -92,7 +116,7 @@ jobs:
       - name: Save to the props-data branch
         run: |
           cd /tmp/props
-          printf '# Underdog CS2 props\n\nUpdated %s by the props workflow.\n\n- `latest.csv`: current CS2 kills/headshots lines on Maps 1-2 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n- `graded.csv`: each line at its closing number, settled against HLTV: `graded` (higher/lower/push), `void`, `pending` or `no_match`\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
+          printf '# CS2 props (PrizePicks + Underdog)\n\nUpdated %s by the props workflow.\n\n- `scout.csv`: the board now, each line with its bumps (`open_line`, `prev_line`, `move`, `moves`, `moved_at`, `first_seen` in UTC) and the other book line for the same prop (`other_line`)\n- `latest.csv`: current CS2 kills/headshots lines on Map 1, Map 2, Maps 1-2 and Maps 1-3 (start times in New York time)\n- `history.csv`: every line when first seen and whenever it moved (`seen_at` in UTC)\n- `graded.csv`: each prop at its closing line, settled against HLTV: `graded` (higher/lower/push), `void`, `pending` or `no_match`\n- `status.json`: per book, whether the last read worked, the source used and the last good read\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
           git init -q -b props-data && git add -A
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Props update $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" props-data
@@ -100,11 +124,26 @@ jobs:
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
         uses: actions/checkout@v4
-      - name: Alert on failure
-        if: failure()
+      - name: Alert per book
+        if: always() && (steps.scrape.outcome == 'success' || steps.scrape.outcome == 'failure')
+        env:
+          FAILED: ${{ steps.scrape.outputs.failed }}
         run: |
-          echo "The Underdog CS2 props snapshot failed - Underdog may be down or its API changed. See the run log." > body.md
-          scripts/alert.sh open props "Props scraper: Underdog snapshot failed" body.md
+          for book in prizepicks underdog; do
+            name=$([ "$book" = prizepicks ] && echo PrizePicks || echo Underdog)
+            if [[ " $FAILED " == *" $book "* ]]; then
+              { echo "The $name CS2 lines could not be read; its last board stays in latest.csv and scout.csv until it answers again."
+                echo; echo '```'; grep -E " ERROR $book: " /tmp/scrape.log | tail -n 5; echo '```'; } > body.md
+              scripts/alert.sh open "$book" "Props scraper: $name lines could not be read" body.md
+            else
+              scripts/alert.sh close "$book"
+            fi
+          done
+      - name: Alert on failure
+        if: failure() && (steps.scrape.outputs.failed == '' || steps.scrape.outcome == 'success')
+        run: |
+          echo "The CS2 props snapshot failed (not a single book being down - see the failed step). See the run log." > body.md
+          scripts/alert.sh open props "Props scraper: snapshot failed" body.md
       - name: Alert on grading failure
         if: steps.grade.outcome == 'failure'
         run: |
@@ -115,3 +154,14 @@ jobs:
         run: |
           scripts/alert.sh close props
           if [ "${{ steps.grade.outcome }}" = success ]; then scripts/alert.sh close grade; fi
+
+      - name: Fail the run when a book could not be read
+        # last, after the other book was saved: the status report then carries this log
+        # to the auto-repair routine
+        if: steps.scrape.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.scrape.outputs.failed }}
+        run: |
+          echo "::error::could not read: $FAILED"
+          grep -E " ERROR (prizepicks|underdog): " -A 30 /tmp/scrape.log | tail -n 80
+          exit 1

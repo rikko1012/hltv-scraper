@@ -30,6 +30,8 @@ and tested against a real 2026 match page.
 - **Fantasy**: parse a saved HLTV fantasy draft page, import it, and build an `.xlsx`/`.ods` with
   average rating, fantasy points, points per $, win/loss splits and head-to-heads
 - **Performance ranking**: a 0–1 score per player (30% win rate, 30% K/D, 20% rating, 20% round swing)
+- **CS2 pick'em lines** from PrizePicks and Underdog, with line bumps, an always-on receiver and grading
+  against the HLTV stats
 - Docker Compose stack (Postgres + FlareSolverr + scraper) and GitHub Actions for tests,
   scheduled scraping and a weekly live check
 
@@ -250,30 +252,72 @@ Every scan also fills these extras (they never fail a scan):
 
 `hltv-scraper roles` and `hltv-scraper weapons` run either step on demand.
 
-## CS2 pick'em lines (Underdog)
+## CS2 pick'em lines (PrizePicks + Underdog)
 
-`hltv-scraper props` pulls Underdog's CS2 player props, kills and headshots on Maps 1-2 by default
-(`--market` and `--maps` change that), from its public API
-(`api.underdogfantasy.com/v1/over_under_lines?sport_id=CS`, ~50 KB, no login or browser).
+`hltv-scraper props` reads the CS2 player props of both books, kills and headshots on Maps 1-2 by
+default (`--market` and `--maps` change that; `--book prizepicks` or `underdog` reads one). No login,
+browser or paid service:
+
+- **PrizePicks**: league 265 of its projections API, from the first source that answers:
+  1. `partner-api.prizepicks.com`: not behind the bot wall, answers cloud and GitHub Actions IPs
+     (the host [enkday/prizepicks-data-mirror](https://github.com/enkday/prizepicks-data-mirror) and
+     [ASuperior/esports-lines-dashboard](https://github.com/ASuperior/esports-lines-dashboard) use)
+  2. `api.prizepicks.com`: the app's own host; DataDome answers datacenter IPs with a 403 captcha
+  3. a relay, if you set one (`--pp-relay URL` or `PRIZEPICKS_RELAY_URL`, plus `PRIZEPICKS_RELAY_SECRET`):
+     e.g. [hsudidhsu/prizepicks-relay](https://github.com/hsudidhsu/prizepicks-relay) deployed on
+     Render, Railway or Fly, answering `GET <relay>/prizepicks/projections`
+
+  If PrizePicks renumbers the CS2 league, the new id is looked up in `/leagues`. If the board has lines
+  but none can be read (the format changed), that is an error, not an empty board. `--pp-file` reads a
+  projections JSON saved from a browser.
+- **Underdog**: its public API (`api.underdogfantasy.com/v1/over_under_lines?sport_id=CS`, ~50 KB).
+
 Columns: `book, sport, league, player, team, opponent, matchup, stat, market, maps, line, odds_type,
 higher, lower, start_time, line_id, updated_at`. `market` (kills / headshots) and `maps` (`1-2`, `1`,
-`3`, ...) are read from the stat name; `higher`/`lower` are the payout multipliers (`1.0` = standard;
-anything else is an `alt` line, dropped with `--standard-only`; `lower` is empty when only higher is
-offered).
+`2`, `1-3`, ...) are read from the stat name. `odds_type` is `standard`, PrizePicks `goblin` / `demon`
+(more only: `lower` is empty) / `promo`, or Underdog `alt` (`higher`/`lower` payout multipliers other
+than `1.0`); `--standard-only` keeps standard lines.
 
 ```bash
 hltv-scraper props --tz America/New_York -o data/cs2_props.csv
-hltv-scraper props --market headshots
-hltv-scraper props -o data/cs2_props.csv --watch 5   # refresh every 5 minutes
-hltv-scraper props --history data/props              # latest.csv + history.csv (new or moved lines)
+hltv-scraper props --book prizepicks --maps 1 2 1-2 --market kills
+hltv-scraper props --history data/props --watch 1    # the receiver: see below
 ```
+
+### The receiver: lines as soon as the board drops
+
+`props --history DIR --watch 1` reads both books every minute until stopped and keeps these files
+current:
+
+| File | Contents |
+|---|---|
+| `scout.csv` | the board now, one row per line, with its bumps: `open_line` (first line seen), `prev_line`, `move` and `moved_at` (the latest bump), `moves` (how many), `first_seen` (when it went up, UTC), and `other_line` (the other book's standard line for the same player, market and maps) |
+| `latest.csv` | the board now |
+| `history.csv` | every line when first seen, plus a row each time its line or payouts move (`seen_at`, UTC) |
+| `status.json` | per book: last read ok or not, lines, source used, last good read, last error |
+
+A moved line replaces the old one everywhere (Underdog re-posts a moved line under a new `line_id`;
+bumps are followed per prop: book, player, market, maps, start and line kind). Nothing stops it:
+one book failing never affects the other, a book that cannot be read keeps its last board in
+`latest.csv` / `scout.csv` (until its matches start) and is retried every minute, and with no source
+answering it backs off to at most 5 minutes. Run it on any always-on machine:
+
+```bash
+docker compose up -d props                        # writes data/props/ (after cp .env.example .env)
+# or without Docker (cron @reboot, systemd, tmux, Windows Task Scheduler ...)
+hltv-scraper props --history data/props --watch 1 --tz America/New_York --maps 1-2 1-3 1 2
+```
+
+Exit status of a single read: 0 both books read, 3 one read and the other failed (its error is logged
+as `ERROR <book>: ...`), 1 none.
 
 ### Grading
 
-`hltv-scraper grade history.csv -o graded.csv` settles each line at its closing number (the last
-version seen before the match started) against the HLTV stats in the database: kills and headshot
-kills from the map-stats pages for Map 1 and Map 2 in veto order (kills fall back to the match page
-while a map-stats page is not scraped yet). Each line gets a `status`:
+`hltv-scraper grade history.csv -o graded.csv` settles each prop at its closing number (the last line
+seen before the match started; lines it replaced are not graded) against the HLTV stats in the
+database: kills and headshot kills from the map-stats pages for Map 1, Map 2 and Map 3 in veto order
+(kills fall back to the match page while a map-stats page is not scraped yet). Each line gets a
+`status`:
 
 - `graded`: `result` is higher, lower or push; `actual` is the total, `map_values` the per-map split
 - `void`: the match had fewer maps than the line covers, or the player sat a map out
@@ -281,10 +325,14 @@ while a map-stats page is not scraped yet). Each line gets a `status`:
 - `no_match`: no HLTV match for the player within a day of the start, 2+ days later (most often
   neither team is in the tracked top 200)
 
-The `props` workflow runs hourly and after every HLTV scan: it scrapes Underdog, grades, and saves
-`latest.csv`, `history.csv` and `graded.csv` to the `props-data` branch. GitHub skips many scheduled
-runs, so the status workflow starts one whenever the last is over 70 minutes old. A failed scrape or
-grade opens a `scraper-alert` issue.
+The `props` workflow runs hourly and after every HLTV scan: it reads both books, grades, and saves
+`scout.csv`, `latest.csv`, `history.csv`, `graded.csv` and `status.json` to the `props-data` branch.
+GitHub skips many scheduled runs, so the status workflow starts one whenever the last is over 70
+minutes old. A book that cannot be read opens its own `scraper-alert` issue (closed again when it
+answers) and fails the run after the other book is saved, so the status report and the auto-repair
+routine see it; a failed grade opens one too. Optional repository secrets: `PRIZEPICKS_RELAY_URL`,
+`PRIZEPICKS_RELAY_SECRET`. Hourly is what a private repository's Actions minutes allow; for
+minute-by-minute lines run the receiver above.
 
 ## GitHub Actions
 

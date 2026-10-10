@@ -1,16 +1,40 @@
-"""Underdog CS2 prop board, from a saved API response (no network)."""
+"""PrizePicks and Underdog CS2 prop boards, from saved API responses (no network)."""
 
 import copy
 import json
 
+import pandas as pd
 import pytest
 
 from conftest import FIXTURES
 from hltv_scraper import cli
-from hltv_scraper.props import BlockedError, market_of, parse_json, underdog
+from hltv_scraper.props import BlockedError, market_of, parse_json, prizepicks, underdog
 from hltv_scraper.props.board import frame, select
 
 UD = json.loads((FIXTURES / "props" / "underdog.json").read_text())
+PP = json.loads((FIXTURES / "props" / "prizepicks.json").read_text())
+REAL_PP_FETCH, REAL_FIND_LEAGUE = prizepicks.fetch, prizepicks.find_league
+
+
+@pytest.fixture(autouse=True)
+def boards(monkeypatch):
+    """Both books answer from the fixtures unless a test says otherwise; nothing touches the network."""
+    state = {"pp": copy.deepcopy(PP), "ud": copy.deepcopy(UD)}
+
+    def pp_fetch(league_id, relay=None):
+        if isinstance(state["pp"], Exception):
+            raise state["pp"]
+        return {**copy.deepcopy(state["pp"]), "source": "partner-api.prizepicks.com"}
+
+    def ud_fetch(*a, **k):
+        if isinstance(state["ud"], Exception):
+            raise state["ud"]
+        return copy.deepcopy(state["ud"])
+
+    monkeypatch.setattr(prizepicks, "fetch", pp_fetch)
+    monkeypatch.setattr(prizepicks, "find_league", lambda sport: None)
+    monkeypatch.setattr(underdog, "fetch", ud_fetch)
+    return state
 
 
 def by(props, player, stat=None):
@@ -18,7 +42,7 @@ def by(props, player, stat=None):
 
 
 def with_stat(player: str, stat: str) -> dict:
-    """The fixture with one of `player`'s lines renamed to `stat`."""
+    """The Underdog fixture with one of `player`'s lines renamed to `stat`."""
     body = copy.deepcopy(UD)
     players = {p["id"]: p for p in body["players"]}
     apps = {a["id"]: players[a["player_id"]]["last_name"] for a in body["appearances"]}
@@ -28,6 +52,24 @@ def with_stat(player: str, stat: str) -> dict:
             return body
     raise KeyError(player)
 
+
+def pp_projection(body: dict, player: str, stat: str, odds_type: str = "standard") -> dict:
+    names = {r["id"]: r["attributes"]["name"] for r in body["included"] if r["type"] == "new_player"}
+    return next(p for p in body["data"] if names[p["relationships"]["new_player"]["data"]["id"]] == player
+                and p["attributes"]["stat_type"] == stat and p["attributes"]["odds_type"] == odds_type)
+
+
+def pp_player(body: dict, name: str) -> dict:
+    return next(r["attributes"] for r in body["included"] if r["type"] == "new_player" and r["attributes"]["name"] == name)
+
+
+def in_the_future(body: dict) -> dict:
+    for p in body["data"]:
+        p["attributes"]["start_time"] = "2099-10-10T17:00:00.000-04:00"
+    return body
+
+
+# -- Underdog -------------------------------------------------------------------
 
 def test_underdog_lines_with_team_opponent_and_payouts():
     props = underdog.parse(UD)
@@ -51,14 +93,14 @@ def test_underdog_lines_with_team_opponent_and_payouts():
     assert giannis.start_time is None and giannis.matchup == ""
 
 
-
-
 def test_market_and_maps_from_stat():
     (zywoo,) = by(underdog.parse(UD), "ZywOo")
     assert (zywoo.market, zywoo.maps) == ("kills", "1-2")
     assert market_of("Headshots on Maps 1+2") == ("headshots", "1-2")
     assert market_of("MAP 3 Headshots") == ("headshots", "3")
     assert market_of("Kills on Map 1") == ("kills", "1")
+    assert market_of("MAPS 1-2 Kills") == ("kills", "1-2")  # PrizePicks
+    assert market_of("MAP 2 Headshots") == ("headshots", "2")
 
 
 def test_challenge_page_is_reported_as_blocked():
@@ -75,56 +117,251 @@ def test_filters():
     assert list(frame(props).columns)[:4] == ["book", "sport", "league", "player"]
 
 
-def test_props_command_is_cs2_maps_1_2_kills_and_headshots(monkeypatch, tmp_path):
+# -- PrizePicks -----------------------------------------------------------------
+
+def test_prizepicks_board():
+    props = prizepicks.parse(PP)
+    assert len(props) == len(PP["data"]) == 27
+    assert {p.sport for p in props} == {"CS2"} and {p.book for p in props} == {"prizepicks"}
+
+    (alisson,) = by(props, "Alisson", "MAPS 1-2 Kills")
+    assert (alisson.team, alisson.opponent, alisson.matchup) == ("LP", "Bounty Hunters", "Bounty Hunters vs LP")
+    assert (alisson.market, alisson.maps, alisson.line) == ("kills", "1-2", 30.5)
+    assert alisson.start_time.isoformat() == "2026-10-10T21:00:00+00:00"  # 17:00 New York, stored in UTC
+    assert (alisson.higher, alisson.lower, alisson.line_id) == (1.0, 1.0, "15605056")
+
+    gbb = {p.odds_type: p for p in by(props, "gbb", "MAP 1 Kills")}
+    assert {k: p.line for k, p in gbb.items()} == {"demon": 16.5, "standard": 15.5, "goblin": 14.5}
+    assert (gbb["standard"].opponent, gbb["standard"].maps) == ("MEIA NOITE", "1")
+    assert gbb["demon"].lower is None and gbb["goblin"].lower is None  # "more" only
+    (hs,) = by(props, "tomate", "MAP 2 Headshots")
+    assert (hs.market, hs.maps, hs.line) == ("headshots", "2", 8.5)
+
+
+def test_prizepicks_skips_live_and_combo_lines_and_marks_promos():
+    body = copy.deepcopy(PP)
+    pp_projection(body, "KAISER", "MAPS 1-2 Kills")["attributes"]["status"] = "in_game"
+    pp_projection(body, "Alisson", "MAPS 1-2 Kills")["attributes"]["is_promo"] = True
+    pp_player(body, "intra")["combo"] = True
+    pp_player(body, "gbb").pop("team")  # team then comes from the linked team (Galorys: abbreviation only)
+    props = prizepicks.parse(body)
+    assert not by(props, "KAISER", "MAPS 1-2 Kills") and not by(props, "intra")
+    (promo,) = by(props, "Alisson", "MAPS 1-2 Kills")
+    assert promo.odds_type == "promo"
+    assert {p.team for p in by(props, "gbb")} == {"Galorys"}
+    assert len(prizepicks.parse(body, include_live=True)) == len(props) + 1
+
+
+def test_prizepicks_format_change_is_an_error_not_an_empty_board():
+    body = copy.deepcopy(PP)
+    for p in body["data"]:
+        p["attributes"]["projection"] = p["attributes"].pop("line_score")
+    with pytest.raises(BlockedError, match="none could be read"):
+        prizepicks.check(body, prizepicks.parse(body))
+    prizepicks.check({"data": [], "included": []}, [])  # an empty board is fine
+
+
+def test_prizepicks_fails_over_to_the_next_source(monkeypatch):
     asked = []
-    body = with_stat("donk", "Headshots on Maps 1+2")
-    monkeypatch.setattr(underdog, "fetch", lambda *a, sport=None, **k: asked.append(sport) or body)
+
+    def get(url, headers):
+        asked.append((url.split("?")[0], headers.get("X-Relay-Secret")))
+        if url.startswith(blocked):
+            raise BlockedError("HTTP 403")
+        return copy.deepcopy(PP)
+
+    monkeypatch.setattr(prizepicks, "_get", get)
+    monkeypatch.setenv("PRIZEPICKS_RELAY_URL", "https://relay.example/")
+    monkeypatch.setenv("PRIZEPICKS_RELAY_SECRET", "s3cret")
+
+    blocked = ("https://partner-api.prizepicks.com",)
+    body = REAL_PP_FETCH(265)
+    assert body["source"] == "api.prizepicks.com" and len(body["data"]) == 27
+    assert [u for u, _ in asked] == ["https://partner-api.prizepicks.com/projections",
+                                     "https://api.prizepicks.com/projections"]
+
+    asked.clear()
+    blocked = ("https://partner-api.prizepicks.com", "https://api.prizepicks.com")
+    assert REAL_PP_FETCH(265)["source"] == "relay"
+    assert asked[-1] == ("https://relay.example/prizepicks/projections", "s3cret")
+
+    blocked = ("https://",)
+    with pytest.raises(BlockedError, match="every source failed"):
+        REAL_PP_FETCH(265)
+
+
+def test_prizepicks_finds_a_renumbered_league(monkeypatch, boards):
+    asked = []
+    monkeypatch.setattr(prizepicks, "fetch", lambda league_id, relay=None: asked.append(league_id) or (
+        {**copy.deepcopy(PP), "source": "partner-api.prizepicks.com"} if league_id == 999 else {"data": [], "included": []}))
+    monkeypatch.setattr(prizepicks, "find_league", lambda sport: 999)
+    monkeypatch.setattr(prizepicks, "_looked_up", {})
+    monkeypatch.setitem(prizepicks.LEAGUE_IDS, "CS2", 265)
+    info = {}
+    assert len(prizepicks.scrape(["CS2"], info=info)) == 27
+    assert asked == [265, 999] and prizepicks.LEAGUE_IDS["CS2"] == 999
+    assert info["source"] == "partner-api.prizepicks.com"
+
+
+def test_find_league_reads_the_league_list(monkeypatch):
+    leagues = {"data": [
+        {"type": "league", "id": "301", "attributes": {"name": "CS2 MAP 1", "parent_id": 300}},
+        {"type": "league", "id": "300", "attributes": {"name": "CS2", "parent_id": None}},
+        {"type": "league", "id": "121", "attributes": {"name": "LoL", "parent_id": None}},
+    ]}
+    monkeypatch.setattr(prizepicks, "_get", lambda url, headers: leagues)
+    assert REAL_FIND_LEAGUE("CS2") == 300 and REAL_FIND_LEAGUE("LOL") == 121
+    assert REAL_FIND_LEAGUE("VAL") is None
+
+
+def test_prizepicks_saved_file(tmp_path):
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(PP))
+    info = {}
+    assert len(prizepicks.scrape(file=str(path), info=info)) == 27 and info["source"] == str(path)
+    path.write_text(json.dumps({"error": "nope"}))
+    with pytest.raises(BlockedError, match="not a PrizePicks"):
+        prizepicks.scrape(file=str(path))
+
+
+# -- props command --------------------------------------------------------------
+
+def test_props_command_reads_both_books(boards, monkeypatch, tmp_path):
+    asked = []
+    boards["ud"] = with_stat("donk", "Headshots on Maps 1+2")
+    fixture = underdog.fetch
+    monkeypatch.setattr(underdog, "fetch", lambda *a, sport=None, **k: asked.append(sport) or fixture())
     out = tmp_path / "cs2.csv"
     assert cli.main(["props", "-o", str(out), "--tz", "America/New_York"]) == 0
     assert asked == ["CS2"]  # Underdog is asked for CS only
+    df = pd.read_csv(out, dtype={"line_id": str})
+    assert set(df["book"]) == {"prizepicks", "underdog"}
     text = out.read_text()
     assert "ZywOo,Team Vitality,1w Team" in text and "2026-10-03 07:30" in text
     assert "donk" in text and "Headshots on Maps 1+2,headshots,1-2" in text
     assert "Derrick Henry" not in text and "Clear" not in text  # NFL, LoL dropped
+    pp = df[df["book"] == "prizepicks"]
+    assert len(pp) == 12 and set(pp["maps"]) == {"1-2"}  # Maps 1-2 kills and headshots by default
+    assert "2026-10-10 17:00" in set(pp["start_time"])
 
-    assert cli.main(["props", "--market", "headshots", "-o", str(out)]) == 0
-    assert "donk" in out.read_text() and "ZywOo" not in out.read_text()
+    assert cli.main(["props", "--market", "headshots", "--book", "prizepicks", "-o", str(out)]) == 0
+    df = pd.read_csv(out)
+    assert set(df["book"]) == {"prizepicks"} and set(df["market"]) == {"headshots"} and len(df) == 6
 
 
-def test_props_command_keeps_only_maps_1_2(monkeypatch, capsys):
-    body = with_stat("NiKo", "Kills on Map 3")
-    monkeypatch.setattr(underdog, "fetch", lambda *a, **k: body)
+def test_props_command_keeps_only_maps_1_2(boards, capsys):
+    boards["ud"] = with_stat("NiKo", "Kills on Map 3")
     assert cli.main(["props"]) == 0
     out = capsys.readouterr().out
-    assert "ZywOo" in out and "NiKo" not in out
+    assert "ZywOo" in out and "NiKo" not in out and "MAP 1 Kills" not in out
     assert cli.main(["props", "--maps", "all"]) == 0
-    assert "Kills on Map 3" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Kills on Map 3" in out and "MAP 1 Kills" in out
+    assert cli.main(["props", "--maps", "1", "2", "--standard-only", "--book", "prizepicks"]) == 0
+    out = capsys.readouterr().out
+    assert "goblin" not in out and "demon" not in out and "MAP 2 Headshots" in out
 
 
-def test_props_command_fails_when_underdog_is_unreachable(monkeypatch):
-    def blocked(*a, **k):
-        raise BlockedError("HTTP 403")
+def test_one_book_down_never_stops_the_other(boards, capsys):
+    boards["ud"] = BlockedError("HTTP 403")
+    assert cli.main(["props"]) == 3  # some books read
+    out = capsys.readouterr().out
+    assert "Alisson" in out and "ZywOo" not in out
 
-    monkeypatch.setattr(underdog, "fetch", blocked)
-    assert cli.main(["props"]) == 1
+    boards["ud"] = copy.deepcopy(UD)
+    boards["pp"] = KeyError("projection")  # a parser bug is contained the same way
+    assert cli.main(["props"]) == 3
+    assert "ZywOo" in capsys.readouterr().out
+
+    boards["ud"] = BlockedError("HTTP 403")
+    assert cli.main(["props"]) == 1  # nothing read
 
 
-def test_props_history_records_new_and_moved_lines_only(monkeypatch, tmp_path):
-    body = copy.deepcopy(UD)
-    monkeypatch.setattr(underdog, "fetch", lambda *a, **k: body)
-    assert cli.main(["props", "--history", str(tmp_path)]) == 0
+def test_props_history_records_new_and_moved_lines_only(boards, tmp_path):
+    body = boards["ud"]
+    assert cli.main(["props", "--book", "underdog", "--history", str(tmp_path)]) == 0
     first = (tmp_path / "history.csv").read_text().splitlines()
     assert first[0].endswith(",seen_at") and len(first) == 1 + 4  # header + 4 CS2 kills lines
     assert (tmp_path / "latest.csv").read_text().count("\n") == 5
 
-    assert cli.main(["props", "--history", str(tmp_path)]) == 0  # nothing changed
+    assert cli.main(["props", "--book", "underdog", "--history", str(tmp_path)]) == 0  # nothing changed
     assert (tmp_path / "history.csv").read_text().splitlines() == first
 
     zywoo = next(line for line in body["over_under_lines"] if "ZywOo" in line["over_under"]["title"])
     zywoo["stat_value"] = "35.5"
-    assert cli.main(["props", "--history", str(tmp_path)]) == 0
+    assert cli.main(["props", "--book", "underdog", "--history", str(tmp_path)]) == 0
     rows = (tmp_path / "history.csv").read_text().splitlines()
     assert len(rows) == len(first) + 1 and ",35.5," in rows[-1] and "ZywOo" in rows[-1]
+
+
+def test_scout_follows_bumps_and_shows_the_other_books_line(boards, tmp_path):
+    pp = in_the_future(boards["pp"])
+    pp_player(pp, "intra").update(name="ZywOo", display_name="ZywOo")  # on both books
+    args = ["props", "--history", str(tmp_path), "--tz", "America/New_York"]
+    assert cli.main(args) == 0
+    scout = pd.read_csv(tmp_path / "scout.csv", dtype={"line_id": str})
+    assert len(scout) == len(pd.read_csv(tmp_path / "latest.csv"))
+    zywoo = scout[(scout["player"] == "ZywOo") & (scout["market"] == "kills")].set_index("book")
+    assert zywoo.loc["prizepicks", ["line", "other_line", "moves"]].tolist() == [33.5, 34.5, 0]
+    assert zywoo.loc["underdog", ["line", "other_line"]].tolist() == [34.5, 33.5]
+    assert zywoo["prev_line"].isna().all() and zywoo["first_seen"].notna().all()
+
+    # PrizePicks moves a line in place; Underdog re-posts its moved line under a new line_id
+    pp_projection(pp, "gbb", "MAPS 1-2 Kills")["attributes"]["line_score"] = 32.5
+    line = next(x for x in boards["ud"]["over_under_lines"] if "ZywOo" in x["over_under"]["title"])
+    line.update(id="new-zywoo-line", stat_value="35.5")
+    assert cli.main(args) == 0
+    scout = pd.read_csv(tmp_path / "scout.csv", dtype={"line_id": str})
+    gbb = scout[(scout["player"] == "gbb") & (scout["stat"] == "MAPS 1-2 Kills")].iloc[0]
+    assert (gbb["line"], gbb["open_line"], gbb["prev_line"], gbb["move"], gbb["moves"]) == (32.5, 31.5, 31.5, 1.0, 1)
+    assert gbb["moved_at"] >= gbb["first_seen"]
+    ud = scout[(scout["player"] == "ZywOo") & (scout["book"] == "underdog")].iloc[0]
+    assert (ud["line_id"], ud["line"], ud["open_line"], ud["prev_line"], ud["moves"]) == (
+        "new-zywoo-line", 35.5, 34.5, 34.5, 1)
+    pp_zywoo = scout[(scout["player"] == "ZywOo") & (scout["book"] == "prizepicks") & (scout["market"] == "kills")]
+    assert pp_zywoo["other_line"].tolist() == [35.5]
+    assert (scout["player"] == "ZywOo").sum() == 3  # the replaced Underdog line is off the board
+
+
+def test_a_book_that_fails_keeps_its_last_board(boards, tmp_path):
+    in_the_future(boards["pp"])
+    args = ["props", "--history", str(tmp_path)]
+    assert cli.main(args) == 0
+    before = pd.read_csv(tmp_path / "latest.csv", dtype={"line_id": str})
+    history = (tmp_path / "history.csv").read_text()
+    status = json.loads((tmp_path / "status.json").read_text())["books"]
+    assert status["prizepicks"]["ok"] and status["prizepicks"]["source"] == "partner-api.prizepicks.com"
+
+    boards["pp"] = BlockedError("every source failed")
+    assert cli.main(args) == 3
+    after = pd.read_csv(tmp_path / "latest.csv", dtype={"line_id": str})
+    assert sorted(after["line_id"]) == sorted(before["line_id"])  # PrizePicks' last board is still up
+    assert (tmp_path / "history.csv").read_text() == history
+    status2 = json.loads((tmp_path / "status.json").read_text())["books"]
+    assert status2["prizepicks"]["ok"] is False and "every source failed" in status2["prizepicks"]["error"]
+    assert status2["prizepicks"]["last_ok"] == status["prizepicks"]["last_ok"] and status2["underdog"]["ok"]
+
+    boards["ud"] = BlockedError("HTTP 403")
+    assert cli.main(args) == 1
+    assert pd.read_csv(tmp_path / "latest.csv", dtype={"line_id": str}).equals(after)  # untouched
+
+
+def test_watch_keeps_going_through_errors(monkeypatch):
+    import time
+
+    results = iter([RuntimeError("boom"), 1, 0, KeyboardInterrupt()])
+
+    def once(args, tz):
+        r = next(results)
+        if isinstance(r, BaseException):
+            raise r
+        return r
+
+    sleeps = []
+    monkeypatch.setattr(cli, "_props_once", once)
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    assert cli.main(["props", "--watch", "1"]) == 0
+    assert sleeps == [120, 240, 60]  # backs off while nothing can be read, back to every minute after
 
 
 def test_get_json_waits_out_a_brief_403(monkeypatch):
@@ -134,7 +371,10 @@ def test_get_json_waits_out_a_brief_403(monkeypatch):
 
     from hltv_scraper import props
 
-    answers = [urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b"")), b'{"ok": true}']
+    def http_error(code, headers=None):
+        return urllib.error.HTTPError("u", code, "x", headers or {}, io.BytesIO(b""))
+
+    answers = [http_error(403), b'{"ok": true}']
     sleeps = []
 
     class Response(io.BytesIO):
@@ -153,6 +393,15 @@ def test_get_json_waits_out_a_brief_403(monkeypatch):
     assert props.get_json("https://example.test/x") == {"ok": True}
     assert sleeps == [15]
 
-    answers[:] = [urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b""))] * 3
+    answers[:] = [http_error(403)] * 3
     with pytest.raises(props.BlockedError, match="HTTP 403"):
         props.get_json("https://example.test/x")
+
+    sleeps.clear()
+    answers[:] = [http_error(403)]  # a bot wall: the caller moves on to its next source
+    with pytest.raises(props.BlockedError, match="HTTP 403"):
+        props.get_json("https://example.test/x", retry_403=False)
+    assert sleeps == []
+
+    answers[:] = [http_error(429, {"Retry-After": "7"}), b'{"ok": 1}']
+    assert props.get_json("https://example.test/x") == {"ok": 1} and sleeps == [7.0]
