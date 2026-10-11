@@ -52,20 +52,14 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub's mirror on AWS: no anonymous pull limit
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: hltv
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
       - uses: actions/checkout@v4
+      - name: Local database (the runner's own PostgreSQL, no image download)
+        run: bash scripts/local-postgres.sh hltv
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -41,13 +41,6 @@ jobs:
       flaresolverr:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub's mirror on AWS: no anonymous pull limit
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: hltv
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
       FLARESOLVERR_URL: http://localhost:8191/v1
       GH_TOKEN: ${{ github.token }}
@@ -68,6 +61,10 @@ jobs:
           else
             echo "HLTV_DB_DSN=$LOCAL_DSN" >> "$GITHUB_ENV"; echo "MODE=repo" >> "$GITHUB_ENV"
           fi
+
+      - name: Local database (the runner's own PostgreSQL, no image download)
+        if: env.MODE == 'repo'
+        run: bash scripts/local-postgres.sh hltv
 
       - name: Restore database from the data branch
         if: env.MODE == 'repo'

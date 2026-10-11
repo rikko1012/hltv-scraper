@@ -32,15 +32,6 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16  # Docker Hub's mirror on AWS: no anonymous pull limit
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: hltv_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,6 +67,9 @@ jobs:
         if: steps.diff.outputs.changes == 'true'
         with:
           python-version: "3.12"
+      - name: Test database (the runner's own PostgreSQL, no image download)
+        if: steps.diff.outputs.changes == 'true'
+        run: bash scripts/local-postgres.sh hltv_test
       - name: Tests
         id: tests
         if: steps.diff.outputs.changes == 'true'
