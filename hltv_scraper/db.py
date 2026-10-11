@@ -152,7 +152,7 @@ class Database:
                 done.append(f"{ident}: column added")
                 current = (typ, default, False)
             else:
-                if current[0] != typ:
+                if current[0].split("(")[0] != typ.split("(")[0]:   # a text column without its length limit is fine
                     log.warning("column %s is %s here, %s in the schema: left as it is", ident, current[0], typ)
                 if default and current[1] != default:
                     cur.execute(f"ALTER TABLE {t} ALTER COLUMN {c} SET DEFAULT {default}")
