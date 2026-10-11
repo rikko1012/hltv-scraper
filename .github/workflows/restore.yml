@@ -52,7 +52,8 @@ jobs:
           echo "Restoring $tag"
           gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'hltv.dump'
           pg_restore --no-owner --clean --if-exists --no-acl -d "$HLTV_DB_DSN" hltv.dump
-          if [ "${{ inputs.archives }}" = true ] && gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archives.dump'; then
+          if [ "${{ inputs.archives }}" = true ] && gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archives.dump*'; then
+            [ -f archives.dump ] || cat archives.dump.part* > archives.dump   # uploaded in parts (2 GB asset limit)
             pg_restore --no-owner --clean --if-exists --no-acl -d "$HLTV_DB_DSN" archives.dump
           fi
           psql "$HLTV_DB_DSN" -c "SELECT count(*) AS matches FROM match_overview" -c "SELECT count(*) AS maps_with_headshots FROM (SELECT DISTINCT mapstatsid FROM map_headshots) x"

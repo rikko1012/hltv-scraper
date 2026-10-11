@@ -46,13 +46,18 @@ jobs:
           files="hltv.dump"
           if [ "${{ inputs.archives }}" = true ] || [ "$(date -u +%u)" = 7 ]; then
             pg_dump -Fc --no-owner -t raw_pages -t mapstats_pages -d "$HLTV_DB_DSN" -f archives.dump
-            files="$files archives.dump"
+            # a release asset may be 2 GB at most: the page archive (1.4 GB on 2026-10-11, growing)
+            # goes up in parts, which the restore workflow joins again
+            split -b 1500m -d archives.dump archives.dump.part
+            rm archives.dump
+            files="$files $(ls archives.dump.part* | tr '\n' ' ')"
           fi
-          ls -la *.dump
+          ls -la $files
           notes="Database backup $(date -u '+%Y-%m-%d %H:%M UTC'). Restore with the restore workflow (Actions -> restore -> Run)."
-          gh release delete "$tag" -y --cleanup-tag 2>/dev/null || true
-          gh release create "$tag" $files --title "Database backup $tag" --notes "$notes"
+          # gh needs the repository named: this job has no checkout
+          gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" $files --title "Database backup $tag" --notes "$notes"
       - name: Keep the last 10 backups
         run: |
-          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep '^backup-' | sort -r | tail -n +11 \
-            | xargs -r -n1 -I{} gh release delete {} -y --cleanup-tag
+          gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep '^backup-' | sort -r | tail -n +11 \
+            | xargs -r -n1 -I{} gh release delete {} -R "$GITHUB_REPOSITORY" -y --cleanup-tag
