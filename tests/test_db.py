@@ -357,7 +357,8 @@ def test_schema_repairs_a_seeded_database_without_keys(db):
     db.init_schema()
     assert "scraper_state" in keyed()
     db.save_match(seeded(db))                                                      # upserts work again
-    db.set_state("x", "1"); db.set_state("x", "2")
+    db.set_state("x", "1")
+    db.set_state("x", "2")
     assert db.get_state("x") == "2"
 
 
