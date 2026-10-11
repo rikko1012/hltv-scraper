@@ -468,3 +468,26 @@ def test_seeded_tables_get_their_column_rules_back(db):
     assert db.init_schema(force=True) == ["scrape_queue.found_at: column added",
                                           "scrape_queue.found_at: NOT NULL restored"]   # `hltv-scraper schema`
     assert db.init_schema(force=True) == []                        # nothing left to repair
+
+
+def test_connecting_waits_out_a_short_database_outage(monkeypatch):
+    """A hosted database restarts now and then (Render, 2026-10-11 18:50 UTC: every connection
+    refused for about a minute); a command waits and tries again instead of failing at once."""
+    attempts = []
+    waited = []
+
+    def connect(**config):
+        attempts.append(config)
+        if len(attempts) < 3:
+            raise psycopg2.OperationalError("SSL connection has been closed unexpectedly")
+        return "connection"
+
+    monkeypatch.setattr("hltv_scraper.db.psycopg2.connect", connect)
+    monkeypatch.setattr("hltv_scraper.db.time.sleep", waited.append)
+    db = Database({"dsn": "x"}, waits=(1, 2, 4))
+    assert db.con == "connection" and len(attempts) == 3 and waited == [1, 2]
+
+    attempts.clear()
+    with pytest.raises(psycopg2.OperationalError):               # still down after the last wait: the error shows
+        Database({"dsn": "x"}, waits=(1,))
+    assert len(attempts) == 2

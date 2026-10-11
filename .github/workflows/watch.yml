@@ -96,7 +96,10 @@ jobs:
         id: scan
         run: |
           hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30 && exit 0
-          echo "::warning::First scan attempt failed - trying once more"
+          # a database restart drops the first attempt mid-run (2026-10-11 18:50 UTC); give it
+          # a minute to come back before the second one, which then waits out a connect failure too
+          echo "::warning::First scan attempt failed - trying once more in a minute"
+          sleep 60
           hltv-scraper watch --once --browser auto --workers 2 --stats-wait 30
 
       - name: Health check

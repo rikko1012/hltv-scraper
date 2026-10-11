@@ -81,11 +81,28 @@ def _query(name: str) -> str:
 
 
 class Database:
-    def __init__(self, config: dict):
+    CONNECT_WAITS = (15, 30, 60, 120)   # seconds between connection attempts: a database restart takes a minute or two
+
+    def __init__(self, config: dict, waits: tuple[float, ...] = CONNECT_WAITS):
         if "database" in config and "dbname" not in config:  # old database.ini files
             config = {**config, "dbname": config.pop("database")}
-        self.con = psycopg2.connect(**config)
+        self.con = self._connect(config, waits)
         self._map_ids: dict[str, int] | None = None
+
+    @staticmethod
+    def _connect(config: dict, waits: tuple[float, ...]):
+        """Connect, waiting out a short outage: a hosted database restarts now and then (Render,
+        2026-10-11 18:50 UTC: every connection refused for about a minute), and a command that
+        gives up at once fails the whole scan or grading for nothing."""
+        for i, wait in enumerate((*waits, None)):
+            try:
+                return psycopg2.connect(**config)
+            except psycopg2.OperationalError as e:
+                if wait is None:
+                    raise
+                log.warning("database not reachable (%s); trying again in %ss (%d/%d)",
+                            str(e).strip().splitlines()[-1][:120], wait, i + 1, len(waits))
+                time.sleep(wait)
 
     @classmethod
     def from_config(cls, path: str | None = None) -> Database:
