@@ -32,12 +32,15 @@ jobs:
       - name: Check configuration
         run: |
           if [ -z "$HLTV_DB_DSN" ]; then echo "::error::The restore needs the HLTV_DB_DSN secret."; exit 1; fi
-      - name: PostgreSQL 17 client
+      - name: PostgreSQL 18 client
+        # the same client version the backup was made with (Render runs PostgreSQL 18); the
+        # runner's own tools are older and its wrapper would pick them, so 18 goes first on PATH.
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       - name: Restore
         run: |
           set -euo pipefail
