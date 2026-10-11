@@ -609,36 +609,3 @@ def test_props_db_steps_aside_while_the_worker_is_saving(db, monkeypatch, tmp_pa
         cur.execute("UPDATE prop_status SET checked_at = now() - interval '30 minutes'")
     assert cli.main(["props-db", str(tmp_path), "--unless-worker-active", "20"]) == 0
     assert db.frame("SELECT line, (SELECT writer FROM prop_status) AS writer FROM prop_lines").values.tolist() == [[31.5, "github"]]
-
-
-def test_backfill_steps_back_one_month_at_a_time(db, monkeypatch):
-    """serve --backfill-from: each catch-up slot lists the next month back, then reads queued pages."""
-    from contextlib import nullcontext
-    from datetime import date
-    from types import SimpleNamespace
-
-    from hltv_scraper import cli
-
-    monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
-    calls = []
-
-    def run(argv):
-        calls.append(argv)
-        return 0
-    args = SimpleNamespace(backfill_from="2024-01-01", top=200, workers=2, backfill_batch=30, config=None)
-    db.set_state("backfill:listed_until", "2024-02-15")
-    cli._backfill_step(args, run, ["--browser", "x"], [])
-    assert calls[0][:1] == ["update"] and "--start-date" in calls[0]
-    assert calls[0][calls[0].index("--start-date") + 1] == "2024-01-15" and calls[0][calls[0].index("--end-date") + 1] == "2024-02-15"
-    assert db.get_state("backfill:listed_until") == "2024-01-15"
-    cli._backfill_step(args, run, ["--browser", "x"], [])
-    assert db.get_state("backfill:listed_until") == "2024-01-01"       # never before the target
-    n = len(calls)
-    cli._backfill_step(args, run, ["--browser", "x"], [])
-    assert len(calls) == n                                             # done: nothing listed, nothing queued
-    assert not any(c[0] == "scrape" for c in calls)                    # the queue was empty throughout
-    from hltv_scraper.models import Result
-    db.enqueue([Result(1, "A", 2, "B", 0, "E", "https://www.hltv.org/matches/1/x", "bo3")])
-    cli._backfill_step(args, run, ["--browser", "x"], [])
-    assert calls[-1][:1] == ["scrape"] and "--limit" in calls[-1]
-    assert date.fromisoformat(db.get_state("backfill:listed_until")) == date(2024, 1, 1)

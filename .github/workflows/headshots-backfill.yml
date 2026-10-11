@@ -4,7 +4,6 @@
 # round), oldest matches first (the scheduled scans read the newest first, so the two meet in
 # the middle without doing the same pages). Each machine takes its own share (mapstatsid % N)
 # and has its own FlareSolverr. Pages that fail are retried later by the scans - never dropped.
-# Cheaper for a big backlog: the Railway worker (README, "Always-on worker").
 name: headshots-backfill
 
 on:

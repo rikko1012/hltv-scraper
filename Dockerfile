@@ -11,9 +11,5 @@ RUN pip install ".[spreadsheet]"
 # needed here. To use Camoufox inside the image instead, add:
 #   RUN apt-get update && apt-get install -y libgtk-3-0 libx11-xcb1 libasound2 libdbus-glib-1-2 libxt6 \
 #    && pip install "camoufox[geoip]" && python -m camoufox fetch
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN mkdir -p /app/data
-ENTRYPOINT ["/entrypoint.sh"]
-# Always-on worker, on a machine you control (NOT Railway / Render: their abuse detection flags
-# Cloudflare-bypass tools such as FlareSolverr and suspends the account, 2026-10-11): hltv-scraper serve
+ENTRYPOINT ["hltv-scraper"]
 CMD ["update", "--browser", "flaresolverr"]
