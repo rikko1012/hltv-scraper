@@ -67,12 +67,14 @@ def test_substitute_in_series_totals_is_fine_but_not_per_map():
 
 
 def test_half_round_swing_is_fine():
-    # like HLTV 2396662 (Dust 2/t +56.1 %) and 2396594 (Nuke/t +51.81 %)
+    # like HLTV 2396662 (Dust 2/t +56.1 %), 2396594 (Nuke/t +51.81 %) and 2368862 (Mirage/t +112.25 %
+    # on a one-round half: 4 kills, 0 deaths)
     def swing(side, value):
         stats = [replace(s, round_swing=value) if (s.player_id, s.map, s.side) == (19645, "Overpass", side) else s
                  for s in BASE.player_stats]
         return replace(BASE, player_stats=stats)
 
     assert codes(swing("t", 56.1)) == set()
+    assert codes(swing("t", 112.25)) == set()
     assert codes(swing("total", 45.0)) == {(WARN, "unusual_stat")}
-    assert (ERROR, "stat_out_of_range") in codes(swing("t", 120.0))
+    assert (ERROR, "stat_out_of_range") in codes(swing("t", 1200.0))

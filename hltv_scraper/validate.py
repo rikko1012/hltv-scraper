@@ -19,15 +19,16 @@ from .models import Match
 RETRY, ERROR, WARN = "retry", "error", "warn"
 
 # ERROR = physically impossible values only. Single CT/T halves cover a handful of rounds, so their
-# stats swing wildly (rating 5.21, round swing +56 % seen on real HLTV halves) - the error bounds are
-# deliberately loose, and "unusual" is only judged on full-map totals, as a warning.
+# stats swing wildly (rating 7.89 and round swing +112.25 % on a one-round T half: Vitality vs OG,
+# Mirage, 2024-01-22) - the error bounds are deliberately loose, and "unusual" is only judged on
+# full-map totals, as a warning.
 STAT_RANGES = {                  # impossible outside these, any side
     "rating": (0.0, 10.0),
     "adr": (0.0, 1000.0),
     "eadr": (0.0, 1000.0),
     "kast": (0.0, 100.0),
     "ekast": (0.0, 200.0),       # eco-adjusted KAST legitimately exceeds 100 %
-    "round_swing": (-100.0, 100.0),
+    "round_swing": (-1000.0, 1000.0),
 }
 UNUSUAL_MAP_TOTALS = {           # possible but worth a look, full-map totals only -> warning
     "rating": (0.0, 5.0),
