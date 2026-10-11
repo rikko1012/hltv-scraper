@@ -413,6 +413,7 @@ def test_schema_update_tried_again_after_a_deadlock(monkeypatch):
     """Postgres cancels one side of a deadlock between the schema update and a writer; the update is
     simply run again instead of failing the command."""
     monkeypatch.setattr("hltv_scraper.db.time.sleep", lambda s: None)
+    monkeypatch.setattr(Database, "_repair_columns", lambda self, cur, schema: [])   # needs a real database
     calls = []
     db = object.__new__(Database)
     db.con = _deadlocking_connection(1, calls)
@@ -424,3 +425,26 @@ def test_schema_update_tried_again_after_a_deadlock(monkeypatch):
     with pytest.raises(psycopg2.errors.DeadlockDetected):
         db.init_schema(attempts=3)
     assert len(calls) == 3
+
+
+def test_seeded_tables_get_their_column_rules_back(db):
+    """A table copied from an export without its definition (2026-10-11: the queue on Render) has
+    no defaults, so rows queued by a listing got an empty status and no scraper saw them. The
+    schema update restores the defaults, NOT NULL rules and missing columns, and fills the empty
+    values, so those rows are pending again."""
+    with db.con, db.con.cursor() as cur:
+        cur.execute("ALTER TABLE scrape_queue ALTER COLUMN status DROP DEFAULT, ALTER COLUMN status DROP NOT NULL, "
+                    "ALTER COLUMN attempts DROP DEFAULT, ALTER COLUMN attempts DROP NOT NULL, DROP COLUMN found_at")
+        cur.execute("INSERT INTO scrape_queue (matchid, url) VALUES (7, 'u'), (8, 'v')")
+        cur.execute("UPDATE scrape_queue SET status = 'done' WHERE matchid = 8")
+    assert db.pending() == []                                      # status NULL: invisible
+    changes = db.init_schema()
+    cols = db.frame("SELECT column_name, column_default, is_nullable FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'scrape_queue' "
+                    "AND column_name IN ('status', 'attempts', 'found_at')").set_index("column_name")
+    assert set(cols["is_nullable"]) == {"NO"} and "pending" in cols.loc["status", "column_default"]
+    assert cols.loc["attempts", "column_default"] == "0" and "now()" in cols.loc["found_at", "column_default"]
+    q = db.frame("SELECT matchid, status, attempts, found_at FROM scrape_queue ORDER BY matchid")
+    assert q["status"].tolist() == ["pending", "done"] and q["attempts"].tolist() == [0, 0] and q["found_at"].notna().all()
+    assert [r.match_id for r in db.pending()] == [7]
+    assert db.init_schema() == []                                  # nothing left to repair

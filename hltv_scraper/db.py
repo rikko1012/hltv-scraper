@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from configparser import ConfigParser
 from datetime import date
 from importlib import resources
@@ -20,6 +21,12 @@ from .models import Event, FantasyPick, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
 log = logging.getLogger(__name__)
+
+
+def _ident(name: str) -> str:
+    """A table or column name quoted for SQL (names come from our own schema file)."""
+    return '"' + name.replace('"', '""') + '"'
+
 
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
@@ -87,21 +94,85 @@ class Database:
 
     # -- schema --------------------------------------------------------------
 
-    def init_schema(self, attempts: int = 5) -> None:
-        """Create or update the tables. Every command runs this first, and its table changes
-        wait for locks held by whatever else is writing (a scan, a backfill shard); when Postgres
-        breaks a deadlock by cancelling this side, it is simply tried again."""
+    def init_schema(self, attempts: int = 5) -> list[str]:
+        """Create or update the tables (returns the repairs made to seeded tables, see below).
+        Every command runs this first, and its table changes wait for locks held by whatever else
+        is writing (a scan, a backfill shard); when Postgres breaks a deadlock by cancelling this
+        side, it is simply tried again."""
         schema = resources.files("hltv_scraper").joinpath("schema.sql").read_text()
         for attempt in range(1, attempts + 1):
             try:
                 with self.con, self.con.cursor() as cur:
                     cur.execute(schema)
-                return
+                    return self._repair_columns(cur, schema)
             except psycopg2.errors.DeadlockDetected:
                 if attempt == attempts:
                     raise
                 log.warning("schema update deadlocked with another writer, trying again (%d/%d)", attempt, attempts)
                 time.sleep(2 * attempt)
+
+    _COLUMNS_SQL = """
+        SELECT c.relname, a.attname, a.attnum, format_type(a.atttypid, a.atttypmod),
+               pg_get_expr(d.adbin, d.adrelid), a.attnotnull
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE n.nspname = %s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped"""
+
+    def _repair_columns(self, cur, schema: str) -> list[str]:
+        """A database seeded from a plain export (tables copied without their definitions) has the
+        rows but may lack column defaults, NOT NULL rules and newer columns, and `CREATE TABLE IF
+        NOT EXISTS` cannot add those to a table that exists. The schema is built once more in a
+        scratch schema and every live table is brought in line with it: missing columns added,
+        defaults restored (and the NULLs they left behind filled), NOT NULL restored where the rows
+        allow it. Returns a description of each change made."""
+        cur.execute("SELECT current_schema()")
+        live = cur.fetchone()[0]
+        ref = f"ref_{uuid.uuid4().hex[:12]}"
+        cur.execute(f"CREATE SCHEMA {_ident(ref)}")
+        cur.execute(f"SET LOCAL search_path TO {_ident(ref)}")
+        cur.execute(schema)
+        cur.execute(f"SET LOCAL search_path TO {_ident(live)}")
+        cur.execute(self._COLUMNS_SQL, (ref,))
+        wanted = {(t, c): (n, typ, default, notnull) for t, c, n, typ, default, notnull in cur.fetchall()}
+        cur.execute(self._COLUMNS_SQL, (live,))
+        have = {(t, c): (typ, default, notnull) for t, c, n, typ, default, notnull in cur.fetchall()}
+        cur.execute(f"DROP SCHEMA {_ident(ref)} CASCADE")
+
+        done: list[str] = []
+        for (table, column), (_, typ, default, notnull) in sorted(wanted.items(), key=lambda kv: (kv[0][0], kv[1][0])):
+            if default and "nextval(" in default:
+                continue  # a sequence of the scratch schema: not portable
+            ident = f"{table}.{column}"
+            t, c = _ident(table), _ident(column)
+            current = have.get((table, column))
+            if current is None:
+                cur.execute(f"ALTER TABLE {t} ADD COLUMN {c} {typ}" + (f" DEFAULT {default}" if default else ""))
+                done.append(f"{ident}: column added")
+                current = (typ, default, False)
+            else:
+                if current[0] != typ:
+                    log.warning("column %s is %s here, %s in the schema: left as it is", ident, current[0], typ)
+                if default and current[1] != default:
+                    cur.execute(f"ALTER TABLE {t} ALTER COLUMN {c} SET DEFAULT {default}")
+                    done.append(f"{ident}: default restored")
+            if notnull and not current[2]:
+                if default:
+                    cur.execute(f"UPDATE {t} SET {c} = DEFAULT WHERE {c} IS NULL")
+                    if cur.rowcount:
+                        done.append(f"{ident}: {cur.rowcount} empty values filled with the default")
+                cur.execute("SAVEPOINT repair")
+                try:
+                    cur.execute(f"ALTER TABLE {t} ALTER COLUMN {c} SET NOT NULL")
+                    done.append(f"{ident}: NOT NULL restored")
+                except psycopg2.errors.NotNullViolation:
+                    cur.execute("ROLLBACK TO SAVEPOINT repair")
+                    log.warning("column %s has empty values: NOT NULL could not be restored", ident)
+                cur.execute("RELEASE SAVEPOINT repair")
+        for change in done:
+            log.info("schema repaired: %s", change)
+        return done
 
     # -- reads ---------------------------------------------------------------
 
@@ -675,9 +746,10 @@ class Database:
         with self.con, self.con.cursor() as cur:
             inserted = execute_values(
                 cur,
-                "INSERT INTO scrape_queue (matchid, url, team1, score1, team2, score2, event, format) VALUES %s "
-                "ON CONFLICT (matchid) DO NOTHING RETURNING matchid",
-                [(r.match_id, r.url, r.team1, r.score1, r.team2, r.score2, r.event, r.format) for r in results],
+                "INSERT INTO scrape_queue (matchid, url, team1, score1, team2, score2, event, format, status, attempts) "
+                "VALUES %s ON CONFLICT (matchid) DO NOTHING RETURNING matchid",
+                [(r.match_id, r.url, r.team1, r.score1, r.team2, r.score2, r.event, r.format, "pending", 0)
+                 for r in results],
                 fetch=True,  # rowcount only covers the last page of a multi-page insert
             )
             return len(inserted)
