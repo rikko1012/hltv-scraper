@@ -583,7 +583,17 @@ def cmd_map_history(args) -> int:
     players = players_of(lines, None if args.maps == "all" else args.maps)
     log.info("%d players with %s lines", len(players), args.maps)
     with _db(args) as db:
+        db.init_schema()  # the player_series view CS2 Scout reads
         df = series_history(db, players, months=args.months)
+        if len(df):  # the view must give the same rows as this export
+            view = db.frame("SELECT matchid, player, kills_1_3, hs_1_3 FROM player_series WHERE matchid = ANY(%(m)s)",
+                            {"m": [int(x) for x in df["matchid"].unique()]})
+            view["key"] = view["player"].str.lower()
+            mine = df.assign(key=df["hltv_player"].str.lower()).merge(view, on=["matchid", "key"], how="left",
+                                                                      suffixes=("", "_view"))
+            same = ((mine["kills_1_3"].astype(float) == mine["kills_1_3_view"].astype(float))
+                    | (mine["kills_1_3"].isna() & mine["kills_1_3_view"].isna())).sum()
+            log.info("player_series view: %d of %d series rows agree with this export", same, len(df))
     found = df.groupby(["player", "team"]).size() if len(df) else pd.Series(dtype=int)
     for p in players.itertuples(index=False):
         log.info("%-12s %-16s %3d series", p.player, p.team, int(found.get((p.player, p.team), 0)))

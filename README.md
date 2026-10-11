@@ -248,6 +248,7 @@ Every scan also fills these extras (they never fail a scan):
   Use rows with `team_match = true`: the Liquipedia page's team is the team the player last played for.
 - **`player_weapon_kills`**: kills per weapon over the last 90 days from each player's HLTV weapon
   stats page; up to 300 players and 15 minutes per scan, each refreshed weekly.
+- **`player_series`** (view): one row per player and series - Map 1 / 2 / 3 kills and headshots in veto order, series score, maps in the series, Maps 1-2 and Maps 1-3 totals as played - for CS2 Scout.
 - **`player_awp`** (view): one row per player with `kills`, `awp_kills`, `awp_share` and the roles.
 
 `hltv-scraper roles` and `hltv-scraper weapons` run either step on demand.

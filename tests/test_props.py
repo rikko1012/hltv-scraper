@@ -554,3 +554,27 @@ def test_map_history_of_line_players(db):
     assert r["kills_1_3"] == r["k1"] + r["k2"] == r["kills_1_2"]     # a 2-map series: Maps 1-3 = the two maps played
     assert r["hs1"] == r["k1"] // 2 and pd.isna(r["hs_1_3"])         # map 2 headshots not scraped: no headshot total
     assert pd.isna(r["map3"]) and r["series"] in ("2-0", "0-2")
+
+
+def test_player_series_view_matches_the_export(db):
+    """The player_series view (for CS2 Scout) gives the same per-series rows as map-history."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from test_db import seeded
+
+    from hltv_scraper.props.history import series_history
+
+    match = seeded(db)
+    mapids = dict(db.frame("SELECT number, mapid FROM match_maps WHERE matchid = %(m)s", {"m": match.match_id}).values)
+    for n, sid in ((1, 231120), (2, 231123)):
+        kills = db.map_kills(match.match_id, int(mapids[n]))
+        db.save_headshots(match.match_id, sid, [SimpleNamespace(player_id=p, k=k, hs=k // 3) for p, k in kills.items()])
+    view = db.frame("SELECT * FROM player_series ORDER BY player")
+    assert len(view) == 10 and set(view["maps_in_series"]) == {2}
+    players = pd.DataFrame({"player": view["player"], "team": view["team"]})
+    export = series_history(db, players, months=12, today=date(2026, 6, 20)).sort_values("player").reset_index(drop=True)
+    for col in ("k1", "k2", "hs1", "hs2", "kills_1_2", "hs_1_2", "kills_1_3", "hs_1_3"):
+        assert view[col].astype(float).tolist() == export[col].astype(float).tolist(), col
+    assert (view["kills_1_3"] == view["k1"] + view["k2"]).all() and view["map3"].isna().all()
+    assert set(view["won"].astype(str) + "-" + view["lost"].astype(str)) == set(export["series"])

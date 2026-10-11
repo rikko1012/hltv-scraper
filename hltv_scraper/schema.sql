@@ -321,3 +321,50 @@ CREATE TABLE IF NOT EXISTS prop_status (
     checked_at TIMESTAMPTZ,
     last_ok    TIMESTAMPTZ
 );
+
+-- One row per player and series, for CS2 Scout: the maps in veto order (Map 1, 2, 3) with kills and
+-- headshot kills, the series score, maps in the series, and totals over Maps 1-2 and Maps 1-3 as
+-- played (a 2-0 counts its two maps). A total is NULL when the player sat out one of those maps, or
+-- (headshots) when a map's headshots are not stored. Always current: a view over the scraped tables.
+CREATE OR REPLACE VIEW player_series AS
+WITH m AS (
+    SELECT ps.playerid, ps.teamid, ps.matchid, mm.number, mp.name AS map, ps.k, h.hs
+    FROM player_stats ps
+    JOIN match_maps mm ON mm.matchid = ps.matchid AND mm.mapid = ps.mapid
+    JOIN maps mp ON mp.mapid = mm.mapid
+    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+    WHERE ps.sideid = 0
+), n AS (
+    SELECT matchid, count(*) AS maps_in_series FROM match_maps GROUP BY matchid
+)
+SELECT m.playerid, p.name AS player, m.teamid, t.name AS team, o.teamid AS opponentid, ot.name AS opponent,
+       m.matchid, mo.date, mo.event, mo.lan, sw.score AS won, o.score AS lost, n.maps_in_series,
+       max(m.map) FILTER (WHERE m.number = 1) AS map1,
+       max(m.map) FILTER (WHERE m.number = 2) AS map2,
+       max(m.map) FILTER (WHERE m.number = 3) AS map3,
+       max(m.k) FILTER (WHERE m.number = 1) AS k1,
+       max(m.k) FILTER (WHERE m.number = 2) AS k2,
+       max(m.k) FILTER (WHERE m.number = 3) AS k3,
+       max(m.hs) FILTER (WHERE m.number = 1) AS hs1,
+       max(m.hs) FILTER (WHERE m.number = 2) AS hs2,
+       max(m.hs) FILTER (WHERE m.number = 3) AS hs3,
+       CASE WHEN count(m.k) FILTER (WHERE m.number <= 2) = 2
+            THEN sum(m.k) FILTER (WHERE m.number <= 2) END AS kills_1_2,
+       CASE WHEN count(m.hs) FILTER (WHERE m.number <= 2) = 2
+            THEN sum(m.hs) FILTER (WHERE m.number <= 2) END AS hs_1_2,
+       CASE WHEN count(m.k) FILTER (WHERE m.number <= 3) = least(n.maps_in_series, 3)
+            THEN sum(m.k) FILTER (WHERE m.number <= 3) END AS kills_1_3,
+       CASE WHEN count(m.hs) FILTER (WHERE m.number <= 3) = least(n.maps_in_series, 3)
+            THEN sum(m.hs) FILTER (WHERE m.number <= 3) END AS hs_1_3
+FROM m
+JOIN players p ON p.playerid = m.playerid
+JOIN teams t ON t.teamid = m.teamid
+JOIN match_overview mo ON mo.matchid = m.matchid
+JOIN n ON n.matchid = m.matchid
+LEFT JOIN matches sw ON sw.matchid = m.matchid AND sw.teamid = m.teamid AND sw.mapid = 0 AND sw.sideid = 0
+LEFT JOIN LATERAL (SELECT x.teamid, x.score FROM matches x
+                   WHERE x.matchid = m.matchid AND x.mapid = 0 AND x.sideid = 0 AND x.teamid <> m.teamid
+                   LIMIT 1) o ON true
+LEFT JOIN teams ot ON ot.teamid = o.teamid
+GROUP BY m.playerid, p.name, m.teamid, t.name, o.teamid, ot.name, m.matchid, mo.date, mo.event, mo.lan,
+         sw.score, o.score, n.maps_in_series;
