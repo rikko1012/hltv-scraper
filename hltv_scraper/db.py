@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import gzip
+import logging
 import os
 import re
+import time
 from configparser import ConfigParser
 from datetime import date
 from importlib import resources
@@ -16,6 +18,8 @@ from psycopg2.extras import execute_values
 
 from .models import Event, FantasyPick, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
+
+log = logging.getLogger(__name__)
 
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
@@ -83,10 +87,21 @@ class Database:
 
     # -- schema --------------------------------------------------------------
 
-    def init_schema(self) -> None:
+    def init_schema(self, attempts: int = 5) -> None:
+        """Create or update the tables. Every command runs this first, and its table changes
+        wait for locks held by whatever else is writing (a scan, a backfill shard); when Postgres
+        breaks a deadlock by cancelling this side, it is simply tried again."""
         schema = resources.files("hltv_scraper").joinpath("schema.sql").read_text()
-        with self.con, self.con.cursor() as cur:
-            cur.execute(schema)
+        for attempt in range(1, attempts + 1):
+            try:
+                with self.con, self.con.cursor() as cur:
+                    cur.execute(schema)
+                return
+            except psycopg2.errors.DeadlockDetected:
+                if attempt == attempts:
+                    raise
+                log.warning("schema update deadlocked with another writer, trying again (%d/%d)", attempt, attempts)
+                time.sleep(2 * attempt)
 
     # -- reads ---------------------------------------------------------------
 

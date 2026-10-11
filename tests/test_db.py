@@ -3,8 +3,11 @@
 from dataclasses import replace
 from datetime import date
 
+import psycopg2
+import pytest
 from conftest import load
 from hltv_scraper.analysis import fantasy_sheets, player_performance, write_workbook
+from hltv_scraper.db import Database
 from hltv_scraper.models import MapScore, RankedTeam, Result
 from hltv_scraper.parsers import parse_fantasy, parse_match, parse_rankings
 
@@ -376,3 +379,48 @@ def test_requeue_matches_whose_pages_are_missing(db):
     assert q["url"][0] == "https://www.hltv.org/matches/5/match"
     assert db.requeue_missing_pages() == 0                      # already pending: nothing more
     assert [r.match_id for r in db.pending()] == [7, 6, 5]
+
+
+def _deadlocking_connection(failures: int, calls: list):
+    """A connection whose first ``failures`` statements are cancelled as the losing side of a deadlock."""
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql):
+            calls.append(sql)
+            if len(calls) <= failures:
+                raise psycopg2.errors.DeadlockDetected("deadlock detected")
+
+    class Con:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    return Con()
+
+
+def test_schema_update_tried_again_after_a_deadlock(monkeypatch):
+    """Postgres cancels one side of a deadlock between the schema update and a writer; the update is
+    simply run again instead of failing the command."""
+    monkeypatch.setattr("hltv_scraper.db.time.sleep", lambda s: None)
+    calls = []
+    db = object.__new__(Database)
+    db.con = _deadlocking_connection(1, calls)
+    db.init_schema()
+    assert len(calls) == 2
+
+    calls.clear()
+    db.con = _deadlocking_connection(99, calls)
+    with pytest.raises(psycopg2.errors.DeadlockDetected):
+        db.init_schema(attempts=3)
+    assert len(calls) == 3
