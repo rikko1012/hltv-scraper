@@ -369,6 +369,8 @@ def cmd_queue(args) -> int:
         db.init_schema()
         if args.reset_failed:
             log.info("reset %d failed matches to pending", db.reset_failed())
+        if args.requeue_missing:
+            log.info("queued %d stored matches whose page is not archived", db.requeue_missing_pages())
         _write(db.queue_summary(), None)
         if args.show_failed:
             _write(db.frame(
@@ -786,6 +788,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("queue", help="show the scrape queue")
     p.add_argument("--show-failed", action="store_true", help="list failed matches and their errors")
     p.add_argument("--reset-failed", action="store_true", help="give failed matches a fresh set of attempts")
+    p.add_argument("--requeue-missing", action="store_true",
+                   help="queue stored matches whose page is not archived (after a partial restore)")
     _db_args(p)
     p.set_defaults(func=cmd_queue)
 

@@ -667,6 +667,23 @@ class Database:
             )
             return len(inserted)
 
+    def requeue_missing_pages(self) -> int:
+        """Queue every stored HLTV match whose page is not archived (a database restored from a
+        partial export): the scan reads them again, which restores map order, vetoes, archived
+        pages and everything read from them. Returns how many were queued."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                """INSERT INTO scrape_queue (matchid, url, status, attempts)
+                   SELECT mo.matchid, 'https://www.hltv.org/matches/' || mo.matchid || '/match', 'pending', 0
+                   FROM match_overview mo
+                   LEFT JOIN raw_pages rp USING (matchid)
+                   WHERE rp.matchid IS NULL AND mo.source = 'hltv'
+                   ON CONFLICT (matchid) DO UPDATE SET status = 'pending', attempts = 0, not_before = NULL,
+                       last_error = 'page missing from the archive', updated_at = now()
+                   WHERE scrape_queue.status <> 'pending'"""
+            )
+            return cur.rowcount
+
     def requeue_for_correction(self, match_id: int, reason: str, hours: float = 6) -> bool:
         """Scrape a stored match page again (HLTV corrected its stats after we saved it), at most
         once per ``hours``. Returns True when it was queued."""
