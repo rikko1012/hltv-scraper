@@ -367,11 +367,12 @@ def test_requeue_matches_whose_pages_are_missing(db):
     match = seeded(db)
     db.save_match(match, html="<html>page</html>", url="https://www.hltv.org/matches/2394892/x")   # archived: not queued
     with db.con, db.con.cursor() as cur:
-        cur.execute("INSERT INTO match_overview (matchid, event, date) VALUES (5, 'E', '2026-06-01'), (6, 'E', '2026-06-02')")
+        cur.execute("INSERT INTO match_overview (matchid, event, date, source) "
+                    "VALUES (5, 'E', '2026-06-01', 'hltv'), (6, 'E', '2026-06-02', 'hltv'), (7, 'E', '2026-06-03', 'copy')")
         cur.execute("INSERT INTO scrape_queue (matchid, url, status) VALUES (6, 'u', 'done')")
-    assert db.requeue_missing_pages() == 2
+    assert db.requeue_missing_pages() == 3                      # whatever the rows' source says
     q = db.frame("SELECT matchid, status, url FROM scrape_queue ORDER BY matchid")
-    assert q["matchid"].tolist() == [5, 6] and set(q["status"]) == {"pending"}
+    assert q["matchid"].tolist() == [5, 6, 7] and set(q["status"]) == {"pending"}
     assert q["url"][0] == "https://www.hltv.org/matches/5/match"
     assert db.requeue_missing_pages() == 0                      # already pending: nothing more
-    assert [r.match_id for r in db.pending()] == [6, 5]
+    assert [r.match_id for r in db.pending()] == [7, 6, 5]
