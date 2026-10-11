@@ -328,3 +328,34 @@ def test_schema_replaces_table_copies_of_its_views(db):
                      "AND table_name IN ('player_awp', 'player_series') ORDER BY table_name")
     assert kinds["table_type"].tolist() == ["VIEW", "VIEW"]
     db.init_schema()   # and again, without complaint
+
+
+def test_schema_repairs_a_seeded_database_without_keys(db):
+    """Tables imported from a plain export (no keys at all) get their primary keys and unique
+    names back, after which saving works; exact duplicate rows are collapsed, conflicting ones reported."""
+    seeded(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("""SELECT 'ALTER TABLE ' || quote_ident(r.relname) || ' DROP CONSTRAINT ' || quote_ident(c.conname)
+                       FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace
+                       WHERE n.nspname = current_schema() AND c.contype IN ('p', 'u', 'f') ORDER BY c.contype""")
+        for (stmt,) in cur.fetchall():   # foreign keys first, then unique and primary keys: like an export
+            cur.execute(stmt)
+        cur.execute("INSERT INTO sides (sideid, name) VALUES (0, 'total')")          # an exact duplicate
+        cur.execute("INSERT INTO scraper_state (key, value) VALUES ('k', 'a'), ('k', 'b')")   # conflicting rows
+
+    def keyed():
+        return set(db.frame("SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid "
+                            "JOIN pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = current_schema() "
+                            "AND c.contype = 'p'")["relname"])
+    assert keyed() == set()
+    db.init_schema()
+    assert {"players", "teams", "match_overview", "player_stats", "match_maps", "sides", "maps"} <= keyed()
+    assert db.frame("SELECT count(*) AS n FROM sides")["n"][0] == 3                 # the duplicate collapsed
+    assert "scraper_state" not in keyed()                                          # conflicting: reported, left alone
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM scraper_state WHERE value = 'b'")
+    db.init_schema()
+    assert "scraper_state" in keyed()
+    db.save_match(seeded(db))                                                      # upserts work again
+    db.set_state("x", "1"); db.set_state("x", "2")
+    assert db.get_state("x") == "2"

@@ -1,3 +1,59 @@
+-- A database seeded from a plain export (2026-10-11: Render, from CS2 Scout's copy) has the
+-- tables but no keys. Every upsert here relies on them, so the missing primary keys and unique
+-- names are added first; a table whose rows are not unique is reported and left alone.
+DO $$
+DECLARE
+    spec TEXT[][] := ARRAY[
+        ['players', 'playerid'], ['teams', 'teamid'], ['maps', 'mapid'], ['sides', 'sideid'],
+        ['team_rankings', 'date, teamid'], ['match_overview', 'matchid'],
+        ['matches', 'matchid, teamid, mapid, sideid'],
+        ['player_stats', 'matchid, playerid, teamid, mapid, sideid'],
+        ['fantasy_overview', 'fantasyid'], ['fantasies', 'fantasyid, teamid, playerid'],
+        ['scrape_queue', 'matchid'], ['raw_pages', 'matchid'], ['events', 'eventid'],
+        ['upcoming_matches', 'matchid'], ['scraper_state', 'key'], ['match_maps', 'matchid, number'],
+        ['map_headshots', 'mapstatsid, playerid'], ['mapstats_status', 'mapstatsid'],
+        ['player_roles', 'playerid'], ['player_weapon_kills', 'playerid, weapon'], ['weapons_status', 'playerid'],
+        ['prop_lines', 'book, line_id'], ['prop_grades', 'book, line_id'], ['prop_status', 'book'],
+        ['map_vetoes', 'matchid, step'], ['map_player_stats', 'mapstatsid, playerid, sideid'],
+        ['map_rounds', 'mapstatsid, round'], ['map_round_economy', 'mapstatsid, round, teamid'],
+        ['mapstats_pages', 'mapstatsid, kind'], ['mapstats_page_status', 'mapstatsid, kind']];
+    t TEXT; cols TEXT; i INT;
+BEGIN
+    FOR i IN 1 .. array_length(spec, 1) LOOP
+        t := spec[i][1]; cols := spec[i][2];
+        IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = t)
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid
+                           JOIN pg_namespace n ON n.oid = r.relnamespace
+                           WHERE n.nspname = current_schema() AND r.relname = t AND c.contype = 'p') THEN
+            BEGIN
+                EXECUTE format('ALTER TABLE %I ADD PRIMARY KEY (%s)', t, cols);
+                RAISE NOTICE 'added the primary key of % (%)', t, cols;
+            EXCEPTION WHEN unique_violation THEN
+                -- rows that are exact copies of another row (every column equal) lose nothing when collapsed
+                EXECUTE format('DELETE FROM %I a USING %I b WHERE a.ctid < b.ctid AND a IS NOT DISTINCT FROM b', t, t);
+                BEGIN
+                    EXECUTE format('ALTER TABLE %I ADD PRIMARY KEY (%s)', t, cols);
+                    RAISE NOTICE 'added the primary key of % (%) after removing duplicate rows', t, cols;
+                EXCEPTION WHEN unique_violation THEN
+                    RAISE WARNING 'table % has conflicting rows: no primary key (%) could be added', t, cols;
+                END;
+            END;
+        END IF;
+    END LOOP;
+    FOREACH t IN ARRAY ARRAY['maps', 'sides'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = t)
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid
+                           JOIN pg_namespace n ON n.oid = r.relnamespace
+                           WHERE n.nspname = current_schema() AND r.relname = t AND c.contype = 'u') THEN
+            BEGIN
+                EXECUTE format('ALTER TABLE %I ADD UNIQUE (name)', t);
+            EXCEPTION WHEN unique_violation THEN
+                RAISE WARNING 'table % has duplicate names: no unique constraint could be added', t;
+            END;
+        END IF;
+    END LOOP;
+END $$;
+
 -- Schema for the HLTV scraper. Safe to run repeatedly.
 
 CREATE TABLE IF NOT EXISTS players (
