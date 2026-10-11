@@ -53,17 +53,21 @@ jobs:
           echo "$files"
           if [ -z "$files" ]; then echo "changes=false" >> "$GITHUB_OUTPUT"; else echo "changes=true" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Start a scan if the last one is overdue
+      - name: Start a scan or a props run if the last one is overdue
         if: steps.diff.outputs.changes == 'false'
         run: |
-          last=$(gh run list --workflow watch.yml --limit 1 --json createdAt,status \
-                 --jq '.[0] | "\(.createdAt) \(.status)"' || true)
-          started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
-          age=$(( $(date -u +%s) - started ))
-          echo "last scan: $last (${age}s ago)"
-          if [ "$age" -gt 3600 ] && [ "${last##* }" = completed ]; then
-            gh workflow run watch.yml --ref "$MAIN" -f backfill_pages=0
-          fi
+          # GitHub skips or delays scheduled runs (whole hours at times): the scan is due every
+          # 2 hours and the props snapshot every hour, so each is started by hand when it is late.
+          overdue() {  # <workflow file> <max age in seconds>
+            last=$(gh run list --workflow "$1" --limit 1 --json createdAt,status \
+                   --jq '.[0] | "\(.createdAt) \(.status)"' || true)
+            started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
+            age=$(( $(date -u +%s) - started ))
+            echo "$1: last run $last (${age}s ago)"
+            [ "$age" -gt "$2" ] && [ "${last##* }" = completed ]
+          }
+          if overdue watch.yml 3600; then gh workflow run watch.yml --ref "$MAIN" -f backfill_pages=0; fi
+          if overdue props.yml 4500; then gh workflow run props.yml --ref "$MAIN"; fi
       - name: Delete the heartbeat branch
         if: steps.diff.outputs.changes == 'false'
         run: git push -q origin --delete "$GITHUB_REF_NAME" || true
