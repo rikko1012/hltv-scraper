@@ -133,6 +133,8 @@ jobs:
       - name: Alert on data problems
         if: always() && steps.check.outcome == 'failure'
         run: |
+          # no health.md: the check itself could not run (database unreachable, ...)
+          [ -s health.md ] || echo "The health check could not run - most likely the database was unreachable. See the run log; the next scan checks again." > health.md
           scripts/alert.sh open health "HLTV scraper: data health check failed" health.md
       - name: Close alerts when healthy
         if: success()

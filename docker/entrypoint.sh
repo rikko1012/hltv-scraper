@@ -1,5 +1,5 @@
 #!/bin/sh
-# `docker run image watch ...` runs the scraper; a full command (Railway's start command,
+# `docker run image watch ...` runs the scraper; a full command (
 # `sh -c ...`) runs as given.
 case "$1" in
   ""|-*) exec hltv-scraper "$@" ;;

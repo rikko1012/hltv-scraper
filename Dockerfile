@@ -14,6 +14,6 @@ RUN pip install ".[spreadsheet]"
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN mkdir -p /app/data
 ENTRYPOINT ["/entrypoint.sh"]
-# Railway (README "Always-on worker"): the start command there is
-#   hltv-scraper serve --browser flaresolverr --backfill-from 2024-01-01
+# Always-on worker, on a machine you control (NOT Railway / Render: their abuse detection flags
+# Cloudflare-bypass tools such as FlareSolverr and suspends the account, 2026-10-11): hltv-scraper serve
 CMD ["update", "--browser", "flaresolverr"]

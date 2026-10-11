@@ -53,6 +53,23 @@ def test_economy_rounds():
     assert [r.winner for r in d.rounds] == [next(x.team for x in rows if x.round == r.round and x.won) for r in d.rounds]
 
 
+def test_round_history_with_empty_trailing_slots():
+    """A 13-9 map: the second half's row still has 12 slots, the last ones empty on both rows."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(load(OVERVIEW), "html.parser")
+    for row in soup.select(".round-history-team-row"):
+        for img in row.select(".round-history-outcome")[-2:]:
+            img["src"] = "/img/static/scoreboard/emptyHistory.svg"
+            img["title"] = ""
+    d = parse_mapstats_detail(str(soup))
+    assert len(d.rounds) == 22 and d.rounds[-1].round == 22
+    rows = soup.select(".round-history-team-row")
+    rows[0].select(".round-history-outcome")[-1]["src"] = "/img/static/scoreboard/ct_win.svg"   # a gap in the middle
+    with pytest.raises(MapStatsParseError, match="later rounds"):
+        parse_mapstats_detail(str(soup))
+
+
 def test_parsers_reject_other_pages():
     with pytest.raises(MapStatsParseError):
         parse_mapstats_detail("<html><title>Just a moment...</title></html>")

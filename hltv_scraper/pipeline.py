@@ -422,11 +422,11 @@ def refresh_roles(db, client=None, days: int = 90, every_hours: float = 20, forc
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
     """Map-stats pages (scoreboard detail, rounds, economy), weapon kills and roles: extra data
     that never fails a pass or cycle; each step has a time budget so a scan stays short."""
-    for name, step in (("overview", lambda: scrape_mapstats(db, fetcher_factory, "overview", max_seconds=480)),
-                       ("economy", lambda: scrape_mapstats(db, fetcher_factory, "economy", max_seconds=360)),
+    for name, step in (("overview", lambda: scrape_mapstats(db, fetcher_factory, "overview", max_seconds=360)),
+                       ("economy", lambda: scrape_mapstats(db, fetcher_factory, "economy", max_seconds=300)),
                        ("mapstats coverage", lambda: log.info(
                            "mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))),
-                       ("weapons", lambda: scrape_weapons(db, fetcher_factory, max_seconds=600)),
+                       ("weapons", lambda: scrape_weapons(db, fetcher_factory, max_seconds=360)),
                        ("roles", lambda: refresh_roles(db))):
         try:
             step()
@@ -637,7 +637,7 @@ def revalidate(db) -> int:
     return cleared
 
 
-def reparse_outdated(db, max_seconds: float = 600) -> ScrapeReport | None:
+def reparse_outdated(db, max_seconds: float = 360) -> ScrapeReport | None:
     """Re-extract matches stored by an older parser, up to ``max_seconds`` per cycle (the rest
     follow on the next cycles), then archived map-stats pages the same way."""
     for kind in ("overview", "economy"):

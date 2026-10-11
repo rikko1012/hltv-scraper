@@ -122,10 +122,13 @@ def _rounds(soup) -> list[MapRound]:
         raise MapStatsParseError(f"round history rows differ in length ({len(a)} vs {len(b)})")
     out = []
     for n, ((half, ia), (_, ib)) in enumerate(zip(a, b), 1):
-        if (ia is None) == (ib is None):
-            if ia is None and n == len(a):
-                break  # trailing empty slot
-            raise MapStatsParseError(f"round {n}: expected exactly one winner")
+        if ia is None and ib is None:
+            # a half's row has 12 slots: after a 13-9 map the last slots are empty on both rows
+            if any(x or y for (_, x), (_, y) in zip(a[n:], b[n:])):
+                raise MapStatsParseError(f"round {n}: no winner, but later rounds have one")
+            break
+        if ia is not None and ib is not None:
+            raise MapStatsParseError(f"round {n}: both teams marked as the winner")
         winner, icon = (team_a, ia) if ia else (team_b, ib)
         if icon not in _OUTCOMES:
             raise MapStatsParseError(f"round {n}: unknown outcome icon {icon!r}")
