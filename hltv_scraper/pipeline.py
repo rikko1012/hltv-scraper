@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 
 from .browser import BlockedError, Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
-from .parsers import parse_events, parse_mapstats, parse_match, parse_rankings, parse_results, parse_upcoming
+from .parsers import parse_events, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 from .parsers.weapons import parse_weapons
+from .parsers import MAPSTATS_VERSION, parse_economy, parse_mapstats_detail
 from .validate import RETRY, validate_match
 
 log = logging.getLogger(__name__)
@@ -243,56 +244,102 @@ class KillsMismatch(ValueError):
     """A map-stats page's kills differ from the stored match page."""
 
 
-def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], limit: int = 400, days: int | None = None,
-                     give_up_after: int = 3, max_seconds: float = 600,
-                     clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
-                     shard: tuple[int, int] | None = None) -> tuple[int, int]:
-    """Headshot kills per player and map from the map-stats pages of every stored match (or the
-    last ``days``), newest first; older matches fill in over the following scans: up to
-    ``limit`` pages and ``max_seconds`` per call, so a scan stays short. A page that fails is
-    retried on later scans (waiting longer each time, at most a day) - never dropped.
+def economy_url(url: str) -> str:
+    """The economy page of a map-stats page: /stats/matches/mapstatsid/ -> /stats/matches/economy/mapstatsid/."""
+    return url.replace("/stats/matches/mapstatsid/", "/stats/matches/economy/mapstatsid/", 1)
 
-    A page is only stored when its kills match the match page exactly (same 10 players, same
-    kills), so a half-loaded or changed page never writes wrong numbers; it is retried later.
-    Stops early after ``give_up_after`` failures in a row (blocked). Returns (stored, failed).
+
+def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "overview", limit: int = 400,
+                    days: int | None = None, give_up_after: int = 3, max_seconds: float = 600,
+                    clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
+                    shard: tuple[int, int] | None = None) -> tuple[int, int]:
+    """Map-stats pages of every stored match (or the last ``days``), newest first; older matches
+    fill in over the following scans: up to ``limit`` pages and ``max_seconds`` per call, so a
+    scan stays short. A page that fails is retried on later scans (waiting longer each time, at
+    most a day) - never dropped.
+
+    ``overview``: the scoreboard (kills with headshots, opening kills, assists, traded deaths,
+    multi-kills, clutches, KAST, ADR, swing, rating, per side) and the round history. Only stored
+    when its kills match the match page exactly (same 10 players, same kills), so a half-loaded
+    or changed page never writes wrong numbers; a mismatch queues the match page to be read
+    again. ``economy``: each team's round start equipment per round; only stored when its rounds
+    add up to the map's score. Stops early after ``give_up_after`` failures in a row (blocked).
+    Returns (stored, failed).
     """
-    todo = db.headshots_todo(limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
+    todo = db.mapstats_todo(kind, limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
     if not todo:
         return 0, 0
-    log.info("headshots: %d map-stats pages without headshots ready to read; reading up to %d",
-             len(todo), limit)
+    log.info("%s: %d map-stats pages ready to read; reading up to %d", kind, len(todo), limit)
     todo = todo[:limit]
     stored = failed = streak = 0
     deadline = clock() + max_seconds
     with fetcher_factory() as fetcher:
         for match_id, mapstats_id, url, map_id in todo:
             if clock() > deadline:
-                log.info("headshots: time budget used - the rest wait for the next scan")
+                log.info("%s: time budget used - the rest wait for the next scan", kind)
                 break
+            url = url if url.startswith("http") else HLTV + url
             try:
-                rows = parse_mapstats(fetcher.get(url if url.startswith("http") else HLTV + url,
-                                                  wait_for=".stats-table"))
-                kills = db.map_kills(match_id, map_id)
-                got = {r.player_id: r.k for r in rows}
-                if not kills or got != kills:
-                    raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
-                db.save_headshots(match_id, mapstats_id, rows)
+                if kind == "overview":
+                    html = fetcher.get(url, wait_for=".stats-table")
+                    detail = parse_mapstats_detail(html)
+                    kills = db.map_kills(match_id, map_id)
+                    got = {r.player_id: r.k for r in detail.headshots}
+                    if not kills or got != kills:
+                        raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
+                    db.save_mapstats_overview(match_id, mapstats_id, detail, html)
+                else:
+                    html = fetcher.get(economy_url(url), wait_for=".equipment-categories")
+                    rows = parse_economy(html)
+                    rounds = len({r.round for r in rows})
+                    played = db.map_rounds_played(match_id, map_id)
+                    if played and rounds != played:
+                        raise ValueError(f"{rounds} rounds on the economy page, {played} on the match page")
+                    db.save_economy(match_id, mapstats_id, rows, html)
                 stored += 1
                 streak = 0
             except Exception as e:
                 failed += 1
                 streak += 1
-                db.mark_headshots_failed(mapstats_id, _short(e))
-                log.info("headshots %s (match %s) not stored: %s", mapstats_id, match_id, _short(e))
+                db.mark_mapstats_failed(mapstats_id, kind, _short(e))
+                log.info("%s %s (match %s) not stored: %s", kind, mapstats_id, match_id, _short(e))
                 if isinstance(e, KillsMismatch) and db.requeue_for_correction(match_id, _short(e)):
                     # HLTV corrected the match after we stored it: the match page is read again
                     # (next queue pass), then this map-stats page is tried again right away
                     log.info("match %s queued to be read again (stats changed on HLTV)", match_id)
                 if streak >= give_up_after:
-                    log.warning("headshots: %d failures in a row - stopping for this cycle", streak)
+                    log.warning("%s: %d failures in a row - stopping for this cycle", kind, streak)
                     break
-    log.info("headshots: %d maps stored, %d failed", stored, failed)
+    log.info("%s: %d maps stored, %d failed", kind, stored, failed)
     return stored, failed
+
+
+def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], **kw) -> tuple[int, int]:
+    """Headshots come with the map-stats overview page (see ``scrape_mapstats``)."""
+    return scrape_mapstats(db, fetcher_factory, "overview", **kw)
+
+
+def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = None,
+                     clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
+    """Re-read archived map-stats pages stored by an older parser version (no network)."""
+    done = failed = 0
+    deadline = clock() + max_seconds if max_seconds else None
+    for match_id, mapstats_id, html in db.archived_mapstats(kind):
+        if deadline and clock() > deadline:
+            log.info("reparse %s: time budget used - the rest next cycle", kind)
+            break
+        try:
+            if kind == "overview":
+                db.save_mapstats_overview(match_id, mapstats_id, parse_mapstats_detail(html))
+            else:
+                db.save_economy(match_id, mapstats_id, parse_economy(html))
+            done += 1
+        except Exception as e:
+            failed += 1
+            log.warning("reparse %s %s failed: %s", kind, mapstats_id, _short(e))
+    if done or failed:
+        log.info("re-read %d archived %s pages with parser version %d, %d failed", done, kind, MAPSTATS_VERSION, failed)
+    return done, failed
 
 
 def weapons_url(player_id: int, nickname: str, start: date, end: date) -> str:
@@ -373,11 +420,13 @@ def refresh_roles(db, client=None, days: int = 90, every_hours: float = 20, forc
 
 
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
-    """Headshots, weapon kills and roles: extra data that never fails a pass or cycle."""
-    for name, step in (("headshots", lambda: scrape_headshots(db, fetcher_factory)),
-                       ("headshot coverage", lambda: log.info(
-                           "headshots coverage: %s", ", ".join(f"{k} {v}" for k, v in db.headshot_coverage().items()))),
-                       ("weapons", lambda: scrape_weapons(db, fetcher_factory)),
+    """Map-stats pages (scoreboard detail, rounds, economy), weapon kills and roles: extra data
+    that never fails a pass or cycle; each step has a time budget so a scan stays short."""
+    for name, step in (("overview", lambda: scrape_mapstats(db, fetcher_factory, "overview", max_seconds=480)),
+                       ("economy", lambda: scrape_mapstats(db, fetcher_factory, "economy", max_seconds=360)),
+                       ("mapstats coverage", lambda: log.info(
+                           "mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))),
+                       ("weapons", lambda: scrape_weapons(db, fetcher_factory, max_seconds=600)),
                        ("roles", lambda: refresh_roles(db))):
         try:
             step()
@@ -588,18 +637,30 @@ def revalidate(db) -> int:
     return cleared
 
 
-def reparse_outdated(db) -> ScrapeReport | None:
+def reparse_outdated(db, max_seconds: float = 600) -> ScrapeReport | None:
+    """Re-extract matches stored by an older parser, up to ``max_seconds`` per cycle (the rest
+    follow on the next cycles), then archived map-stats pages the same way."""
+    for kind in ("overview", "economy"):
+        try:
+            reparse_mapstats(db, kind, max_seconds=max_seconds / 4)
+        except Exception as e:
+            log.warning("reparse %s failed: %s", kind, _short(e))
     ids = db.outdated_match_ids()
     if not ids:
         return None
     log.info("re-extracting %d matches parsed by an older parser version", len(ids))
-    return reparse(db, ids)
+    return reparse(db, ids, max_seconds=max_seconds)
 
 
-def reparse(db, match_ids: list[int] | None = None) -> ScrapeReport:
+def reparse(db, match_ids: list[int] | None = None, max_seconds: float | None = None,
+            clock: Callable[[], float] = time.monotonic) -> ScrapeReport:
     """Re-extract every archived match page into the database (no network)."""
     report = ScrapeReport()
+    deadline = clock() + max_seconds if max_seconds else None
     for match_id, url, html in db.raw_pages(match_ids):
+        if deadline and clock() > deadline:
+            log.info("reparse: time budget used - the rest next cycle")
+            break
         result = Result(match_id, "", 0, "", 0, "", url)
         try:
             match = build_match(html, result)

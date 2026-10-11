@@ -321,6 +321,9 @@ CREATE TABLE IF NOT EXISTS prop_status (
     checked_at TIMESTAMPTZ,
     last_ok    TIMESTAMPTZ
 );
+-- who saved the board: github (the hourly props workflow) or worker (the always-on Railway worker,
+-- every couple of minutes); the workflow steps aside while the worker is active
+ALTER TABLE prop_status ADD COLUMN IF NOT EXISTS writer TEXT;
 
 -- One row per player and series, for CS2 Scout: the maps in veto order (Map 1, 2, 3) with kills and
 -- headshot kills, the series score, maps in the series, and totals over Maps 1-2 and Maps 1-3 as
@@ -368,3 +371,86 @@ LEFT JOIN LATERAL (SELECT x.teamid, x.score FROM matches x
 LEFT JOIN teams ot ON ot.teamid = o.teamid
 GROUP BY m.playerid, p.name, m.teamid, t.name, o.teamid, ot.name, m.matchid, mo.date, mo.event, mo.lan,
          sw.score, o.score, n.maps_in_series;
+
+-- ---------------------------------------------------------------------------------------------
+-- Map vetoes and starting sides (match page), round-by-round data and per-side player detail
+-- (map-stats page), and round economy (map-stats economy page). Added 2026-10-11.
+
+-- The map veto in order: "1. Metizport removed Dust2 ... 3. Metizport picked Nuke ... 7. Cache was left over".
+CREATE TABLE IF NOT EXISTS map_vetoes (
+    matchid INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    step    INT NOT NULL,
+    teamid  INT REFERENCES teams (teamid),   -- NULL: the map was left over (the decider)
+    action  VARCHAR(8) NOT NULL,             -- removed | picked | leftover
+    mapid   INT NOT NULL REFERENCES maps (mapid),
+    PRIMARY KEY (matchid, step)
+);
+ALTER TABLE match_maps ADD COLUMN IF NOT EXISTS start_ct INT;    -- team that started the map on CT
+ALTER TABLE match_maps ADD COLUMN IF NOT EXISTS picked_by INT;   -- team that picked the map (NULL: decider)
+
+-- One line per player and side (total / ct / t) from the map-stats scoreboard: opening kills (ok)
+-- and opening deaths (od), multi-kill rounds (mk), clutches won, assists (a) with flash assists
+-- (fa), deaths (d) with traded deaths (td), KAST, ADR, round swing, rating, and HLTV's eco-adjusted
+-- kills / headshots / deaths / traded deaths / opening kills / opening deaths / KAST / ADR (e*).
+CREATE TABLE IF NOT EXISTS map_player_stats (
+    mapstatsid INT NOT NULL,
+    matchid    INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    playerid   INT NOT NULL,
+    teamid     INT,
+    sideid     INT NOT NULL REFERENCES sides (sideid),
+    k INT NOT NULL, hs INT NOT NULL, a INT, fa INT, d INT, td INT, ok INT, od INT, mk INT, clutches INT,
+    kast FLOAT, adr FLOAT, swing FLOAT, rating FLOAT,
+    ek INT, ehs INT, ed INT, etd INT, eok INT, eod INT, ekast FLOAT, eadr FLOAT,
+    PRIMARY KEY (mapstatsid, playerid, sideid)
+);
+
+-- Every round of a map: the half (1, 2, then overtime halves), who won it, on which side and how.
+CREATE TABLE IF NOT EXISTS map_rounds (
+    mapstatsid  INT NOT NULL,
+    matchid     INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    round       INT NOT NULL,
+    half        INT NOT NULL,
+    winnerid    INT NOT NULL,
+    winner_side VARCHAR(2) NOT NULL,        -- ct | t
+    win_type    VARCHAR(12) NOT NULL,       -- elimination | bomb | defuse | time
+    PRIMARY KEY (mapstatsid, round)
+);
+
+-- Each team's round start equipment on every round: value, buy type and whether it won the round.
+CREATE TABLE IF NOT EXISTS map_round_economy (
+    mapstatsid INT NOT NULL,
+    matchid    INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    round      INT NOT NULL,
+    half       INT NOT NULL,
+    teamid     INT NOT NULL,
+    side       VARCHAR(2) NOT NULL,         -- ct | t
+    equipment  INT NOT NULL,
+    buy        VARCHAR(10) NOT NULL,        -- pistol | eco | half_buy | full_buy
+    won        BOOLEAN NOT NULL,
+    PRIMARY KEY (mapstatsid, round, teamid)
+);
+
+-- Map-stats pages read so far (overview = the scoreboard + round history, economy), with the
+-- page archived so a better parser can re-read it without fetching again.
+CREATE TABLE IF NOT EXISTS mapstats_pages (
+    mapstatsid     INT NOT NULL,
+    kind           VARCHAR(12) NOT NULL,
+    matchid        INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    parser_version INT NOT NULL,
+    fetched_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    html_gz        BYTEA,
+    PRIMARY KEY (mapstatsid, kind)
+);
+
+-- Map-stats pages that failed to load or parse, per kind: retried later, never dropped.
+CREATE TABLE IF NOT EXISTS mapstats_page_status (
+    mapstatsid INT NOT NULL,
+    kind       VARCHAR(12) NOT NULL,
+    attempts   INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    not_before TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (mapstatsid, kind)
+);
+CREATE INDEX IF NOT EXISTS map_player_stats_player ON map_player_stats (playerid);
+CREATE INDEX IF NOT EXISTS map_round_economy_team ON map_round_economy (teamid);

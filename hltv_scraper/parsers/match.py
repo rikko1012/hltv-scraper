@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
-from ..models import Match, MapPlayed, MapScore, PlayerStat, Team
+from ..models import VetoStep, Match, MapPlayed, MapScore, PlayerStat, Team
 from .common import (
     canonical_map_name,
     map_key,
@@ -53,6 +53,8 @@ def parse_match(html: str, match_id: int) -> Match:
             MapScore(team1.team_id, "All", "total", score1),
             MapScore(team2.team_id, "All", "total", score2),
         ]
+    match.vetoes = _vetoes(soup, team1, team2)
+    picked = {map_key(v.map): v.team_id for v in match.vetoes if v.action == "picked"}
     for number, holder in enumerate(soup.select(".mapholder"), 1):
         rows = _map_scores(holder, team1, team2)
         match.scores += rows
@@ -60,7 +62,9 @@ def parse_match(html: str, match_id: int) -> Match:
             link = holder.select_one('a[href*="/mapstatsid/"]')
             href = link.get("href") if link else None
             sid = re.search(r"/mapstatsid/(\d+)", href or "")
-            match.maps.append(MapPlayed(rows[-1].map, number, int(sid.group(1)) if sid else None, href))
+            match.maps.append(MapPlayed(rows[-1].map, number, int(sid.group(1)) if sid else None, href,
+                                        start_ct=_start_ct(holder, team1, team2),
+                                        picked_by=picked.get(map_key(rows[-1].map))))
         if map_key(text(holder.select_one(".mapname"))) == "default":
             match.forfeited_maps += 1
 
@@ -165,6 +169,54 @@ def _map_scores(holder, team1: Team, team2: Team) -> list[MapScore]:
         MapScore(team2.team_id, map_name, "total", totals[1]),
     ]
     return rows
+
+
+_VETO_STEP = re.compile(r"^(\d+)\.\s*(.+?)\s+(removed|picked)\s+(.+)$")
+_VETO_LEFT = re.compile(r"^(\d+)\.\s*(.+?)\s+was left over")
+
+
+def _vetoes(soup, team1: Team, team2: Team) -> list[VetoStep]:
+    """The map veto from the match page: "1. Metizport removed Dust2 ... 7. Cache was left over"."""
+    def team_of(name: str) -> int | None:
+        n = name.strip().lower()
+        for team in (team1, team2):
+            if team.name.lower() == n:
+                return team.team_id
+        for team in (team1, team2):   # "Team Vitality" vs "Vitality"
+            a = team.name.lower()
+            if a and n and (a in n or n in a):
+                return team.team_id
+        return None
+
+    for box in soup.select(".veto-box"):
+        t = " ".join(text(box).split())
+        if not re.search(r"\d+\.\s", t) or ("removed" not in t and "picked" not in t):
+            continue
+        steps = []
+        for piece in re.split(r"\s+(?=\d+\.\s)", t):
+            m = _VETO_LEFT.match(piece)
+            if m:
+                steps.append(VetoStep(int(m.group(1)), None, "leftover", canonical_map_name(m.group(2))))
+                continue
+            m = _VETO_STEP.match(piece)
+            if m:
+                steps.append(VetoStep(int(m.group(1)), team_of(m.group(2)), m.group(3), canonical_map_name(m.group(4))))
+        return sorted(steps, key=lambda v: v.step)
+    return []
+
+
+def _start_ct(holder, team1: Team, team2: Team) -> int | None:
+    """The team that started the map on CT: the side class of the first regulation half scores."""
+    half = holder.select_one(".results-center-half-score")
+    if half is None:
+        return None
+    numbers = [s for s in half.find_all("span") if parse_int(text(s)) is not None]
+    if len(numbers) < 2:
+        return None
+    for team, span in ((team1, numbers[0]), (team2, numbers[1])):
+        if "ct" in classes(span):
+            return team.team_id
+    return None
 
 
 def _stats_tabs(soup):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from dataclasses import asdict
 from datetime import date
@@ -183,14 +184,23 @@ def cmd_fetch(args) -> int:
     return 1 if failed else 0
 
 
-def cmd_headshots(args) -> int:
-    """Headshot pages for stored matches (every scan does some; this catches up a backlog)."""
+def cmd_mapstats(args) -> int:
+    """Map-stats pages for stored matches (every scan does some; this catches up a backlog)."""
+    kinds = ["overview", "economy"] if args.kind == "all" else [args.kind]
     with _db(args) as db:
         db.init_schema()
-        stored, failed = pipeline.scrape_headshots(
-            db, _fetcher_factory(args), limit=args.limit, max_seconds=args.minutes * 60,
-            oldest_first=args.oldest_first, shard=_shard(args.shard), give_up_after=args.give_up_after)
-        log.info("headshots coverage: %s", ", ".join(f"{k} {v}" for k, v in db.headshot_coverage().items()))
+        stored = failed = 0
+        budget = args.minutes * 60
+        for kind in kinds:
+            import time
+
+            t0 = time.monotonic()
+            s, f = pipeline.scrape_mapstats(
+                db, _fetcher_factory(args), kind, limit=args.limit, max_seconds=budget,
+                oldest_first=args.oldest_first, shard=_shard(args.shard), give_up_after=args.give_up_after)
+            stored, failed = stored + s, failed + f
+            budget = max(0.0, budget - (time.monotonic() - t0))
+        log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))
     return 1 if failed and not stored else 0
 
 
@@ -350,6 +360,8 @@ def cmd_reparse(args) -> int:
     with _db(args) as db:
         db.init_schema()
         report = pipeline.reparse(db, args.match_ids or None)
+        for kind in ("overview", "economy"):
+            pipeline.reparse_mapstats(db, kind)
     return 1 if report.failed else 0
 
 
@@ -568,7 +580,11 @@ def cmd_props_db(args) -> int:
     status = json.loads(status_file.read_text()).get("books") if status_file.exists() else None
     with _db(args) as db:
         db.init_schema()
-        db.save_props(lines, grades, status)
+        if args.unless_worker_active and db.props_writer_active("worker", args.unless_worker_active):
+            log.info("props-db: the always-on worker saved props in the last %s minutes - leaving its copy",
+                     args.unless_worker_active)
+            return 0
+        db.save_props(lines, grades, status, writer=args.writer)
     log.info("props-db: %d lines (%s), %s grades saved for CS2 Scout", len(lines),
              ", ".join(f"{b} {n}" for b, n in lines["book"].value_counts().items()),
              "no" if grades is None else len(grades))
@@ -599,6 +615,92 @@ def cmd_map_history(args) -> int:
         log.info("%-12s %-16s %3d series", p.player, p.team, int(found.get((p.player, p.team), 0)))
     _write(df, args.output)
     return 0
+
+
+def cmd_serve(args) -> int:
+    """The always-on worker (Railway / Docker): HLTV scans every few minutes, PrizePicks + Underdog
+    every couple of minutes with grading, and in the gaps the backlog (map-stats pages oldest
+    first, and matches back to --backfill-from). Everything goes to the database."""
+    import threading
+    import time
+
+    data = Path(args.data)
+    props_dir = data / "props"
+    props_dir.mkdir(parents=True, exist_ok=True)
+    browser = ["--browser", args.browser, "--timeout", str(args.timeout)]
+    db_opts = ["--config", args.config] if args.config else []
+    stop = threading.Event()
+
+    def run(argv: list[str]) -> int:
+        """One command, as from the command line; an error never stops the worker."""
+        try:
+            sub = build_parser().parse_args(argv)
+            return sub.func(sub)
+        except SystemExit as e:
+            return int(e.code or 0)
+        except Exception as e:
+            log.error("serve: %s failed: %s", argv[0], f"{type(e).__name__}: {e}"[:300])
+            return 1
+
+    def props_loop() -> None:
+        every = args.props_every * 60
+        while not stop.is_set():
+            t0 = time.monotonic()
+            run(["props", "--history", str(props_dir), "--tz", args.tz, "--maps", "1-2", "1-3", "1", "2"])
+            run(["props-db", str(props_dir), "--tz", args.tz, "--writer", "worker", *db_opts])
+            stop.wait(max(5.0, every - (time.monotonic() - t0)))
+
+    threading.Thread(target=props_loop, daemon=True, name="props").start()
+
+    scan_at = grade_at = 0.0
+    while not stop.is_set():
+        now = time.monotonic()
+        if now >= scan_at:
+            scan_at = now + args.scan_every * 60
+            run(["watch", "--once", *browser, "--workers", str(args.workers), "--top", str(args.top),
+                 "--stats-wait", "30", *db_opts])
+            grade_at = 0.0   # new HLTV stats: settle lines right away
+        if now >= grade_at and (props_dir / "history.csv").exists():
+            grade_at = time.monotonic() + args.grade_every * 60
+            if run(["grade", str(props_dir / "history.csv"), "--tz", args.tz, "-o", str(props_dir / "graded.new.csv"),
+                    *db_opts]) == 0:
+                (props_dir / "graded.new.csv").replace(props_dir / "graded.csv")
+                run(["props-db", str(props_dir), "--tz", args.tz, "--writer", "worker", *db_opts])
+        # the backlog, in the time left before the next scan
+        left = scan_at - time.monotonic()
+        if left > 90 and args.catchup_minutes > 0:
+            minutes = min(args.catchup_minutes, (left - 60) / 60)
+            _backfill_step(args, run, browser, db_opts)
+            run(["mapstats", "--kind", "all", "--oldest-first", "--minutes", f"{minutes:.1f}", *browser, *db_opts])
+        stop.wait(min(30.0, max(1.0, scan_at - time.monotonic())))
+    return 0
+
+
+def _backfill_step(args, run, browser: list[str], db_opts: list[str]) -> None:
+    """One slice of the history backfill: list one more month of results (going back from the
+    earliest month listed so far to --backfill-from), then scrape some queued match pages."""
+    from datetime import date, timedelta
+
+    if not args.backfill_from:
+        return
+    target = date.fromisoformat(args.backfill_from)
+    with _db(args) as db:
+        db.init_schema()
+        listed = db.get_state("backfill:listed_until")
+        start = date.fromisoformat(listed) if listed else date.today() - timedelta(days=365)
+        if start > target:
+            end = start
+            start = max(target, end - timedelta(days=31))
+            log.info("backfill: listing results %s .. %s", start, end)
+            if run(["update", *browser, "--top", str(args.top), "--start-date", str(start), "--end-date", str(end),
+                    "--max-pages", "0", "--no-stop", "--no-scrape", *db_opts]) == 0:
+                db.set_state("backfill:listed_until", start.isoformat())
+            else:
+                return
+        pending = len(db.pending())
+    if pending:
+        log.info("backfill: %d matches queued; reading up to %d now", pending, args.backfill_batch)
+        run(["scrape", *browser, "--workers", str(args.workers), "--limit", str(args.backfill_batch), *db_opts])
 
 
 def cmd_grade(args) -> int:
@@ -669,15 +771,17 @@ def build_parser() -> argparse.ArgumentParser:
     _browser_args(p)
     p.set_defaults(func=cmd_fetch)
 
-    p = sub.add_parser("headshots", help="read map-stats pages without headshots yet -> database")
-    p.add_argument("--limit", type=int, default=100_000, help="pages to read at most")
-    p.add_argument("--minutes", type=float, default=60, help="stop after MINUTES (default 60)")
+    p = sub.add_parser("mapstats", help="read map-stats pages not stored yet (scoreboard detail, rounds, economy) -> database")
+    p.add_argument("--kind", default="all", choices=["all", "overview", "economy"], help="which pages (default all)")
+    p.add_argument("--limit", type=int, default=100_000, help="pages to read at most, per kind")
+    p.add_argument("--minutes", type=float, default=60, help="stop after MINUTES in total (default 60)")
     p.add_argument("--oldest-first", action="store_true", help="oldest matches first (backlog catch-up)")
     p.add_argument("--shard", metavar="I/N", help="only this share (mapstatsid %% N == I), e.g. 0/4")
     p.add_argument("--give-up-after", type=int, default=10, help="stop after this many failures in a row")
     _browser_args(p)
     _db_args(p)
-    p.set_defaults(func=cmd_headshots)
+    p.set_defaults(func=cmd_mapstats)
+    sub._name_parser_map["headshots"] = p  # the old name
 
     p = sub.add_parser("roles", help="IGL / AWPer roles from Liquipedia -> database")
     p.add_argument("--days", type=int, default=90, help="players seen in the last DAYS (default 90)")
@@ -805,6 +909,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("props-db", help="save the props files (scout.csv, graded.csv, status.json) to the database for CS2 Scout")
     p.add_argument("dir", help="folder written by `props --history`")
     p.add_argument("--tz", default="America/New_York", help="time zone of the files' start times (default America/New_York)")
+    p.add_argument("--writer", default="github", help="who is saving: github (default) or worker")
+    p.add_argument("--unless-worker-active", type=float, metavar="MINUTES",
+                   help="do nothing when the always-on worker saved props within MINUTES")
     _db_args(p)
     p.set_defaults(func=cmd_props_db)
 
@@ -815,6 +922,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o")
     _db_args(p)
     p.set_defaults(func=cmd_map_history)
+
+    p = sub.add_parser("serve", help="always-on worker: scans, PrizePicks + Underdog, grading and the backlog -> database")
+    p.add_argument("--scan-every", type=float, default=10, help="minutes between HLTV scans (default 10)")
+    p.add_argument("--props-every", type=float, default=2, help="minutes between PrizePicks / Underdog reads (default 2)")
+    p.add_argument("--grade-every", type=float, default=10, help="minutes between gradings (default 10; also after every scan)")
+    p.add_argument("--catchup-minutes", type=float, default=6, help="minutes of backlog work between scans (default 6)")
+    p.add_argument("--backfill-from", metavar="YYYY-MM-DD", help="also list and read every top-N match back to this date")
+    p.add_argument("--backfill-batch", type=int, default=30, help="queued match pages per catch-up slot (default 30)")
+    p.add_argument("--top", type=int, default=200)
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--tz", default="America/New_York")
+    p.add_argument("--data", default=os.environ.get("DATA_DIR", "/app/data"), help="folder for the props history (default $DATA_DIR or /app/data)")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("grade", help="settle props from `props --history` against the scraped HLTV stats")
     p.add_argument("history", help="history.csv written by `props --history`")

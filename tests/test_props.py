@@ -578,3 +578,65 @@ def test_player_series_view_matches_the_export(db):
         assert view[col].astype(float).tolist() == export[col].astype(float).tolist(), col
     assert (view["kills_1_3"] == view["k1"] + view["k2"]).all() and view["map3"].isna().all()
     assert set(view["won"].astype(str) + "-" + view["lost"].astype(str)) == set(export["series"])
+
+
+def test_props_db_steps_aside_while_the_worker_is_saving(db, monkeypatch, tmp_path):
+    """The hourly GitHub copy never overwrites the always-on worker's 2-minute copy."""
+    import json
+    from contextlib import nullcontext
+
+    from hltv_scraper import cli
+
+    def files(line):
+        pd.DataFrame([{"book": "prizepicks", "line_id": "p1", "start_time": "2026-10-10 21:00", "player": "intra",
+                       "team": "Overtake Sector", "opponent": "Chicken Coop", "market": "kills", "maps": "1-2",
+                       "line": line, "odds_type": "standard", "open_line": line, "moves": 0, "first_seen": "2026-10-10 18:00"}]
+                     ).to_csv(tmp_path / "scout.csv", index=False)
+        (tmp_path / "status.json").write_text(json.dumps({"books": {"prizepicks": {
+            "ok": True, "lines": 1, "source": "partner-api.prizepicks.com", "error": "",
+            "checked_at": "2026-10-10 20:30:00", "last_ok": "2026-10-10 20:30:00"}}}))
+    monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
+    files(33.5)
+    assert cli.main(["props-db", str(tmp_path), "--writer", "worker"]) == 0
+    with db.con, db.con.cursor() as cur:   # the worker saved just now
+        cur.execute("UPDATE prop_status SET checked_at = now()")
+    files(31.5)
+    assert cli.main(["props-db", str(tmp_path), "--unless-worker-active", "20"]) == 0
+    assert db.frame("SELECT line, (SELECT writer FROM prop_status) AS writer FROM prop_lines").values.tolist() == [[33.5, "worker"]]
+    with db.con, db.con.cursor() as cur:   # the worker stopped half an hour ago: GitHub's copy counts again
+        cur.execute("UPDATE prop_status SET checked_at = now() - interval '30 minutes'")
+    assert cli.main(["props-db", str(tmp_path), "--unless-worker-active", "20"]) == 0
+    assert db.frame("SELECT line, (SELECT writer FROM prop_status) AS writer FROM prop_lines").values.tolist() == [[31.5, "github"]]
+
+
+def test_backfill_steps_back_one_month_at_a_time(db, monkeypatch):
+    """serve --backfill-from: each catch-up slot lists the next month back, then reads queued pages."""
+    from contextlib import nullcontext
+    from datetime import date
+    from types import SimpleNamespace
+
+    from hltv_scraper import cli
+
+    monkeypatch.setattr(cli, "_db", lambda args: nullcontext(db))
+    calls = []
+
+    def run(argv):
+        calls.append(argv)
+        return 0
+    args = SimpleNamespace(backfill_from="2024-01-01", top=200, workers=2, backfill_batch=30, config=None)
+    db.set_state("backfill:listed_until", "2024-02-15")
+    cli._backfill_step(args, run, ["--browser", "x"], [])
+    assert calls[0][:1] == ["update"] and "--start-date" in calls[0]
+    assert calls[0][calls[0].index("--start-date") + 1] == "2024-01-15" and calls[0][calls[0].index("--end-date") + 1] == "2024-02-15"
+    assert db.get_state("backfill:listed_until") == "2024-01-15"
+    cli._backfill_step(args, run, ["--browser", "x"], [])
+    assert db.get_state("backfill:listed_until") == "2024-01-01"       # never before the target
+    n = len(calls)
+    cli._backfill_step(args, run, ["--browser", "x"], [])
+    assert len(calls) == n                                             # done: nothing listed, nothing queued
+    assert not any(c[0] == "scrape" for c in calls)                    # the queue was empty throughout
+    from hltv_scraper.models import Result
+    db.enqueue([Result(1, "A", 2, "B", 0, "E", "https://www.hltv.org/matches/1/x", "bo3")])
+    cli._backfill_step(args, run, ["--browser", "x"], [])
+    assert calls[-1][:1] == ["scrape"] and "--limit" in calls[-1]
+    assert date.fromisoformat(db.get_state("backfill:listed_until")) == date(2024, 1, 1)

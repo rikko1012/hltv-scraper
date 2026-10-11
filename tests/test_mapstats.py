@@ -1,0 +1,176 @@
+"""Map-stats pages (real, trimmed): scoreboard detail per side, round history, economy; vetoes and
+starting sides from the match page; storage, todo lists and coverage."""
+from collections import Counter
+
+import pytest
+from conftest import load
+
+from hltv_scraper.parsers import parse_economy, parse_mapstats, parse_mapstats_detail, parse_match
+from hltv_scraper.parsers.economy import EconomyParseError
+from hltv_scraper.parsers.mapstats import MapStatsParseError
+
+OVERVIEW = "mapstats_k27_metizport_nuke.html"   # K27 11-13 Metizport, Nuke, 2026-10-07 (mapstatsid 240943)
+ECONOMY = "economy_k27_metizport_nuke.html"
+MATCH = "match_k27_metizport.html"
+
+
+def test_scoreboard_detail_per_side():
+    d = parse_mapstats_detail(load(OVERVIEW))
+    assert len(d.players) == 30 and len(d.headshots) == 10                 # 10 players x total / ct / t
+    qw = next(p for p in d.players if p.player_id == 24725 and p.side == "total")
+    assert (qw.team, qw.k, qw.hs, qw.a, qw.fa, qw.d, qw.td) == ("K27", 22, 15, 6, 0, 16, 5)
+    assert (qw.ok, qw.od, qw.mk, qw.clutches, qw.kast, qw.adr, qw.swing, qw.rating) == (2, 3, 6, 0, 79.2, 98.7, 1.11, 1.45)
+    assert (qw.ek, qw.ehs, qw.ed, qw.etd, qw.eok, qw.eod, qw.ekast, qw.eadr) == (22, 15, 17, 5, 2, 3, 77.8, 96.7)
+    ct = next(p for p in d.players if p.player_id == 24725 and p.side == "ct")
+    t = next(p for p in d.players if p.player_id == 24725 and p.side == "t")
+    assert ct.k + t.k == qw.k and ct.hs + t.hs == qw.hs
+    assert sum(p.k for p in d.headshots if p.player_id in {x.player_id for x in d.players if x.team == "K27"}) == 77
+    assert parse_mapstats(load(OVERVIEW)) == d.headshots                   # what the grader settles on
+
+
+def test_round_history():
+    d = parse_mapstats_detail(load(OVERVIEW))
+    assert len(d.rounds) == 24 and [r.round for r in d.rounds] == list(range(1, 25))
+    assert Counter(r.winner for r in d.rounds) == {"Metizport": 13, "K27": 11}
+    assert [r.half for r in d.rounds] == [1] * 12 + [2] * 12
+    first = d.rounds[0]
+    assert (first.winner, first.winner_side, first.win_type) == ("Metizport", "t", "elimination")   # K27 started CT
+    assert Counter(r.win_type for r in d.rounds) == {"elimination": 17, "bomb": 4, "defuse": 2, "time": 1}
+    assert all(r.winner_side == ("ct" if (r.winner == "K27") == (r.half == 1) else "t") for r in d.rounds)
+
+
+def test_economy_rounds():
+    rows = parse_economy(load(ECONOMY))
+    assert len(rows) == 48 and {r.team for r in rows} == {"K27", "Metizport"}
+    k27 = [r for r in rows if r.team == "K27"]
+    # HLTV's own breakdown for K27: pistol 2 (1 won), eco 1 (0), half-buy 5 (2), full buy 16 (8)
+    assert {b: (sum(1 for r in k27 if r.buy == b), sum(1 for r in k27 if r.buy == b and r.won))
+            for b in ("pistol", "eco", "half_buy", "full_buy")} == {"pistol": (2, 1), "eco": (1, 0), "half_buy": (5, 2), "full_buy": (16, 8)}
+    assert rows[0] .equipment == 4000 and rows[0].side == "ct" and not rows[0].won
+    assert [r.side for r in k27] == ["ct"] * 12 + ["t"] * 12
+    assert sum(r.won for r in rows) == 24                                  # one winner per round
+    d = parse_mapstats_detail(load(OVERVIEW))
+    assert [r.winner for r in d.rounds] == [next(x.team for x in rows if x.round == r.round and x.won) for r in d.rounds]
+
+
+def test_parsers_reject_other_pages():
+    with pytest.raises(MapStatsParseError):
+        parse_mapstats_detail("<html><title>Just a moment...</title></html>")
+    with pytest.raises(EconomyParseError):
+        parse_economy("<html><body><div>no tables</div></body></html>")
+
+
+def test_veto_picks_and_starting_sides():
+    m = parse_match(load(MATCH), 2398978)
+    k27, metiz = m.team1.team_id, m.team2.team_id
+    assert [(v.step, v.team_id, v.action, v.map) for v in m.vetoes] == [
+        (1, metiz, "removed", "Dust 2"), (2, k27, "removed", "Inferno"), (3, metiz, "picked", "Nuke"),
+        (4, k27, "picked", "Mirage"), (5, k27, "removed", "Ancient"), (6, metiz, "removed", "Anubis"),
+        (7, None, "leftover", "Cache")]
+    assert [(x.number, x.map, x.start_ct, x.picked_by) for x in m.maps] == [
+        (1, "Nuke", k27, metiz), (2, "Mirage", metiz, k27), (3, "Cache", metiz, None)]
+    old = parse_match(load("match_tyloo_9z.html"), 2394892)                # a page without a veto box
+    assert old.vetoes == [] and [x.start_ct for x in old.maps] == [old.team1.team_id, old.team2.team_id]
+
+
+# ---------------------------------------------------------------- database + pipeline
+
+def _k27(db):
+    """The K27 vs Metizport match (Nuke, Mirage, Cache) with the Nuke scoreboard's kills as the
+    match page stores them, so the overview page passes the kills check."""
+    m = parse_match(load(MATCH), 2398978)
+    db.save_match(m)
+    d = parse_mapstats_detail(load(OVERVIEW))
+    teams = {m.team1.name: m.team1.team_id, m.team2.name: m.team2.team_id}
+    with db.con, db.con.cursor() as cur:
+        mapid = db._map_id(cur, "Nuke")
+        for p in d.players:
+            if p.side != "total":
+                continue
+            cur.execute("INSERT INTO players (playerid, name) VALUES (%s, %s) ON CONFLICT DO NOTHING", (p.player_id, f"p{p.player_id}"))
+            cur.execute("INSERT INTO player_stats (matchid, playerid, teamid, mapid, sideid, k) VALUES (%s, %s, %s, %s, 0, %s)",
+                        (m.match_id, p.player_id, teams[p.team], mapid, p.k))
+    return m, next(x for x in m.maps if x.map == "Nuke")
+
+
+def test_vetoes_and_sides_are_stored(db):
+    m, nuke = _k27(db)
+    k27, metiz = m.team1.team_id, m.team2.team_id
+    assert db.frame("SELECT * FROM player_series")["maps_in_series"].tolist() == [3] * 10
+    for _ in range(2):   # a re-save keeps one copy
+        db.save_match(m)
+    v = db.frame("SELECT step, teamid, action, mp.name AS map FROM map_vetoes v JOIN maps mp USING (mapid) ORDER BY step")
+    assert v["action"].tolist() == ["removed", "removed", "picked", "picked", "removed", "removed", "leftover"]
+    assert v["map"].tolist()[2:4] == ["Nuke", "Mirage"] and v["teamid"].tolist()[2:4] == [metiz, k27]
+    mm = db.frame("SELECT number, start_ct, coalesce(picked_by, 0) AS picked_by FROM match_maps ORDER BY number")
+    assert mm.values.tolist() == [[1, k27, metiz], [2, metiz, k27], [3, metiz, 0]]   # Cache: the decider
+
+
+def test_overview_and_economy_pages_are_stored(db):
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pages = {url: load(OVERVIEW), pipeline.economy_url(url): load(ECONOMY)}   # Mirage / Cache pages: not served
+    assert len(db.mapstats_todo("overview")) == 3 and len(db.mapstats_todo("economy")) == 3
+
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher(pages), "overview", give_up_after=99) == (1, 2)
+    assert db.frame("SELECT count(*) AS n FROM map_player_stats")["n"][0] == 30
+    assert db.frame("SELECT count(*) AS n FROM map_headshots")["n"][0] == 10
+    rounds = db.frame("SELECT round, half, winnerid, winner_side, win_type FROM map_rounds ORDER BY round")
+    assert len(rounds) == 24 and rounds["winnerid"].tolist()[:2] == [m.team2.team_id] * 2 and rounds["win_type"].tolist()[1] == "bomb"
+    qw = db.frame("SELECT s.name AS side, k, hs, ok, od, td, mk, kast, rating, teamid FROM map_player_stats "
+                  "JOIN sides s USING (sideid) WHERE playerid = 24725 ORDER BY sideid").set_index("side")
+    assert qw.loc["total", ["k", "hs", "ok", "od", "td", "mk", "kast", "rating"]].tolist() == [22, 15, 2, 3, 5, 6, 79.2, 1.45]
+    assert qw.loc["total", "teamid"] == m.team1.team_id and qw.loc["ct", "k"] + qw.loc["t", "k"] == 22
+    pg = db.frame("SELECT kind, parser_version, length(html_gz) AS size FROM mapstats_pages")
+    assert pg.values.tolist()[0][:2] == ["overview", 1] and pg["size"][0] > 1000      # archived for re-reads
+    assert [t[1] for t in db.mapstats_todo("overview")] == []                        # the other two wait after failing
+    assert db.frame("SELECT kind, attempts FROM mapstats_page_status ORDER BY mapstatsid")["attempts"].tolist() == [1, 1]
+
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher(pages), "economy", give_up_after=99) == (1, 2)
+    eco = db.frame("SELECT round, teamid, side, equipment, buy, won FROM map_round_economy ORDER BY round, teamid")
+    assert len(eco) == 48 and eco["won"].sum() == 24
+    assert eco[eco["round"] == 1].sort_values("teamid")["buy"].tolist() == ["pistol", "pistol"]
+    assert eco[(eco["round"] == 1) & (eco["teamid"] == m.team1.team_id)][["side", "equipment", "won"]].values.tolist() == [["ct", 4000, False]]
+    cov = db.mapstats_coverage()
+    assert (cov["maps"], cov["overview_read"], cov["economy_read"], cov["maps_with_rounds"], cov["pages_failing"],
+            cov["maps_with_start_side"], cov["matches_with_veto"]) == (3, 1, 1, 1, 4, 3, 1)
+
+
+def test_economy_page_must_add_up_to_the_score(db):
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.economy_url(pipeline.HLTV + nuke.mapstats_url)
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(load(ECONOMY), "html.parser")
+    soup.select("table.equipment-categories")[-1].decompose()                  # half-loaded: the second half is missing
+    html = str(soup)
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: html}), "economy", give_up_after=99) == (0, 3)
+    assert db.frame("SELECT count(*) AS n FROM map_round_economy")["n"][0] == 0
+    assert "rounds on the economy page" in db.frame("SELECT last_error FROM mapstats_page_status WHERE mapstatsid = %(s)s",
+                                                     {"s": nuke.mapstats_id})["last_error"][0]
+
+
+def test_archived_pages_are_reread_by_a_newer_parser(db, monkeypatch):
+    from conftest import FakeFetcher
+
+    from hltv_scraper import parsers, pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_rounds")                               # pretend the old parser missed them
+    monkeypatch.setattr(parsers, "MAPSTATS_VERSION", 2)
+    assert nuke.mapstats_id in [t[1] for t in db.mapstats_todo("overview")]   # read by an older version: due again
+    assert pipeline.reparse_mapstats(db, "overview") == (1, 0)                 # from the archive, no network
+    assert db.frame("SELECT count(*) AS n FROM map_rounds")["n"][0] == 24
+    assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
+    assert db.frame("SELECT parser_version FROM mapstats_pages")["parser_version"].tolist() == [2]

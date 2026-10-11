@@ -240,6 +240,14 @@ db.query("winrate", teamid=9565, mapid=None, opponentid=None, months=6)
 
 Every scan also fills these extras (they never fail a scan):
 
+- **`map_player_stats`**: per player and side (total / CT / T) from the map-stats scoreboard:
+  kills, headshots, assists, flash assists, deaths, traded deaths, opening kills / deaths,
+  multi-kill rounds, clutches, KAST, ADR, round swing, rating, and HLTV's eco-adjusted numbers.
+- **`map_rounds`**: every round: half, winner, winner's side, how it was won (elimination,
+  bomb, defuse, time). **`map_round_economy`**: each team's round start equipment value, buy
+  type (pistol / eco / half_buy / full_buy) and whether it won the round (economy page).
+- **`map_vetoes`** and `match_maps.start_ct` / `picked_by`: the veto in order, who picked each
+  map and who started it on CT (match page; re-extracted from the archive for every stored match).
 - **`map_headshots`**: kills and headshot kills per player and map from the map-stats pages,
   for every stored match, newest first; up to 400 pages and 10 minutes per scan. Failed pages are retried (1 h, then doubling up to daily), never dropped; each scan logs the coverage.
 - **`player_roles`**: IGL / AWPer / ... for every player seen in the last 90 days, from

@@ -21,7 +21,7 @@ SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
     "matches", "player_stats", "fantasy_overview", "fantasies", "scrape_queue",
-    "data_issues", "upcoming_matches", "player_roles", "player_weapon_kills",
+    "data_issues", "upcoming_matches", "player_roles", "player_weapon_kills", "map_vetoes", "map_player_stats", "map_rounds", "map_round_economy",
 )
 
 
@@ -243,12 +243,20 @@ class Database:
             if match.maps:
                 execute_values(
                     cur,
-                    "INSERT INTO match_maps (matchid, number, mapid, mapstatsid, url) VALUES %s",
-                    [(match.match_id, m.number, self._map_id(cur, m.map), m.mapstats_id, m.mapstats_url)
-                     for m in match.maps],
+                    "INSERT INTO match_maps (matchid, number, mapid, mapstatsid, url, start_ct, picked_by) VALUES %s",
+                    [(match.match_id, m.number, self._map_id(cur, m.map), m.mapstats_id, m.mapstats_url,
+                      m.start_ct, m.picked_by) for m in match.maps],
                 )
-                # (re)saved match: its map-stats pages without headshots are worth trying right away
-                cur.execute("UPDATE mapstats_status SET not_before = NULL WHERE mapstatsid = ANY(%s)",
+            cur.execute("DELETE FROM map_vetoes WHERE matchid = %s", (match.match_id,))
+            if match.vetoes:
+                execute_values(
+                    cur,
+                    "INSERT INTO map_vetoes (matchid, step, teamid, action, mapid) VALUES %s",
+                    [(match.match_id, v.step, v.team_id, v.action, self._map_id(cur, v.map)) for v in match.vetoes],
+                )
+            if match.maps:
+                # (re)saved match: its map-stats pages not stored yet are worth trying right away
+                cur.execute("UPDATE mapstats_page_status SET not_before = NULL WHERE mapstatsid = ANY(%s)",
                             ([m.mapstats_id for m in match.maps if m.mapstats_id],))
 
     # -- headshots (map-stats pages) ----------------------------------------------
@@ -266,7 +274,7 @@ class Database:
                    FROM match_maps mm
                    JOIN match_overview mo USING (matchid)
                    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid
-                   LEFT JOIN mapstats_status st ON st.mapstatsid = mm.mapstatsid
+                   LEFT JOIN mapstats_page_status st ON st.mapstatsid = mm.mapstatsid AND st.kind = 'overview'
                    WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
                      AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
                      AND (st.not_before IS NULL OR st.not_before <= now())
@@ -293,7 +301,7 @@ class Database:
                    FROM match_overview mo
                    LEFT JOIN match_maps mm USING (matchid)
                    LEFT JOIN (SELECT DISTINCT mapstatsid FROM map_headshots) h ON h.mapstatsid = mm.mapstatsid
-                   LEFT JOIN mapstats_status st ON st.mapstatsid = mm.mapstatsid"""
+                   LEFT JOIN mapstats_page_status st ON st.mapstatsid = mm.mapstatsid AND st.kind = 'overview'"""
             )
             row = cur.fetchone()
         self.con.commit()
@@ -316,19 +324,174 @@ class Database:
                 "INSERT INTO map_headshots (mapstatsid, matchid, playerid, k, hs) VALUES %s",
                 [(mapstats_id, match_id, r.player_id, r.k, r.hs) for r in rows],
             )
-            cur.execute("DELETE FROM mapstats_status WHERE mapstatsid = %s", (mapstats_id,))
+            cur.execute("DELETE FROM mapstats_page_status WHERE mapstatsid = %s AND kind = 'overview'", (mapstats_id,))
 
     def mark_headshots_failed(self, mapstats_id: int, error: str, minutes: float = 60) -> None:
+        self.mark_mapstats_failed(mapstats_id, "overview", error, minutes)
+
+    # -- map-stats pages: scoreboard detail + round history ("overview"), economy ----------
+
+    MAPSTATS_KINDS = ("overview", "economy")
+
+    def mapstats_todo(self, kind: str, limit: int = 80, days: int | None = None, oldest_first: bool = False,
+                      shard: tuple[int, int] | None = None) -> list[tuple]:
+        """Played maps whose ``kind`` page is not read yet (or was read by an older parser), newest
+        first: (matchid, mapstatsid, url, mapid). Failed pages come back after their wait."""
+        from .parsers import MAPSTATS_VERSION
+
+        index, count = shard or (0, 1)
+        order = "ASC" if oldest_first else "DESC"
+        with self.con.cursor() as cur:
+            cur.execute(
+                f"""SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
+                   FROM match_maps mm
+                   JOIN match_overview mo USING (matchid)
+                   LEFT JOIN mapstats_pages pg ON pg.mapstatsid = mm.mapstatsid AND pg.kind = %s
+                   LEFT JOIN mapstats_page_status st ON st.mapstatsid = mm.mapstatsid AND st.kind = %s
+                   WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL
+                     AND (pg.mapstatsid IS NULL OR pg.parser_version < %s)
+                     AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
+                     AND (st.not_before IS NULL OR st.not_before <= now())
+                     AND mm.mapstatsid %% %s = %s
+                   GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
+                   ORDER BY mo.date {order}, mm.matchid {order}, mm.mapstatsid
+                   LIMIT %s""",
+                (kind, kind, MAPSTATS_VERSION, days, days, count, index, limit),
+            )
+            rows = cur.fetchall()
+        self.con.commit()
+        return rows
+
+    def map_rounds_played(self, match_id: int, map_id: int) -> int | None:
+        """Rounds played on one map: both teams' scores from the match page."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT sum(score) FROM matches WHERE matchid = %s AND mapid = %s AND sideid = %s",
+                        (match_id, map_id, SIDE_IDS["total"]))
+            row = cur.fetchone()
+        self.con.commit()
+        return int(row[0]) if row and row[0] is not None else None
+
+    def match_teams(self, match_id: int) -> dict[str, int]:
+        """The two teams of a stored match: name -> teamid."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT DISTINCT t.name, t.teamid FROM matches m JOIN teams t USING (teamid) "
+                        "WHERE m.matchid = %s AND m.mapid = 0", (match_id,))
+            rows = cur.fetchall()
+        self.con.commit()
+        return {name: tid for name, tid in rows}
+
+    @staticmethod
+    def _team_lookup(teams: dict[str, int]):
+        from .props.grade import opponent_fit
+
+        def find(name: str) -> int | None:
+            if name in teams:
+                return teams[name]
+            best = max(teams.items(), key=lambda kv: opponent_fit(name, kv[0]), default=(None, None))
+            return best[1] if best[0] is not None and opponent_fit(name, best[0]) > 0 else None
+        return find
+
+    def save_mapstats_overview(self, match_id: int, mapstats_id: int, detail, html: str | None = None) -> None:
+        """The scoreboard detail (every side) and the round history of one map, plus its headshots
+        (map_headshots, what the grader reads) and the archived page."""
+        from .parsers import MAPSTATS_VERSION
+
+        team_of = self._team_lookup(self.match_teams(match_id))
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM map_headshots WHERE mapstatsid = %s", (mapstats_id,))
+            execute_values(cur, "INSERT INTO map_headshots (mapstatsid, matchid, playerid, k, hs) VALUES %s",
+                           [(mapstats_id, match_id, r.player_id, r.k, r.hs) for r in detail.headshots])
+            cur.execute("DELETE FROM map_player_stats WHERE mapstatsid = %s", (mapstats_id,))
+            execute_values(
+                cur,
+                "INSERT INTO map_player_stats (mapstatsid, matchid, playerid, teamid, sideid, k, hs, a, fa, d, td, ok, od, "
+                "mk, clutches, kast, adr, swing, rating, ek, ehs, ed, etd, eok, eod, ekast, eadr) VALUES %s",
+                [(mapstats_id, match_id, p.player_id, team_of(p.team), SIDE_IDS[p.side], p.k, p.hs, p.a, p.fa, p.d,
+                  p.td, p.ok, p.od, p.mk, p.clutches, p.kast, p.adr, p.swing, p.rating, p.ek, p.ehs, p.ed, p.etd,
+                  p.eok, p.eod, p.ekast, p.eadr) for p in detail.players],
+            )
+            cur.execute("DELETE FROM map_rounds WHERE mapstatsid = %s", (mapstats_id,))
+            rounds = [(mapstats_id, match_id, r.round, r.half, team_of(r.winner), r.winner_side, r.win_type)
+                      for r in detail.rounds]
+            if any(r[4] is None for r in rounds):
+                raise ValueError("round history names a team that is not in the match")
+            if rounds:
+                execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, "
+                                    "win_type) VALUES %s", rounds)
+            self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, MAPSTATS_VERSION, html)
+
+    def save_economy(self, match_id: int, mapstats_id: int, rows, html: str | None = None) -> None:
+        from .parsers import MAPSTATS_VERSION
+
+        team_of = self._team_lookup(self.match_teams(match_id))
+        values = [(mapstats_id, match_id, r.round, r.half, team_of(r.team), r.side, r.equipment, r.buy, r.won) for r in rows]
+        if any(v[4] is None for v in values):
+            raise ValueError("economy page names a team that is not in the match")
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM map_round_economy WHERE mapstatsid = %s", (mapstats_id,))
+            execute_values(cur, "INSERT INTO map_round_economy (mapstatsid, matchid, round, half, teamid, side, equipment, "
+                                "buy, won) VALUES %s", values)
+            self._mark_mapstats_page(cur, mapstats_id, "economy", match_id, MAPSTATS_VERSION, html)
+
+    @staticmethod
+    def _mark_mapstats_page(cur, mapstats_id: int, kind: str, match_id: int, version: int, html: str | None) -> None:
+        cur.execute(
+            "INSERT INTO mapstats_pages (mapstatsid, kind, matchid, parser_version, html_gz) VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (mapstatsid, kind) DO UPDATE SET parser_version = EXCLUDED.parser_version, "
+            "fetched_at = CASE WHEN EXCLUDED.html_gz IS NULL THEN mapstats_pages.fetched_at ELSE now() END, "
+            "html_gz = coalesce(EXCLUDED.html_gz, mapstats_pages.html_gz)",
+            (mapstats_id, kind, match_id, version, gzip.compress(html.encode("utf-8")) if html else None),
+        )
+        cur.execute("DELETE FROM mapstats_page_status WHERE mapstatsid = %s AND kind = %s", (mapstats_id, kind))
+
+    def mark_mapstats_failed(self, mapstats_id: int, kind: str, error: str, minutes: float = 60) -> None:
         """Retry later: 1 h after the first failure, doubling each time up to once a day - never dropped."""
         with self.con, self.con.cursor() as cur:
             cur.execute(
-                "INSERT INTO mapstats_status (mapstatsid, attempts, last_error, not_before) "
-                "VALUES (%s, 1, %s, now() + make_interval(mins => %s)) "
-                "ON CONFLICT (mapstatsid) DO UPDATE SET attempts = mapstats_status.attempts + 1, "
+                "INSERT INTO mapstats_page_status (mapstatsid, kind, attempts, last_error, not_before) "
+                "VALUES (%s, %s, 1, %s, now() + make_interval(mins => %s)) "
+                "ON CONFLICT (mapstatsid, kind) DO UPDATE SET attempts = mapstats_page_status.attempts + 1, "
                 "last_error = EXCLUDED.last_error, updated_at = now(), "
-                "not_before = now() + least(%s * power(2, mapstats_status.attempts), 1440) * interval '1 minute'",
-                (mapstats_id, error[:500], minutes, minutes),
+                "not_before = now() + least(%s * power(2, mapstats_page_status.attempts), 1440) * interval '1 minute'",
+                (mapstats_id, kind, error[:500], minutes, minutes),
             )
+
+    def archived_mapstats(self, kind: str, batch: int = 50):
+        """(matchid, mapstatsid, html) of archived pages read by an older parser version, in batches."""
+        from .parsers import MAPSTATS_VERSION
+
+        with self.con.cursor() as cur:
+            cur.execute("SELECT mapstatsid FROM mapstats_pages WHERE kind = %s AND html_gz IS NOT NULL "
+                        "AND parser_version < %s ORDER BY mapstatsid", (kind, MAPSTATS_VERSION))
+            ids = [r[0] for r in cur.fetchall()]
+        self.con.commit()
+        for i in range(0, len(ids), batch):
+            with self.con.cursor() as cur:
+                cur.execute("SELECT matchid, mapstatsid, html_gz FROM mapstats_pages WHERE kind = %s AND mapstatsid = ANY(%s) "
+                            "ORDER BY mapstatsid", (kind, ids[i:i + batch]))
+                rows = cur.fetchall()
+            self.con.commit()
+            for match_id, sid, blob in rows:
+                yield match_id, sid, gzip.decompress(bytes(blob)).decode("utf-8")
+
+    def mapstats_coverage(self) -> dict:
+        """How complete the map-stats data is: maps, maps with each page kind, failing pages."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                """SELECT (SELECT count(*) FROM match_maps WHERE mapstatsid IS NOT NULL),
+                          (SELECT count(*) FROM mapstats_pages WHERE kind = 'overview'),
+                          (SELECT count(*) FROM mapstats_pages WHERE kind = 'economy'),
+                          (SELECT count(DISTINCT mapstatsid) FROM map_headshots),
+                          (SELECT count(DISTINCT mapstatsid) FROM map_rounds),
+                          (SELECT count(*) FROM mapstats_page_status WHERE attempts > 0),
+                          (SELECT count(*) FROM match_maps WHERE start_ct IS NOT NULL),
+                          (SELECT count(DISTINCT matchid) FROM map_vetoes)"""
+            )
+            row = cur.fetchone()
+        self.con.commit()
+        keys = ("maps", "overview_read", "economy_read", "maps_with_headshots", "maps_with_rounds", "pages_failing",
+                "maps_with_start_side", "matches_with_veto")
+        return dict(zip(keys, row))
 
     # -- roles (Liquipedia) and weapon kills (HLTV weapon pages) --------------------
 
@@ -436,7 +599,19 @@ class Database:
 
     # -- PrizePicks / Underdog lines (props workflow) for CS2 Scout --------------------
 
-    def save_props(self, lines: pd.DataFrame, grades: pd.DataFrame | None, status: dict | None) -> None:
+    def props_writer_active(self, writer: str, minutes: float) -> bool:
+        """Has ``writer`` saved props within the last ``minutes``?"""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT max(checked_at) FROM prop_status WHERE writer = %s", (writer,))
+            row = cur.fetchone()
+        self.con.commit()
+        if not row or row[0] is None:
+            return False
+        from datetime import datetime, timezone
+        return (datetime.now(timezone.utc) - row[0]).total_seconds() < minutes * 60
+
+    def save_props(self, lines: pd.DataFrame, grades: pd.DataFrame | None, status: dict | None,
+                   writer: str = "github") -> None:
         """Replace the stored board, grades and per-book status in one transaction (readers never
         see a half-written board). ``start_time`` columns must already be timezone-aware."""
         def val(v):
@@ -467,9 +642,9 @@ class Database:
                                    rows(grades.reindex(columns=grade_cols), grade_cols))
             if status:
                 cur.execute("DELETE FROM prop_status")
-                execute_values(cur, "INSERT INTO prop_status (book, ok, lines, source, error, checked_at, last_ok) VALUES %s",
+                execute_values(cur, "INSERT INTO prop_status (book, ok, lines, source, error, checked_at, last_ok, writer) VALUES %s",
                                [(book, bool(s.get("ok")), s.get("lines"), s.get("source") or None, s.get("error") or None,
-                                 s.get("checked_at") or None, s.get("last_ok") or None)
+                                 s.get("checked_at") or None, s.get("last_ok") or None, writer)
                                 for book, s in status.items()])
 
     # -- scrape queue & raw page archive ---------------------------------------

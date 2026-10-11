@@ -130,9 +130,9 @@ def test_parse_number(raw, expected):
 
 def test_match_map_order_and_mapstats_ids(match):
     from hltv_scraper.models import MapPlayed
-    assert match.maps == [
-        MapPlayed("Overpass", 1, 231120, "/stats/matches/mapstatsid/231120/tyloo-vs-9z"),
-        MapPlayed("Inferno", 2, 231123, "/stats/matches/mapstatsid/231123/9z-vs-tyloo"),
+    assert match.maps == [   # start_ct: TYLOO started Overpass on CT, 9z Inferno; no veto box on this page
+        MapPlayed("Overpass", 1, 231120, "/stats/matches/mapstatsid/231120/tyloo-vs-9z", start_ct=match.team1.team_id),
+        MapPlayed("Inferno", 2, 231123, "/stats/matches/mapstatsid/231123/9z-vs-tyloo", start_ct=match.team2.team_id),
     ]
 
 

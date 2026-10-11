@@ -106,6 +106,8 @@ class MapPlayed:
     number: int
     mapstats_id: int | None = None
     mapstats_url: str | None = None
+    start_ct: int | None = None    # team that started the map on the CT side
+    picked_by: int | None = None   # team that picked the map in the veto (None: decider / unknown)
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,88 @@ class MapHeadshots:
     player_id: int
     k: int
     hs: int
+
+
+@dataclass(frozen=True)
+class VetoStep:
+    """One step of the map veto on the match page ("3. Metizport picked Nuke")."""
+
+    step: int
+    team_id: int | None   # None: "was left over" (the decider)
+    action: str           # removed | picked | leftover
+    map: str
+
+
+@dataclass(frozen=True)
+class MapPlayerStat:
+    """One player's line on a map-stats scoreboard, for one side (total, ct or t).
+
+    From the map-stats page: opening kills / deaths, multi-kill rounds, clutches won, assists
+    with flash assists, deaths with traded deaths, KAST, ADR, round swing and rating, plus the
+    eco-adjusted kills / deaths / KAST / ADR HLTV shows next to them. Missing columns are None.
+    """
+
+    player_id: int
+    team: str
+    side: str
+    k: int
+    hs: int
+    a: int | None = None
+    fa: int | None = None
+    d: int | None = None
+    td: int | None = None
+    ok: int | None = None
+    od: int | None = None
+    mk: int | None = None
+    clutches: int | None = None
+    kast: float | None = None
+    adr: float | None = None
+    swing: float | None = None
+    rating: float | None = None
+    ek: int | None = None
+    ehs: int | None = None
+    ed: int | None = None
+    etd: int | None = None
+    eok: int | None = None
+    eod: int | None = None
+    ekast: float | None = None
+    eadr: float | None = None
+
+
+@dataclass(frozen=True)
+class MapRound:
+    """One round of a map: who won it, on which side and how (map-stats round history)."""
+
+    round: int
+    half: int
+    winner: str        # team name as shown
+    winner_side: str   # ct | t
+    win_type: str      # elimination | bomb | defuse | time
+
+
+@dataclass(frozen=True)
+class RoundEconomy:
+    """One team's round start equipment on one round (map-stats economy page)."""
+
+    round: int
+    half: int
+    team: str
+    side: str          # ct | t
+    equipment: int
+    buy: str           # pistol | eco | half_buy | full_buy
+    won: bool
+
+
+@dataclass
+class MapDetail:
+    """Everything read from a map-stats overview page."""
+
+    players: list[MapPlayerStat] = field(default_factory=list)
+    rounds: list[MapRound] = field(default_factory=list)
+
+    @property
+    def headshots(self) -> list[MapHeadshots]:
+        return [MapHeadshots(p.player_id, p.k, p.hs) for p in self.players if p.side == "total"]
 
 
 @dataclass
@@ -130,6 +214,7 @@ class Match:
     maps: list[MapPlayed] = field(default_factory=list)  # played maps in veto order
     forfeited_maps: int = 0  # maps awarded by forfeit ("Default" on HLTV): count in the series score only
     lan: bool | None = None  # "Best of 3 (LAN)" / "(Online)" on the match page; None when not shown
+    vetoes: list[VetoStep] = field(default_factory=list)  # the map veto, in order
 
 
 @dataclass(frozen=True)

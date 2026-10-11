@@ -253,7 +253,7 @@ def test_map_order_and_headshots(db):
     stored, failed = pipeline.scrape_headshots(db, lambda: FakeFetcher(pages), days=100000)
     assert (stored, failed) == (1, 1)
     assert count(db, "map_headshots") == 10
-    assert db.frame("SELECT attempts FROM mapstats_status")["attempts"].tolist() == [1]
+    assert db.frame("SELECT attempts FROM mapstats_page_status")["attempts"].tolist() == [1]
     db.save_match(seeded(db))  # a re-save keeps map order and stored headshots
     assert count(db, "match_maps") == 2 and count(db, "map_headshots") == 10
 
@@ -278,10 +278,10 @@ def test_failed_headshot_pages_are_never_dropped(db):
     for _ in range(8):
         db.mark_headshots_failed(sid, "blocked")
     assert sid not in [t[1] for t in db.headshots_todo()]  # waiting (at most a day)
-    wait = db.frame("SELECT not_before - now() AS w FROM mapstats_status")["w"][0]
+    wait = db.frame("SELECT not_before - now() AS w FROM mapstats_page_status")["w"][0]
     assert wait.total_seconds() <= 86400 + 5
     with db.con, db.con.cursor() as cur:
-        cur.execute("UPDATE mapstats_status SET not_before = now() - interval '1 minute'")
+        cur.execute("UPDATE mapstats_page_status SET not_before = now() - interval '1 minute'")
     assert sid in [t[1] for t in db.headshots_todo()]  # back after its wait, even after 8 failures
     cov = db.headshot_coverage()
     assert (cov["matches"], cov["matches_without_maps"], cov["maps"], cov["maps_with_headshots"],

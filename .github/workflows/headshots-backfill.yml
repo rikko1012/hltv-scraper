@@ -1,8 +1,10 @@
-# One-off catch-up of headshot data for every stored match: N machines read the map-stats
-# pages that have no headshots yet, oldest matches first (the scheduled scans read the
-# newest first, so the two meet in the middle without doing the same pages). Each machine
-# takes its own share (mapstatsid % N) and has its own FlareSolverr. Pages that fail are
-# retried later by the scans - never dropped.
+# One-off catch-up of map-stats data for every stored match: N machines read the pages not
+# stored yet (overview = scoreboard detail with headshots, opening kills, traded deaths, KAST,
+# ADR, rating per side + the round history; economy = round start equipment per team and
+# round), oldest matches first (the scheduled scans read the newest first, so the two meet in
+# the middle without doing the same pages). Each machine takes its own share (mapstatsid % N)
+# and has its own FlareSolverr. Pages that fail are retried later by the scans - never dropped.
+# Cheaper for a big backlog: the Railway worker (README, "Always-on worker").
 name: headshots-backfill
 
 on:
@@ -14,6 +16,9 @@ on:
       minutes:
         description: "Minutes of reading per machine"
         default: "110"
+      kind:
+        description: "Pages: all, overview or economy"
+        default: "all"
 
 permissions:
   contents: read
@@ -57,7 +62,7 @@ jobs:
         run: pip install -q "scrapling[fetchers]" && scrapling install
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
-      - name: Read headshots, shard ${{ matrix.shard }}
+      - name: Read map-stats pages, shard ${{ matrix.shard }}
         run: |
-          hltv-scraper headshots --browser auto --timeout 90 --oldest-first \
+          hltv-scraper mapstats --kind "${{ inputs.kind }}" --browser auto --timeout 90 --oldest-first \
             --shard "${{ matrix.shard }}" --minutes "${{ inputs.minutes }}"

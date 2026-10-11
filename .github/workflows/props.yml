@@ -143,7 +143,8 @@ jobs:
         # prop_lines, prop_grades and prop_status, which CS2 Scout reads like the HLTV data
         id: db
         if: always() && steps.save.outcome == 'success' && env.EXTERNAL_DSN != ''
-        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York
+        # the always-on worker (README) saves every 2 minutes: while it does, leave its copy alone
+        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York --unless-worker-active 20
 
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
