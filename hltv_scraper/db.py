@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import os
 import re
 import time
 import uuid
+from collections import deque
 from configparser import ConfigParser
 from datetime import date
 from importlib import resources
@@ -94,22 +96,59 @@ class Database:
 
     # -- schema --------------------------------------------------------------
 
-    def init_schema(self, attempts: int = 5) -> list[str]:
-        """Create or update the tables (returns the repairs made to seeded tables, see below).
-        Every command runs this first, and its table changes wait for locks held by whatever else
-        is writing (a scan, a backfill shard); when Postgres breaks a deadlock by cancelling this
-        side, it is simply tried again."""
+    def init_schema(self, attempts: int = 5, force: bool = False) -> list[str]:
+        """Create or update the tables, and bring seeded tables in line with the schema (see
+        ``_repair_columns``; the repairs made are returned). Every command calls this first. The
+        statements lock every table for a moment, and commands start on many machines at once
+        (scan, props, backfill shards), so the update runs only when the schema file changed since
+        it last ran against this database - or with ``force`` (`hltv-scraper schema`). When Postgres
+        breaks a deadlock by cancelling this side, it is simply tried again."""
         schema = resources.files("hltv_scraper").joinpath("schema.sql").read_text()
+        digest = hashlib.sha256(schema.encode()).hexdigest()
         for attempt in range(1, attempts + 1):
             try:
                 with self.con, self.con.cursor() as cur:
-                    cur.execute(schema)
-                    return self._repair_columns(cur, schema)
+                    if not force and self._schema_current(cur, digest):
+                        return []
+                    notices: deque = deque()         # a plain list keeps the last 50 notices only
+                    self.con.notices, kept = notices, self.con.notices
+                    try:
+                        cur.execute(schema)
+                    finally:
+                        self.con.notices = kept
+                    trouble = any("WARNING" in n for n in notices)   # the schema file reports what it could not fix
+                    done, incomplete = self._repair_columns(cur, schema)
+                    if trouble or incomplete:
+                        log.warning("the schema update could not finish (see the warnings above): it runs again next time")
+                        return done
+                    stamp = self._schema_stamp(cur, digest)   # no ON CONFLICT: the table may still lack its key
+                    cur.execute("UPDATE scraper_state SET value = %s, updated_at = now() WHERE key = 'schema'", (stamp,))
+                    if cur.rowcount == 0:
+                        cur.execute("INSERT INTO scraper_state (key, value) VALUES ('schema', %s)", (stamp,))
+                    return done
             except psycopg2.errors.DeadlockDetected:
                 if attempt == attempts:
                     raise
                 log.warning("schema update deadlocked with another writer, trying again (%d/%d)", attempt, attempts)
                 time.sleep(2 * attempt)
+
+    @staticmethod
+    def _schema_stamp(cur, digest: str) -> str:
+        """The schema file's digest tied to this database (a copy of the rows into another
+        database, which may lack the table definitions, is not stamped)."""
+        cur.execute("SELECT oid FROM pg_database WHERE datname = current_database()")
+        return f"{digest}@{cur.fetchone()[0]}"
+
+    def _schema_current(self, cur, digest: str) -> bool:
+        cur.execute("SAVEPOINT stamp")
+        try:
+            cur.execute("SELECT value FROM scraper_state WHERE key = 'schema'")
+            row = cur.fetchone()
+        except psycopg2.errors.UndefinedTable:        # a new database
+            cur.execute("ROLLBACK TO SAVEPOINT stamp")
+            return False
+        cur.execute("RELEASE SAVEPOINT stamp")
+        return bool(row) and row[0] == self._schema_stamp(cur, digest)
 
     _COLUMNS_SQL = """
         SELECT c.relname, a.attname, a.attnum, format_type(a.atttypid, a.atttypmod),
@@ -120,13 +159,15 @@ class Database:
         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         WHERE n.nspname = %s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped"""
 
-    def _repair_columns(self, cur, schema: str) -> list[str]:
+    def _repair_columns(self, cur, schema: str) -> tuple[list[str], bool]:
         """A database seeded from a plain export (tables copied without their definitions) has the
         rows but may lack column defaults, NOT NULL rules and newer columns, and `CREATE TABLE IF
         NOT EXISTS` cannot add those to a table that exists. The schema is built once more in a
         scratch schema and every live table is brought in line with it: missing columns added,
         defaults restored (and the NULLs they left behind filled), NOT NULL restored where the rows
-        allow it. Returns a description of each change made."""
+        allow it. Returns a description of each change made and whether something could not be
+        repaired (left for a later run, after the rows were seen to)."""
+        incomplete = False
         cur.execute("SELECT current_schema()")
         live = cur.fetchone()[0]
         ref = f"ref_{uuid.uuid4().hex[:12]}"
@@ -169,10 +210,11 @@ class Database:
                 except psycopg2.errors.NotNullViolation:
                     cur.execute("ROLLBACK TO SAVEPOINT repair")
                     log.warning("column %s has empty values: NOT NULL could not be restored", ident)
+                    incomplete = True
                 cur.execute("RELEASE SAVEPOINT repair")
         for change in done:
             log.info("schema repaired: %s", change)
-        return done
+        return done, incomplete
 
     # -- reads ---------------------------------------------------------------
 

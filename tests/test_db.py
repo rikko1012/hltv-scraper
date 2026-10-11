@@ -326,11 +326,12 @@ def test_schema_replaces_table_copies_of_its_views(db):
     with db.con, db.con.cursor() as cur:
         cur.execute("DROP VIEW IF EXISTS player_awp; DROP VIEW IF EXISTS player_series")
         cur.execute("CREATE TABLE player_awp (playerid INT, awp_kills INT); CREATE TABLE player_series (playerid INT)")
+        cur.execute("DELETE FROM scraper_state WHERE key = 'schema'")   # rows copied into a new database: not stamped
     db.init_schema()
     kinds = db.frame("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = current_schema() "
                      "AND table_name IN ('player_awp', 'player_series') ORDER BY table_name")
     assert kinds["table_type"].tolist() == ["VIEW", "VIEW"]
-    db.init_schema()   # and again, without complaint
+    db.init_schema(force=True)   # and again, without complaint
 
 
 def test_schema_repairs_a_seeded_database_without_keys(db):
@@ -345,6 +346,7 @@ def test_schema_repairs_a_seeded_database_without_keys(db):
             cur.execute(stmt)
         cur.execute("INSERT INTO sides (sideid, name) VALUES (0, 'total')")          # an exact duplicate
         cur.execute("INSERT INTO scraper_state (key, value) VALUES ('k', 'a'), ('k', 'b')")   # conflicting rows
+        cur.execute("DELETE FROM scraper_state WHERE key = 'schema'")                 # a new database: not stamped
 
     def keyed():
         return set(db.frame("SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid "
@@ -385,18 +387,22 @@ def _deadlocking_connection(failures: int, calls: list):
     """A connection whose first ``failures`` statements are cancelled as the losing side of a deadlock."""
 
     class Cursor:
+        rowcount = 1
+
         def __enter__(self):
             return self
 
         def __exit__(self, *exc):
             return False
 
-        def execute(self, sql):
+        def execute(self, sql, params=None):
             calls.append(sql)
             if len(calls) <= failures:
                 raise psycopg2.errors.DeadlockDetected("deadlock detected")
 
     class Con:
+        notices = []
+
         def __enter__(self):
             return self
 
@@ -413,12 +419,14 @@ def test_schema_update_tried_again_after_a_deadlock(monkeypatch):
     """Postgres cancels one side of a deadlock between the schema update and a writer; the update is
     simply run again instead of failing the command."""
     monkeypatch.setattr("hltv_scraper.db.time.sleep", lambda s: None)
-    monkeypatch.setattr(Database, "_repair_columns", lambda self, cur, schema: [])   # needs a real database
+    monkeypatch.setattr(Database, "_repair_columns", lambda self, cur, schema: ([], False))   # these need a real database
+    monkeypatch.setattr(Database, "_schema_current", lambda self, cur, digest: False)
+    monkeypatch.setattr(Database, "_schema_stamp", staticmethod(lambda cur, digest: "stamp"))
     calls = []
     db = object.__new__(Database)
     db.con = _deadlocking_connection(1, calls)
     db.init_schema()
-    assert len(calls) == 2
+    assert len(calls) == 3                      # the schema (cancelled, then again) and the stamp
 
     calls.clear()
     db.con = _deadlocking_connection(99, calls)
@@ -438,6 +446,9 @@ def test_seeded_tables_get_their_column_rules_back(db):
         cur.execute("INSERT INTO scrape_queue (matchid, url) VALUES (7, 'u'), (8, 'v')")
         cur.execute("UPDATE scrape_queue SET status = 'done' WHERE matchid = 8")
     assert db.pending() == []                                      # status NULL: invisible
+    assert db.init_schema() == []                                  # the schema file has not changed: nothing runs
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM scraper_state WHERE key = 'schema'")   # like rows copied into a new database
     changes = db.init_schema()
     cols = db.frame("SELECT column_name, column_default, is_nullable FROM information_schema.columns "
                     "WHERE table_schema = current_schema() AND table_name = 'scrape_queue' "
@@ -447,4 +458,9 @@ def test_seeded_tables_get_their_column_rules_back(db):
     q = db.frame("SELECT matchid, status, attempts, found_at FROM scrape_queue ORDER BY matchid")
     assert q["status"].tolist() == ["pending", "done"] and q["attempts"].tolist() == [0, 0] and q["found_at"].notna().all()
     assert [r.match_id for r in db.pending()] == [7]
-    assert db.init_schema() == []                                  # nothing left to repair
+    assert db.init_schema() == []                                  # stamped: nothing runs again
+    with db.con, db.con.cursor() as cur:
+        cur.execute("ALTER TABLE scrape_queue DROP COLUMN found_at")
+    assert db.init_schema(force=True) == ["scrape_queue.found_at: column added",
+                                          "scrape_queue.found_at: NOT NULL restored"]   # `hltv-scraper schema`
+    assert db.init_schema(force=True) == []                        # nothing left to repair

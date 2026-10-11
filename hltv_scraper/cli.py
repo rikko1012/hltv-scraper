@@ -311,6 +311,15 @@ def cmd_check(args) -> int:
         return _report_health(db, args)
 
 
+def cmd_schema(args) -> int:
+    with _db(args) as db:
+        done = db.init_schema(force=True)
+        for change in done:
+            log.info("%s", change)
+        log.info("schema up to date (%d repairs)", len(done))
+    return 0
+
+
 def cmd_cito(args) -> int:
     from .sources.cito import CitoClient
 
@@ -779,6 +788,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--markdown", metavar="FILE", help="write a Markdown report of the problems (empty when healthy)")
     _db_args(p)
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("schema", help="create or update the tables now and repair seeded tables (every command "
+                                      "does this by itself when the schema file changed)")
+    _db_args(p)
+    p.set_defaults(func=cmd_schema)
 
     p = sub.add_parser("reparse", help="re-extract all data from archived match pages (no network)")
     p.add_argument("match_ids", nargs="*", type=int, help="only these matches (default: all)")
