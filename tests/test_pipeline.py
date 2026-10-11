@@ -45,6 +45,33 @@ def test_collect_results_stops_when_caught_up():
     assert fetcher.requested == [pipeline.results_url(0)]
 
 
+def newer_results():
+    """A results page from after an outage: two matches we have not seen, on top of the old page."""
+    return load("results.html").replace("/matches/2394892/", "/matches/2399992/").replace(
+        "/matches/2394890/", "/matches/2399990/")
+
+
+def test_scan_catches_up_on_matches_missed_during_an_outage(monkeypatch):
+    """After scans were down, the matches we have not stored fill the first results page and the
+    rest are on the next ones: the scan reads on until it reaches matches it already has."""
+    monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)   # the new match pages are not served: no retry waits
+    all_pages = pages(**{pipeline.results_url(0): newer_results(), pipeline.results_url(1): load("results.html")})
+    db = FakeDb()
+    ran, failed = pipeline.watch(db, lambda: FakeFetcher(all_pages), cycles=1, top=None, sleep=lambda s: None)
+    assert {2399992, 2399990, 2394892, 2394890} <= set(db.queue)
+
+    fetcher = FakeFetcher(all_pages)                     # caught up on page 1: page 2 is never asked for
+    todo = pipeline.collect_results(fetcher, None, known_ids={2394892, 2394890}, max_pages=pipeline.CATCH_UP_PAGES)
+    assert {r.match_id for r in todo} == {2399992, 2399990}
+    assert fetcher.requested == [pipeline.results_url(0), pipeline.results_url(1)]
+
+
+def test_an_older_results_page_failing_keeps_the_newer_ones():
+    fetcher = FakeFetcher(pages(**{pipeline.results_url(0): newer_results()}))   # page 1: blocked
+    todo = pipeline.collect_results(fetcher, None, known_ids=set(), max_pages=pipeline.CATCH_UP_PAGES)
+    assert {r.match_id for r in todo} == {2399992, 2399990}
+
+
 class FakeDb:
     def __init__(self, known=()):
         self.known = set(known)
@@ -222,8 +249,9 @@ def test_watch_picks_up_finished_live_match():
     assert 2398900 in {m.match_id for m in db.matches}
 
 
-def test_watch_blocked_schedule_does_not_stop_results():
+def test_watch_blocked_schedule_does_not_stop_results(monkeypatch):
     # seen live: Cloudflare blocked hltv.org/matches only; results and stats must still come in
+    monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)   # the BO1 page is not served: no retry waits
     all_pages = pages()
     del all_pages[pipeline.MATCHES_URL]
     db = FakeDb()

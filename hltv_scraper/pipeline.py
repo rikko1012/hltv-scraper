@@ -93,6 +93,13 @@ def relevant(result: Result, team_names: set[str] | None, known_ids: set[int]) -
     return result.team1.lower() in team_names and result.team2.lower() in team_names
 
 
+# Results pages a scan may read (100 matches each, every tier): it goes on to older pages only
+# while a page still has matches we have not stored, so a normal scan reads one or two pages and
+# a scan after an outage (database down, GitHub skipping schedules) catches up on up to about a
+# week of matches instead of losing whatever had dropped off the first page.
+CATCH_UP_PAGES = 10
+
+
 def collect_results(
     fetcher: Fetcher,
     team_names: set[str] | None,
@@ -109,7 +116,15 @@ def collect_results(
     todo: dict[int, Result] = {}
     page = 0
     while not max_pages or page < max_pages:
-        results = scrape_results_page(fetcher, page, start, end)
+        try:
+            results = scrape_results_page(fetcher, page, start, end)
+        except Exception as e:
+            if page == 0:
+                raise
+            # an older page failing (Cloudflare) must not throw away the newer ones already read;
+            # the next scan carries on from there
+            log.warning("results page %d failed (%s); keeping the %d matches found so far", page, _short(e), len(todo))
+            break
         page += 1
         if not results:
             break
@@ -768,7 +783,8 @@ def watch(
                             if just_finished:
                                 log.info("%d live matches just finished", db.enqueue(just_finished))
                             found = collect_results(fetcher, team_names,
-                                                    known | {r.match_id for r in just_finished}, max_pages=1)
+                                                    known | {r.match_id for r in just_finished},
+                                                    max_pages=CATCH_UP_PAGES)
                             if found:
                                 log.info("queued %d new results", db.enqueue(found))
                         except Exception as e:
