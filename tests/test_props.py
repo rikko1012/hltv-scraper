@@ -524,3 +524,33 @@ def test_props_db_gives_both_books_to_the_database(db, monkeypatch, tmp_path):
     assert db.frame("SELECT status, result, actual FROM prop_grades").values.tolist() == [["graded", "higher", 40]]
     assert db.frame("SELECT book, ok, coalesce(error, '-') AS e FROM prop_status ORDER BY book").values.tolist() == [
         ["prizepicks", True, "-"], ["underdog", False, "HTTP 503"]]
+
+
+def test_map_history_of_line_players(db):
+    """map-history: per series, maps in veto order with kills / headshots, Maps 1-2 and 1-3 totals as played;
+    found by name + the line's team (namesakes elsewhere left out)."""
+    from types import SimpleNamespace
+
+    from test_db import seeded
+
+    from datetime import date
+
+    from hltv_scraper.props.history import players_of, series_history
+
+    match = seeded(db)  # TYLOO vs 9z, 2026-06-08: two maps
+    tyloo = db.frame("SELECT DISTINCT p.name FROM players p JOIN player_stats ps USING (playerid) JOIN teams t USING (teamid) "
+                     "WHERE t.name = 'TYLOO'")["name"].tolist()
+    mapids = dict(db.frame("SELECT number, mapid FROM match_maps WHERE matchid = %(m)s", {"m": match.match_id}).values)
+    kills1 = db.map_kills(match.match_id, int(mapids[1]))
+    db.save_headshots(match.match_id, 231120, [SimpleNamespace(player_id=p, k=k, hs=k // 2) for p, k in kills1.items()])
+    lines = pd.DataFrame([{"player": tyloo[0].upper(), "team": "TYLOO", "maps": "1-3"},
+                          {"player": tyloo[0], "team": "Somebody Else", "maps": "1-3"},   # namesake: not found
+                          {"player": "x", "team": "TYLOO", "maps": "1-2"}])
+    players = players_of(lines)
+    assert len(players) == 2
+    h = series_history(db, players, months=12, today=date(2026, 6, 20))
+    assert len(h) == 1 and h.loc[0, "team"] == "TYLOO" and h.loc[0, "maps_played"] == 2
+    r = h.loc[0]
+    assert r["kills_1_3"] == r["k1"] + r["k2"] == r["kills_1_2"]     # a 2-map series: Maps 1-3 = the two maps played
+    assert r["hs1"] == r["k1"] // 2 and pd.isna(r["hs_1_3"])         # map 2 headshots not scraped: no headshot total
+    assert pd.isna(r["map3"]) and r["series"] in ("2-0", "0-2")

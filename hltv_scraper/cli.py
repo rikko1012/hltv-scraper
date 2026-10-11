@@ -575,6 +575,22 @@ def cmd_props_db(args) -> int:
     return 0
 
 
+def cmd_map_history(args) -> int:
+    """Per-series map history (Maps 1-2 / 1-3 totals as played) of every player with a logged line on --maps."""
+    from .props.history import players_of, series_history
+
+    lines = pd.read_csv(args.lines, dtype={"line_id": str})
+    players = players_of(lines, None if args.maps == "all" else args.maps)
+    log.info("%d players with %s lines", len(players), args.maps)
+    with _db(args) as db:
+        df = series_history(db, players, months=args.months)
+    found = df.groupby(["player", "team"]).size() if len(df) else pd.Series(dtype=int)
+    for p in players.itertuples(index=False):
+        log.info("%-12s %-16s %3d series", p.player, p.team, int(found.get((p.player, p.team), 0)))
+    _write(df, args.output)
+    return 0
+
+
 def cmd_grade(args) -> int:
     from datetime import timedelta
     from zoneinfo import ZoneInfo
@@ -781,6 +797,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tz", default="America/New_York", help="time zone of the files' start times (default America/New_York)")
     _db_args(p)
     p.set_defaults(func=cmd_props_db)
+
+    p = sub.add_parser("map-history", help="per-series map history (Maps 1-2 / 1-3 totals) of the players behind logged lines")
+    p.add_argument("lines", help="history.csv or graded.csv from the props workflow")
+    p.add_argument("--maps", default="1-3", help="the lines' maps: 1-3, 1-2, 1 ... or all (default 1-3)")
+    p.add_argument("--months", type=int, default=12, help="how far back (default 12)")
+    p.add_argument("--output", "-o")
+    _db_args(p)
+    p.set_defaults(func=cmd_map_history)
 
     p = sub.add_parser("grade", help="settle props from `props --history` against the scraped HLTV stats")
     p.add_argument("history", help="history.csv written by `props --history`")

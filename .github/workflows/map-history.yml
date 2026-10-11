@@ -1,0 +1,50 @@
+# Per-series map history (Map 1 / 2 / 3 kills and headshots, Maps 1-2 and Maps 1-3 totals as
+# played) of every player with a logged line on the chosen maps (props-data history.csv),
+# from the HLTV database. Saved as the "map-history" artifact.
+name: map-history
+
+on:
+  workflow_dispatch:
+    inputs:
+      maps:
+        description: "The lines' maps: 1-3, 1-2, 1 ... or all"
+        default: "1-3"
+      months:
+        description: "How many months back"
+        default: "12"
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+      MAPS: ${{ inputs.maps }}
+      MONTHS: ${{ inputs.months }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Export
+        run: |
+          mkdir -p out
+          git fetch --depth 1 origin props-data
+          git show origin/props-data:history.csv > out/lines.csv
+          hltv-scraper map-history out/lines.csv --maps "$MAPS" --months "$MONTHS" -o "out/map_history_${MAPS}.csv"
+          python - <<'PY'
+          import os, pandas as pd
+          maps = os.environ["MAPS"]
+          lines = pd.read_csv("out/lines.csv", dtype={"line_id": str})
+          lines = lines if maps == "all" else lines[lines["maps"].astype(str) == maps]
+          lines.to_csv(f"out/lines_{maps}.csv", index=False)
+          PY
+          rm out/lines.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-history
+          path: out/
