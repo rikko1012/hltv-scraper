@@ -1,0 +1,55 @@
+# Puts a backup (Actions -> backup, a release named backup-YYYY-MM-DD) into the database named
+# by the HLTV_DB_DSN secret - e.g. a fresh database on a new host. Everything in the database
+# is replaced by the backup. Scans wait while it runs.
+name: restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Backup to restore, e.g. backup-2026-10-11 (empty: the newest)"
+        default: ""
+      archives:
+        description: "Also restore the page archives when the backup has them (slow)"
+        default: "false"
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$HLTV_DB_DSN" ]; then echo "::error::The restore needs the HLTV_DB_DSN secret."; exit 1; fi
+      - name: PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+      - name: Restore
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep '^backup-' | sort -r | head -1)
+          fi
+          [ -n "$tag" ] || { echo "::error::no backup found"; exit 1; }
+          echo "Restoring $tag"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'hltv.dump'
+          pg_restore --no-owner --clean --if-exists --no-acl -d "$HLTV_DB_DSN" hltv.dump
+          if [ "${{ inputs.archives }}" = true ] && gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archives.dump'; then
+            pg_restore --no-owner --clean --if-exists --no-acl -d "$HLTV_DB_DSN" archives.dump
+          fi
+          psql "$HLTV_DB_DSN" -c "SELECT count(*) AS matches FROM match_overview" -c "SELECT count(*) AS maps_with_headshots FROM (SELECT DISTINCT mapstatsid FROM map_headshots) x"

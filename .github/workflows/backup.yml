@@ -1,0 +1,55 @@
+# Daily copy of the database to GitHub (a release named backup-YYYY-MM-DD), so a lost host never
+# means lost data: hltv.dump (everything but the page archives; restore.yml puts it back in
+# minutes) and, on Sundays, archives.dump (the archived match and map-stats pages, large; they
+# can also be fetched again). The last 10 backups are kept.
+name: backup
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      archives:
+        description: "Also save the page archives (large)"
+        default: "false"
+
+permissions:
+  contents: write
+
+env:
+  HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$HLTV_DB_DSN" ]; then echo "::error::The backup needs the HLTV_DB_DSN secret."; exit 1; fi
+      - name: PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+      - name: Dump
+        run: |
+          set -euo pipefail
+          tag="backup-$(date -u +%Y-%m-%d)"
+          pg_dump -Fc --no-owner --exclude-table-data=raw_pages --exclude-table-data=mapstats_pages \
+            -d "$HLTV_DB_DSN" -f hltv.dump
+          files="hltv.dump"
+          if [ "${{ inputs.archives }}" = true ] || [ "$(date -u +%u)" = 7 ]; then
+            pg_dump -Fc --no-owner -t raw_pages -t mapstats_pages -d "$HLTV_DB_DSN" -f archives.dump
+            files="$files archives.dump"
+          fi
+          ls -la *.dump
+          notes="Database backup $(date -u '+%Y-%m-%d %H:%M UTC'). Restore with the restore workflow (Actions -> restore -> Run)."
+          gh release delete "$tag" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" $files --title "Database backup $tag" --notes "$notes"
+      - name: Keep the last 10 backups
+        run: |
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep '^backup-' | sort -r | tail -n +11 \
+            | xargs -r -n1 -I{} gh release delete {} -y --cleanup-tag

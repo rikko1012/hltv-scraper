@@ -380,3 +380,11 @@ low (the defaults are deliberately gentle).
 ## License
 
 GPL-3.0, as a derivative of OldFella/hltv_scraper.
+
+## Backups
+
+The `backup` workflow copies the database to GitHub every day (a release named
+`backup-YYYY-MM-DD`: everything but the page archives; the archives too on Sundays). The last
+10 are kept. `restore` (Actions -> restore -> Run) puts the newest one, or a chosen one, into the
+database named by the `HLTV_DB_DSN` secret - a fresh database on a new host included.
+
