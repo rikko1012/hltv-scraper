@@ -246,6 +246,19 @@ CREATE TABLE IF NOT EXISTS weapons_status (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A copy of the database made with plain tables (2026-10-11: the Render database was seeded
+-- from an export) leaves tables where these views belong; the views replace them (they are
+-- calculated from the base tables, so nothing is lost).
+DO $$
+DECLARE v TEXT;
+BEGIN
+    FOREACH v IN ARRAY ARRAY['player_awp', 'player_series'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = v) THEN
+            EXECUTE format('DROP TABLE %I', v);
+        END IF;
+    END LOOP;
+END $$;
+
 -- One row per player: AWP kills and their share of all kills, plus the Liquipedia roles.
 CREATE OR REPLACE VIEW player_awp AS
 SELECT p.playerid, p.name AS nickname,

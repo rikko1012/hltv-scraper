@@ -316,3 +316,15 @@ def test_corrected_match_is_read_again(db):
     with db.con, db.con.cursor() as cur:
         cur.execute("UPDATE scrape_queue SET status = 'done', updated_at = now()")
     assert not db.requeue_for_correction(m1, "again")  # not twice within 6 hours
+
+
+def test_schema_replaces_table_copies_of_its_views(db):
+    """A database seeded from an export has plain tables where player_awp / player_series are views."""
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DROP VIEW IF EXISTS player_awp; DROP VIEW IF EXISTS player_series")
+        cur.execute("CREATE TABLE player_awp (playerid INT, awp_kills INT); CREATE TABLE player_series (playerid INT)")
+    db.init_schema()
+    kinds = db.frame("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = current_schema() "
+                     "AND table_name IN ('player_awp', 'player_series') ORDER BY table_name")
+    assert kinds["table_type"].tolist() == ["VIEW", "VIEW"]
+    db.init_schema()   # and again, without complaint
