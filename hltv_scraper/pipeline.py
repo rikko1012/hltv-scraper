@@ -244,6 +244,9 @@ class KillsMismatch(ValueError):
     """A map-stats page's kills differ from the stored match page."""
 
 
+REGULATION_ROUNDS = 24  # HLTV's economy page stops at regulation time: overtime rounds are not on it
+
+
 def economy_url(url: str) -> str:
     """The economy page of a map-stats page: /stats/matches/mapstatsid/ -> /stats/matches/economy/mapstatsid/."""
     return url.replace("/stats/matches/mapstatsid/", "/stats/matches/economy/mapstatsid/", 1)
@@ -293,7 +296,8 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
                     rows = parse_economy(html)
                     rounds = len({r.round for r in rows})
                     played = db.map_rounds_played(match_id, map_id)
-                    if played and rounds != played:
+                    overtime = rounds == REGULATION_ROUNDS and played > REGULATION_ROUNDS
+                    if played and rounds != played and not overtime:
                         raise ValueError(f"{rounds} rounds on the economy page, {played} on the match page")
                     db.save_economy(match_id, mapstats_id, rows, html)
                 stored += 1

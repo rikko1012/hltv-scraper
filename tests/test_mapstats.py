@@ -175,6 +175,27 @@ def test_economy_page_must_add_up_to_the_score(db):
                                                      {"s": nuke.mapstats_id})["last_error"][0]
 
 
+def test_economy_page_of_an_overtime_map_stops_at_regulation(db):
+    """HLTV's economy page lists the 24 regulation rounds only (the overtime rounds are on the
+    overview page), so 24 economy rounds on a map that went to overtime are complete, while a
+    page with fewer rounds than the score is still a half-loaded page."""
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.economy_url(pipeline.HLTV + nuke.mapstats_url)
+    with db.con, db.con.cursor() as cur:
+        mapid = db._map_id(cur, "Nuke")
+        cur.execute("UPDATE matches SET score = 16 WHERE matchid = %s AND mapid = %s AND sideid = 0 AND teamid = %s",
+                    (m.match_id, mapid, m.team1.team_id))
+        cur.execute("UPDATE matches SET score = 12 WHERE matchid = %s AND mapid = %s AND sideid = 0 AND teamid = %s",
+                    (m.match_id, mapid, m.team2.team_id))
+    assert db.map_rounds_played(m.match_id, mapid) == 28
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(ECONOMY)}), "economy", give_up_after=99) == (1, 2)
+    assert db.frame("SELECT count(DISTINCT round) AS n FROM map_round_economy")["n"][0] == 24
+
+
 def test_archived_pages_are_reread_by_a_newer_parser(db, monkeypatch):
     from conftest import FakeFetcher
 
