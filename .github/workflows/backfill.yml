@@ -23,6 +23,9 @@ on:
       top:
         description: "Matches between the top N ranked teams"
         default: "200"
+      requeue_missing:
+        description: "Also read again every stored match whose page is not archived (after a partial restore)"
+        default: "false"
 
 concurrency:
   group: watch
@@ -59,6 +62,9 @@ jobs:
       - run: pip install .
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Queue stored matches whose page is missing
+        if: inputs.requeue_missing == 'true'
+        run: hltv-scraper queue --requeue-missing
       - name: Queue every top-N match in the range
         run: |
           START=$(date -u -d "${{ inputs.months }} months ago" +%F)
