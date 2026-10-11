@@ -1,8 +1,10 @@
 # One-off history backfill, spread over several machines.
 #   1. list:   one job reads every results page in the date range and queues the top-N
 #              matches that aren't stored yet (fast: listing pages only)
-#   2. scrape: N machines scrape the queue in parallel; each takes its own share
-#              (match id % N) and has its own FlareSolverr + IP, so Cloudflare load is spread
+#   2. scrape: N machines scrape the queue in parallel; each takes its own share (a hash of
+#              the match id and N, so what a dead machine left behind spreads over every
+#              machine of the next run) and has its own FlareSolverr + IP, so Cloudflare load
+#              is spread
 #   3. check:  health check + alerts, like the scheduled scan
 # Writes straight to the HLTV_DB_DSN database. Runs in the same concurrency group as the
 # scheduled scan, which waits until the backfill is done.

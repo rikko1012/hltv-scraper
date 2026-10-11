@@ -3,8 +3,9 @@
 # ADR, rating per side + the round history; economy = round start equipment per team and
 # round), oldest matches first by default (the scheduled scans read the newest first, so the
 # two meet in the middle without doing the same pages), or newest first to refill the current
-# props window quickly. Each machine takes its own share (mapstatsid % N)
-# and has its own FlareSolverr. Pages that fail are retried later by the scans - never dropped.
+# props window quickly. Each machine takes its own share (a hash of the map-stats id and N, so
+# what a dead machine left behind spreads over every machine of the next run) and has its own
+# FlareSolverr. Pages that fail are retried later by the scans - never dropped.
 name: headshots-backfill
 
 on:

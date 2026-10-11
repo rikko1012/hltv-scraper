@@ -235,6 +235,10 @@ def test_queue_shards_split_without_overlap(db):
     shards = [{r.match_id for r in db.pending(shard=(i, 4))} for i in range(4)]
     assert sum(len(s) for s in shards) == 100 and len(set().union(*shards)) == 100
     assert len(db.pending()) == 100
+    # what one machine of eight left behind (it died) is spread over the machines of a run of four,
+    # not handed to a single one of them
+    eighth = {r.match_id for r in db.pending(shard=(1, 8))}
+    assert len(eighth) > 5 and len([s for s in shards if s & eighth]) > 1
 
 
 def test_map_order_and_headshots(db):

@@ -30,6 +30,12 @@ def _ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+# Which of n parallel machines takes a row: a hash of the id together with n, so that what one
+# machine of a run left behind (ids sharing one remainder) spreads over every machine of a later
+# run with another n instead of all landing on one of them. Parameters: (n, n, i).
+SHARD_SQL = "(hashtext({id}::text || '/' || %s::text) & 2147483647) %% %s = %s"
+
+
 SIDE_IDS = {"total": 0, "ct": 1, "t": 2}
 TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
@@ -393,12 +399,12 @@ class Database:
                        shard: tuple[int, int] | None = None) -> list[tuple]:
         """Played maps (every stored match, or the last ``days``) whose map-stats page is not stored
         yet, newest first: (matchid, mapstatsid, url, mapid). Failed pages come back after their
-        wait (``not_before``) - never dropped. ``shard=(i, n)``: only mapstatsid % n == i."""
+        wait (``not_before``) - never dropped. ``shard=(i, n)``: machine i of n (see SHARD_SQL)."""
         index, count = shard or (0, 1)
         order = "ASC" if oldest_first else "DESC"
         with self.con.cursor() as cur:
             cur.execute(
-                """SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
+                f"""SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
                    FROM match_maps mm
                    JOIN match_overview mo USING (matchid)
                    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid
@@ -406,11 +412,11 @@ class Database:
                    WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
                      AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
                      AND (st.not_before IS NULL OR st.not_before <= now())
-                     AND mm.mapstatsid %% %s = %s
+                     AND {SHARD_SQL.format(id="mm.mapstatsid")}
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
-                   ORDER BY mo.date {0}, mm.matchid {0}, mm.mapstatsid
-                   LIMIT %s""".format(order),
-                (days, days, count, index, limit),
+                   ORDER BY mo.date {order}, mm.matchid {order}, mm.mapstatsid
+                   LIMIT %s""",
+                (days, days, count, count, index, limit),
             )
             rows = cur.fetchall()
         self.con.commit()
@@ -480,11 +486,11 @@ class Database:
                      AND (pg.mapstatsid IS NULL OR pg.parser_version < %s)
                      AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
                      AND (st.not_before IS NULL OR st.not_before <= now())
-                     AND mm.mapstatsid %% %s = %s
+                     AND {SHARD_SQL.format(id="mm.mapstatsid")}
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
                    ORDER BY mo.date {order}, mm.matchid {order}, mm.mapstatsid
                    LIMIT %s""",
-                (kind, kind, MAPSTATS_VERSION, days, days, count, index, limit),
+                (kind, kind, MAPSTATS_VERSION, days, days, count, count, index, limit),
             )
             rows = cur.fetchall()
         self.con.commit()
@@ -834,14 +840,14 @@ class Database:
     def pending(self, max_attempts: int = 5, limit: int | None = None,
                 shard: tuple[int, int] | None = None) -> list[Result]:
         """Queued matches still to scrape, newest first (retrying earlier failures).
-        ``shard=(i, n)`` keeps only match ids with id % n == i, so n parallel scrapers split the queue."""
+        ``shard=(i, n)`` keeps machine i's share of n (see SHARD_SQL), so n parallel scrapers split the queue."""
         index, count = shard or (0, 1)
         with self.con.cursor() as cur:
             cur.execute(
                 "SELECT matchid, team1, score1, team2, score2, event, url, format FROM scrape_queue "
                 "WHERE status <> 'done' AND attempts < %s AND (not_before IS NULL OR not_before <= now()) "
-                "AND matchid %% %s = %s ORDER BY matchid DESC LIMIT %s",
-                (max_attempts, count, index, limit),
+                f"AND {SHARD_SQL.format(id='matchid')} ORDER BY matchid DESC LIMIT %s",
+                (max_attempts, count, count, index, limit),
             )
             return [Result(*row) for row in cur.fetchall()]
 
