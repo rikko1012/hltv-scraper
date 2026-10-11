@@ -19,8 +19,8 @@ on:
         description: "Its workflow name"
         default: ""
   schedule:
-    # Backup heartbeat, independent of the auto-repair routine (even hours :20):
-    # at odd hours, start a scan when the last one is overdue.
+    # Backup heartbeat, independent of the auto-repair routine (even hours :20): at odd
+    # hours, and after every report below, start a scan when the last one is overdue.
     - cron: "37 1-23/2 * * *"
 
 concurrency:
@@ -50,7 +50,10 @@ jobs:
             sleep 10
           done
       - name: Start a scan if the last one is overdue
-        if: github.event_name == 'schedule'
+        # Checked after every report, not only on this workflow's own schedule: GitHub skips
+        # scheduled runs for hours at times (2026-10-11: no scan between 12:40 and 15:01 UTC
+        # while this step waited for a schedule that never fired), and the reports keep coming
+        # from the hourly props runs.
         run: |
           last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow watch.yml --limit 1 --json createdAt,status \
                  --jq '.[0] | "\(.createdAt) \(.status)"' || true)
