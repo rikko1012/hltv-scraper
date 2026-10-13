@@ -114,6 +114,9 @@ jobs:
           before="${{ inputs.remaining }}"
           echo "pages left: $left (before this round: ${before:-not counted})"
           if [ "$left" -eq 0 ]; then echo "Every page is read."; exit 0; fi
+          # the tail is mostly pages HLTV refused, coming back one retry wait at a time: every scan
+          # reads up to 400 of each kind, so the chain stops instead of starting tiny rounds
+          if [ "$left" -le 400 ]; then echo "$left pages left - the scheduled scans read the rest."; exit 0; fi
           if [ -n "$before" ] && [ "$left" -ge "$before" ]; then
             echo "::warning::No progress this round ($left pages left) - the chain stops here."
             exit 0
