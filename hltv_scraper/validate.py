@@ -20,10 +20,11 @@ RETRY, ERROR, WARN = "retry", "error", "warn"
 
 # ERROR = physically impossible values only. Single CT/T halves cover a handful of rounds, so their
 # stats swing wildly (rating 7.89 and round swing +112.25 % on a one-round T half: Vitality vs OG,
-# Mirage, 2024-01-22) - the error bounds are deliberately loose, and "unusual" is only judged on
-# full-map totals, as a warning.
+# Mirage, 2024-01-22; rating 10.29 on a one-round CT half with 4 kills: NRG vs SKDC, Mirage,
+# 2025-10-25) - the error bounds are deliberately loose, and "unusual" is only judged on full-map
+# totals, as a warning.
 STAT_RANGES = {                  # impossible outside these, any side
-    "rating": (0.0, 10.0),
+    "rating": (0.0, 20.0),
     "adr": (0.0, 1000.0),
     "eadr": (0.0, 1000.0),
     "kast": (0.0, 100.0),
@@ -146,8 +147,8 @@ HEALTH_CHECKS = [
      "SELECT count(*) FROM scrape_queue WHERE status = 'failed' AND attempts < %(max_attempts)s"),
     (WARN, "stats_overdue", "finished matches whose statistics are still not published after 6 hours",
      "SELECT count(*) FROM scrape_queue WHERE status = 'waiting' AND found_at < now() - interval '6 hours'"),
-    (ERROR, "rating_outliers", "player rows with an impossible rating (below 0 or above 10)",
-     "SELECT count(*) FROM player_stats WHERE rating < 0 OR rating > 10"),
+    (ERROR, "rating_outliers", "player rows with an impossible rating (below 0 or above 20)",
+     "SELECT count(*) FROM player_stats WHERE rating < 0 OR rating > 20"),
     (ERROR, "kast_outliers", "player rows with KAST outside 0-100 % (eKAST: 0-150 %)",
      "SELECT count(*) FROM player_stats WHERE kast < 0 OR kast > 100 OR ekast < 0 OR ekast > 150"),
     (ERROR, "data_errors", "stored matches with open error-level data issues (see data_issues)",

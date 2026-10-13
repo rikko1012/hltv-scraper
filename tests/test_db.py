@@ -134,7 +134,7 @@ def test_validation_issues_and_health_check(db):
     match = parse_match(load("match_tyloo_9z.html"), 2394892)
     assert validate_match(match, today=DAY) == []  # the real page is clean
 
-    broken = replace(match, player_stats=[replace(s, rating=12.0) if i == 0 else s
+    broken = replace(match, player_stats=[replace(s, rating=25.0) if i == 0 else s
                                           for i, s in enumerate(match.player_stats)])
     issues = validate_match(broken, today=DAY)
     assert [i.code for i in issues] == ["stat_out_of_range"]
