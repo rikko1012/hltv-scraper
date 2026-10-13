@@ -55,7 +55,10 @@ jobs:
   read:
     needs: shards
     runs-on: ubuntu-latest
-    timeout-minutes: 350  # up to 340 minutes of reading per machine
+    # chained rounds: a machine that loses contact with GitHub (2026-10-13: one sat 110 minutes
+    # before GitHub gave up) would hold the whole round, so a round's machines get 70 minutes;
+    # a single long run gets up to 340 minutes of reading
+    timeout-minutes: ${{ inputs.chain == 'true' && 70 || 350 }}
     strategy:
       fail-fast: false
       matrix:
