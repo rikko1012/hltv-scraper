@@ -53,8 +53,9 @@ def test_half_ratings_above_5_are_fine_whole_map_warns_impossible_errors():
         return replace(BASE, player_stats=stats)
 
     assert codes(rated("t", 5.21)) == set()                      # like HLTV 2397769 Mirage/t
+    assert codes(rated("ct", 10.29)) == set()                    # HLTV 2387371 Mirage/ct: a one-round half
     assert codes(rated("total", 5.5)) == {(WARN, "unusual_stat")}
-    assert (ERROR, "stat_out_of_range") in codes(rated("t", 11.0))
+    assert (ERROR, "stat_out_of_range") in codes(rated("t", 21.0))
     assert (ERROR, "stat_out_of_range") in codes(rated("total", -0.1))
 
 

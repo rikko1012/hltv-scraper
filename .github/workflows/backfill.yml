@@ -112,6 +112,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
+      - name: Second browser backend
+        # when Cloudflare blocks FlareSolverr on a page, `auto` switches to Scrapling (as the scans do)
+        continue-on-error: true
+        run: pip install -q "scrapling[fetchers]" && scrapling install
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
       - name: Scrape shard ${{ matrix.shard }}
