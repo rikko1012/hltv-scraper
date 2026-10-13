@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       machines:
-        description: "Parallel machines (1-8)"
+        description: "Parallel machines (1-16)"
         default: "4"
       minutes:
         description: "Minutes of reading per machine (at most 340)"
@@ -26,6 +26,12 @@ on:
       order:
         description: "oldest: oldest matches first (meets the scans in the middle); newest: newest first (the current props window)"
         default: "oldest"
+      chain:
+        description: "true: when this round ends, start the next one on fresh machines while pages remain (keep minutes short, e.g. 45)"
+        default: "false"
+      remaining:
+        description: "Set by the chain: pages left before this round (the chain stops when a round makes no progress)"
+        default: ""
 
 permissions:
   contents: read
@@ -73,6 +79,42 @@ jobs:
         run: |
           ORDER=""
           [ "${{ inputs.order }}" = "newest" ] || ORDER="--oldest-first"
+          # a machine that hangs is cut off 10 minutes past its reading time, so a round always ends
+          timeout $(( ${{ inputs.minutes }} * 60 + 600 )) \
           hltv-scraper mapstats --kind "${{ inputs.kind }}" --browser auto --timeout 90 $ORDER \
             --shard "${{ matrix.shard }}" --minutes "${{ inputs.minutes }}" \
             --workers "${{ inputs.workers }}"
+
+  next:
+    # GitHub shuts down machines that read for more than an hour or two (2026-10-13: 7 of 16 in
+    # one night), so a long catch-up runs as a chain of short rounds on fresh machines.
+    needs: read
+    if: always() && inputs.chain == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Start the next round while pages remain
+        run: |
+          kinds="${{ inputs.kind }}"
+          [ "$kinds" = all ] && kinds="overview economy"
+          left=$(python -c "from hltv_scraper.db import Database; db = Database.from_config(); print(sum(len(db.mapstats_todo(k, limit=1000000)) for k in '$kinds'.split()))")
+          before="${{ inputs.remaining }}"
+          echo "pages left: $left (before this round: ${before:-not counted})"
+          if [ "$left" -eq 0 ]; then echo "Every page is read."; exit 0; fi
+          if [ -n "$before" ] && [ "$left" -ge "$before" ]; then
+            echo "::warning::No progress this round ($left pages left) - the chain stops here."
+            exit 0
+          fi
+          gh workflow run headshots-backfill.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f machines="${{ inputs.machines }}" -f minutes="${{ inputs.minutes }}" -f kind="${{ inputs.kind }}" \
+            -f workers="${{ inputs.workers }}" -f order="${{ inputs.order }}" -f chain=true -f remaining="$left"
