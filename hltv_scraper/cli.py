@@ -294,7 +294,8 @@ def _report_health(db, args) -> int:
         lines += [f"| {'❌' if r['severity'] == ERROR else '⚠️'} | `{r['check']}` | {r['count']} | {r['description']} |"
                   for r in problems]
         recent = db.frame(
-            "SELECT matchid, severity, code, message FROM data_issues ORDER BY found_at DESC, matchid DESC LIMIT 15")
+            "SELECT matchid, severity, code, message FROM data_issues "
+            "ORDER BY severity = 'error' DESC, found_at DESC, matchid DESC LIMIT 15")   # errors first, never crowded out
         if not recent.empty:
             lines += ["", "Latest data issues:", "", recent.to_markdown(index=False)]
         failed = db.frame("SELECT matchid, attempts, last_error FROM scrape_queue WHERE status = 'failed' "
