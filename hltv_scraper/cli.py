@@ -294,9 +294,13 @@ def _report_health(db, args) -> int:
         lines += [f"| {'❌' if r['severity'] == ERROR else '⚠️'} | `{r['check']}` | {r['count']} | {r['description']} |"
                   for r in problems]
         recent = db.frame(
-            "SELECT matchid, severity, code, message FROM data_issues ORDER BY found_at DESC, matchid DESC LIMIT 15")
+            "SELECT matchid, severity, code, message FROM data_issues ORDER BY (severity = 'error') DESC, found_at DESC, matchid DESC LIMIT 15")
         if not recent.empty:
             lines += ["", "Latest data issues:", "", recent.to_markdown(index=False)]
+        outliers = db.frame(
+            "SELECT matchid, mapid, sideid, playerid, rating FROM player_stats WHERE rating < 0 OR rating > 10 LIMIT 10")
+        if not outliers.empty:
+            lines += ["", "Player rows with an impossible rating:", "", outliers.to_markdown(index=False)]
         failed = db.frame("SELECT matchid, attempts, last_error FROM scrape_queue WHERE status = 'failed' "
                           "ORDER BY updated_at DESC LIMIT 10")
         if not failed.empty:
