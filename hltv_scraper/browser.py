@@ -232,7 +232,13 @@ class ScraplingFetcher(_BaseFetcher):
 
 class FlareSolverrFetcher(_BaseFetcher):
     """Delegates fetching to a FlareSolverr service, reusing one session (and its
-    Cloudflare clearance cookie) for all requests."""
+    Cloudflare clearance cookie) for many requests.
+
+    The session's browser grows with every page it loads: with three of them on one 7 GB GitHub
+    machine, backfill machines were shut down after an hour or two (2026-10-13). So the session
+    is replaced every ``SESSION_PAGES`` pages, which costs one Cloudflare check each time."""
+
+    SESSION_PAGES = 200
 
     def _call(self, payload: dict) -> dict:
         request = urllib.request.Request(
@@ -262,9 +268,13 @@ class FlareSolverrFetcher(_BaseFetcher):
         if proxy:
             payload["proxy"] = {"url": proxy["server"], **{k: v for k, v in proxy.items() if k != "server"}}
         self._session = self._call(payload)["session"]
+        self._pages = 0
 
     def _get(self, url: str, wait_for: str | None = None) -> str:
+        if getattr(self, "_pages", 0) >= self.SESSION_PAGES:
+            self._new_session()   # a fresh browser: memory stays bounded on long runs
         self._throttle()
+        self._pages = getattr(self, "_pages", 0) + 1
         payload = {
             "cmd": "request.get",
             "url": url,

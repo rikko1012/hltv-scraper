@@ -60,6 +60,20 @@ def test_flaresolverr_session_lifecycle(flaresolverr):
     assert FakeFlareSolverr.calls[1]["session"] == "s1"
 
 
+def test_flaresolverr_session_is_replaced_every_n_pages(flaresolverr, monkeypatch):
+    """Long backfill runs: the session's browser is replaced every SESSION_PAGES pages so its
+    memory stays bounded (GitHub shut down 7 GB machines running three long-lived sessions)."""
+    from hltv_scraper.browser import FlareSolverrFetcher
+
+    monkeypatch.setattr(FlareSolverrFetcher, "SESSION_PAGES", 2)
+    opts = BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr, delay=(0, 0), challenge_retries=0)
+    with make_fetcher(opts) as fetcher:
+        for _ in range(5):
+            assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"
+    cmds = [c["cmd"].split(".")[-1] for c in FakeFlareSolverr.calls]
+    assert cmds == ["create", "get", "get", "destroy", "create", "get", "get", "destroy", "create", "get", "destroy"]
+
+
 def test_options_load(tmp_path):
     (tmp_path / "proxies.txt").write_text("1.2.3.4:8080:user:pa:ss\n# comment\n")
     (tmp_path / "ua.json").write_text(json.dumps([{"ua": "UA1"}, "UA2"]))
