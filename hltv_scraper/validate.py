@@ -158,6 +158,9 @@ HEALTH_CHECKS = [
      "SELECT count(*) FROM match_overview WHERE source = 'hltv' AND parser_version < %(parser_version)s"),
     (WARN, "fallback_data", "matches stored from the failsafe API, waiting to be replaced by HLTV data",
      "SELECT count(*) FROM match_overview WHERE source <> 'hltv'"),
+    (WARN, "database_size", "database above the archive limit (12 GB): new map pages are no longer archived - "
+                            "raise the disk size on Render, then HLTV_ARCHIVE_LIMIT_GB",
+     "SELECT CASE WHEN pg_database_size(current_database()) > %(archive_limit)s THEN 1 ELSE 0 END"),
     (WARN, "stale_upcoming", "upcoming schedule is more than a day old",
      "SELECT CASE WHEN max(scraped_at) < now() - interval '1 day' THEN 1 ELSE 0 END FROM upcoming_matches"),
 ]
@@ -166,7 +169,9 @@ HEALTH_CHECKS = [
 def health_check(db, max_attempts: int = 5) -> list[dict]:
     from .parsers import PARSER_VERSION
 
-    params = {"max_attempts": max_attempts, "parser_version": PARSER_VERSION}
+    from .db import ARCHIVE_LIMIT_BYTES
+
+    params = {"max_attempts": max_attempts, "parser_version": PARSER_VERSION, "archive_limit": ARCHIVE_LIMIT_BYTES}
     report = []
     for severity, code, description, sql in HEALTH_CHECKS:
         with db.con.cursor() as cur:

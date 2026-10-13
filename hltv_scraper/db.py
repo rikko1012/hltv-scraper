@@ -25,6 +25,27 @@ from .parsers.common import canonical_map_name, map_key
 log = logging.getLogger(__name__)
 
 
+# Archived map-stats pages are most of the database (2026-10-13: about 1.5 GB of 3.6 GB). Once
+# the database passes this size, the stats from new pages are still stored but the pages
+# themselves are no longer archived, so a full disk can never stop the writes CS2 Scout relies
+# on; the health check warns at the same size (raise the disk, then the limit).
+ARCHIVE_LIMIT_BYTES = int(float(os.environ.get("HLTV_ARCHIVE_LIMIT_GB", "12")) * 1e9)
+_archive_room_cache: dict = {"checked": None, "ok": True}
+
+
+def _archive_room(cur) -> bool:
+    """Whether the database is still below ARCHIVE_LIMIT_BYTES (checked every 10 minutes)."""
+    now = time.monotonic()
+    if _archive_room_cache["checked"] is None or now - _archive_room_cache["checked"] > 600:
+        cur.execute("SELECT pg_database_size(current_database())")
+        ok = cur.fetchone()[0] < ARCHIVE_LIMIT_BYTES
+        if _archive_room_cache["ok"] and not ok:
+            log.warning("database above %.0f GB: map-stats pages are no longer archived (stats still stored)",
+                        ARCHIVE_LIMIT_BYTES / 1e9)
+        _archive_room_cache.update(checked=now, ok=ok)
+    return _archive_room_cache["ok"]
+
+
 def _ident(name: str) -> str:
     """A table or column name quoted for SQL (names come from our own schema file)."""
     return '"' + name.replace('"', '""') + '"'
@@ -586,6 +607,8 @@ class Database:
 
     @staticmethod
     def _mark_mapstats_page(cur, mapstats_id: int, kind: str, match_id: int, version: int, html: str | None) -> None:
+        if html and not _archive_room(cur):
+            html = None   # stored as read, without the page itself (see ARCHIVE_LIMIT_BYTES)
         cur.execute(
             "INSERT INTO mapstats_pages (mapstatsid, kind, matchid, parser_version, html_gz) VALUES (%s, %s, %s, %s, %s) "
             "ON CONFLICT (mapstatsid, kind) DO UPDATE SET parser_version = EXCLUDED.parser_version, "

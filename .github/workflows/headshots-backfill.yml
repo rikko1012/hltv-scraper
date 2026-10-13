@@ -15,7 +15,7 @@ on:
         description: "Parallel machines (1-8)"
         default: "4"
       minutes:
-        description: "Minutes of reading per machine"
+        description: "Minutes of reading per machine (at most 340)"
         default: "110"
       kind:
         description: "Pages: all, overview or economy"
@@ -46,7 +46,7 @@ jobs:
   read:
     needs: shards
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 350  # up to 340 minutes of reading per machine
     strategy:
       fail-fast: false
       matrix:

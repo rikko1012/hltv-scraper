@@ -86,11 +86,16 @@ def build_match(html: str, result: Result) -> Match:
 
 
 def relevant(result: Result, team_names: set[str] | None, known_ids: set[int]) -> bool:
+    """A listed result we still need. With no team filter (the default since 2026-10-13) that is
+    every match HLTV lists: board players play tier 3/4 and online matches against teams ranked
+    201+ or unranked, which a "both teams in the top N" rule dropped. When a filter is set (to
+    limit load), a match is kept when either team qualifies. The results listing carries team
+    names only, no HLTV team ids."""
     if result.match_id in known_ids or result.is_forfeit:
         return False
     if team_names is None:
         return True
-    return result.team1.lower() in team_names and result.team2.lower() in team_names
+    return result.team1.lower() in team_names or result.team2.lower() in team_names
 
 
 # Results pages a scan may read (100 matches each, every tier): it goes on to older pages only
@@ -98,6 +103,12 @@ def relevant(result: Result, team_names: set[str] | None, known_ids: set[int]) -
 # a scan after an outage (database down, GitHub skipping schedules) catches up on up to about a
 # week of matches instead of losing whatever had dropped off the first page.
 CATCH_UP_PAGES = 10
+
+# Queued matches one scan reads, newest first (the queue is ordered by match id, newest on top).
+# HLTV lists about 50 matches a day across every tier, so a scan every two hours stays well
+# ahead; a history backfill can queue tens of thousands, which its own machines read while the
+# scans keep taking the newest matches first instead of getting stuck in the backlog.
+SCAN_QUEUE_LIMIT = 150
 
 
 def collect_results(
@@ -778,7 +789,7 @@ def watch(
                                 Result(m.match_id, m.team1, 0, m.team2, 0, m.event, m.url, m.format)
                                 for m in finished
                                 if m.match_id not in known
-                                and (team_names is None or {m.team1.lower(), m.team2.lower()} <= team_names)
+                                and (team_names is None or {m.team1.lower(), m.team2.lower()} & team_names)
                             ]
                             if just_finished:
                                 log.info("%d live matches just finished", db.enqueue(just_finished))
@@ -806,7 +817,7 @@ def watch(
                     log.warning("HLTV %s failed this cycle; will retry next cycle", "/".join(broken))
 
             report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
-                                  wait_minutes=wait_minutes, failsafe=failsafe)
+                                  wait_minutes=wait_minutes, failsafe=failsafe, limit=SCAN_QUEUE_LIMIT)
             scrape_extras(db, fetcher_factory)
             if report.failed and not report.scraped and failsafe is None:
                 raise RuntimeError(f"every match page failed this cycle ({len(report.failed)})")

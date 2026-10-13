@@ -673,7 +673,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_rankings)
 
     p = sub.add_parser("results", help="list recent results")
-    p.add_argument("--top", type=int, default=0, help="only matches between the top N ranked teams (0 = all)")
+    p.add_argument("--top", type=int, default=0, help="only matches where either team is in the top N (0 = all)")
     p.add_argument("--max-pages", type=int, default=1, help="result pages to read, 100 matches each")
     p.add_argument("--output", "-o")
     _browser_args(p)
@@ -732,7 +732,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_match)
 
     p = sub.add_parser("update", help="rankings + new results + match stats -> database (run on a schedule)")
-    p.add_argument("--top", type=int, default=200, help="track matches between the top N teams (0 = all)")
+    p.add_argument("--top", type=int, default=0,
+                   help="only matches where either team is in the top N (default 0: every match HLTV lists)")
     p.add_argument("--max-pages", "-max", type=int, default=1,
                    help="result pages to read, 100 matches each (0 = until the results run out)")
     p.add_argument("--no-stop", action="store_true", help="read all pages even when caught up")
@@ -763,7 +764,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=float, default=5, help="minutes between scans (default 5)")
     p.add_argument("--once", action="store_true", help="run a single scan cycle and exit (for cron / CI)")
     p.add_argument("--duration", type=float, help="stop after this many minutes")
-    p.add_argument("--top", type=int, default=200, help="scrape stats for matches between the top N teams (0 = all)")
+    p.add_argument("--top", type=int, default=0,
+                   help="only matches where either team is in the top N (default 0: every match HLTV lists)")
     p.add_argument("--workers", "-n", type=int, default=1)
     p.add_argument("--rankings-every", type=float, default=6, help="hours between rankings refreshes")
     p.add_argument("--stats-wait", type=float, default=5,

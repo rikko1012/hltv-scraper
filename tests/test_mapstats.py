@@ -196,6 +196,27 @@ def test_economy_page_of_an_overtime_map_stops_at_regulation(db):
     assert db.frame("SELECT count(DISTINCT round) AS n FROM map_round_economy")["n"][0] == 24
 
 
+def test_a_full_database_keeps_storing_stats_without_the_pages(db, monkeypatch):
+    """Past the archive limit the stats of a page are stored but not the page itself, so a filling
+    disk never stops the writes CS2 Scout reads; the health check warns."""
+    from conftest import FakeFetcher
+
+    from hltv_scraper import db as dbmod
+    from hltv_scraper import pipeline
+    from hltv_scraper.validate import health_check
+
+    monkeypatch.setattr(dbmod, "ARCHIVE_LIMIT_BYTES", 1)
+    monkeypatch.setattr(dbmod, "_archive_room_cache", {"checked": None, "ok": True})
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    assert db.frame("SELECT count(*) AS n FROM map_headshots")["n"][0] == 10                 # stats stored
+    pg = db.frame("SELECT html_gz IS NULL AS no_page FROM mapstats_pages WHERE mapstatsid = %(s)s", {"s": nuke.mapstats_id})
+    assert pg["no_page"].tolist() == [True]                                                   # page not kept
+    assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]              # and not read again
+    assert {r["check"]: r["count"] for r in health_check(db)}["database_size"] == 1
+
+
 def test_archived_pages_are_reread_by_a_newer_parser(db, monkeypatch):
     from conftest import FakeFetcher
 

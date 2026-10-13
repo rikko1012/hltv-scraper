@@ -1,13 +1,15 @@
 # One-off history backfill, spread over several machines.
-#   1. list:   one job reads every results page in the date range and queues the top-N
-#              matches that aren't stored yet (fast: listing pages only)
+#   1. list:   one job reads every results page in the date range and queues every match
+#              that isn't stored yet (or, with top > 0, every match where either team is in
+#              the top N; fast: listing pages only)
 #   2. scrape: N machines scrape the queue in parallel; each takes its own share (a hash of
 #              the match id and N, so what a dead machine left behind spreads over every
 #              machine of the next run) and has its own FlareSolverr + IP, so Cloudflare load
 #              is spread
 #   3. check:  health check + alerts, like the scheduled scan
-# Writes straight to the HLTV_DB_DSN database. Runs in the same concurrency group as the
-# scheduled scan, which waits until the backfill is done.
+# Writes straight to the HLTV_DB_DSN database. Runs alongside the scheduled scans (its own
+# concurrency group): a full-history backfill takes hours, and the scans keep the newest
+# matches coming in meanwhile (they take the newest queued matches first, capped per scan).
 name: backfill
 
 on:
@@ -29,14 +31,14 @@ on:
         description: "Browsers per machine"
         default: "3"
       top:
-        description: "Matches between the top N ranked teams"
-        default: "200"
+        description: "0 = every match HLTV lists; N = only matches where either team is in the top N"
+        default: "0"
       requeue_missing:
         description: "Also read again every stored match whose page is not archived (after a partial restore)"
         default: "false"
 
 concurrency:
-  group: watch
+  group: backfill
   cancel-in-progress: false
 
 permissions:
@@ -91,7 +93,7 @@ jobs:
   scrape:
     needs: list
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 350  # a full-history backfill reads ~20,000 match pages
     strategy:
       fail-fast: false
       matrix:
