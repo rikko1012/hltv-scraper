@@ -25,7 +25,7 @@ on:
         description: "Last day to list, YYYY-MM-DD (default: today)"
         default: ""
       machines:
-        description: "Parallel machines (1-8)"
+        description: "Parallel machines (1-16; GitHub runs about 20 jobs at once, scans and props included)"
         default: "4"
       workers:
         description: "Browsers per machine"
@@ -33,6 +33,9 @@ on:
       top:
         description: "0 = every match HLTV lists; N = only matches where either team is in the top N"
         default: "0"
+      list:
+        description: "Read the results listing first (false: only read what is already queued, e.g. to restart a run on more machines)"
+        default: "true"
       requeue_missing:
         description: "Also read again every stored match whose page is not archived (after a partial restore)"
         default: "false"
@@ -75,7 +78,8 @@ jobs:
       - name: Queue stored matches whose page is missing
         if: inputs.requeue_missing == 'true'
         run: hltv-scraper queue --requeue-missing
-      - name: Queue every top-N match in the range
+      - name: Queue every match in the range
+        if: inputs.list != 'false'
         run: |
           START="${{ inputs.start }}"
           [ -n "$START" ] || START=$(date -u -d "${{ inputs.months }} months ago" +%F)
