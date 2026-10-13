@@ -298,6 +298,10 @@ def _report_health(db, args) -> int:
             "ORDER BY severity = 'error' DESC, found_at DESC, matchid DESC LIMIT 15")   # errors first, never crowded out
         if not recent.empty:
             lines += ["", "Latest data issues:", "", recent.to_markdown(index=False)]
+        outliers = db.frame(
+            "SELECT matchid, mapid, sideid, playerid, rating FROM player_stats WHERE rating < 0 OR rating > 20 LIMIT 10")   # same bound as the rating_outliers check
+        if not outliers.empty:
+            lines += ["", "Player rows with an impossible rating:", "", outliers.to_markdown(index=False)]
         failed = db.frame("SELECT matchid, attempts, last_error FROM scrape_queue WHERE status = 'failed' "
                           "ORDER BY updated_at DESC LIMIT 10")
         if not failed.empty:
