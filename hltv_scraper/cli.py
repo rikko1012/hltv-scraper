@@ -196,7 +196,8 @@ def cmd_mapstats(args) -> int:
             t0 = time.monotonic()
             s, f = pipeline.scrape_mapstats(
                 db, _fetcher_factory(args), kind, limit=args.limit, max_seconds=budget,
-                oldest_first=args.oldest_first, shard=_shard(args.shard), give_up_after=args.give_up_after)
+                oldest_first=args.oldest_first, shard=_shard(args.shard), give_up_after=args.give_up_after,
+                workers=args.workers)
             stored, failed = stored + s, failed + f
             budget = max(0.0, budget - (time.monotonic() - t0))
         log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))
@@ -702,6 +703,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--oldest-first", action="store_true", help="oldest matches first (backlog catch-up)")
     p.add_argument("--shard", metavar="I/N", help="only this share (mapstatsid %% N == I), e.g. 0/4")
     p.add_argument("--give-up-after", type=int, default=10, help="stop after this many failures in a row")
+    p.add_argument("--workers", "-n", type=int, default=1, help="pages downloaded side by side (default 1)")
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_mapstats)

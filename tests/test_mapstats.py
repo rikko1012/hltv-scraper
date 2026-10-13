@@ -157,6 +157,23 @@ def test_overview_and_economy_pages_are_stored(db):
             cov["maps_with_start_side"], cov["matches_with_veto"]) == (3, 1, 1, 1, 4, 3, 1)
 
 
+def test_pages_downloaded_side_by_side_are_checked_and_stored_the_same(db):
+    """A history backfill downloads several pages at once; each is still checked against the
+    match page and stored (or marked failed) exactly as when read one by one."""
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pages = {url: load(OVERVIEW), pipeline.economy_url(url): load(ECONOMY)}   # Mirage / Cache: not served
+    for kind in ("overview", "economy"):
+        assert pipeline.scrape_mapstats(db, lambda: FakeFetcher(pages), kind, give_up_after=99, workers=3) == (1, 2)
+    assert db.frame("SELECT count(*) AS n FROM map_headshots")["n"][0] == 10
+    assert db.frame("SELECT count(*) AS n FROM map_round_economy")["n"][0] == 48
+    assert db.frame("SELECT count(*) AS n FROM mapstats_page_status")["n"][0] == 4      # the misses wait to retry
+
+
 def test_economy_page_must_add_up_to_the_score(db):
     from conftest import FakeFetcher
 

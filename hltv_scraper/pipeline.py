@@ -281,7 +281,7 @@ def economy_url(url: str) -> str:
 def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "overview", limit: int = 400,
                     days: int | None = None, give_up_after: int = 3, max_seconds: float = 600,
                     clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
-                    shard: tuple[int, int] | None = None) -> tuple[int, int]:
+                    shard: tuple[int, int] | None = None, workers: int = 1) -> tuple[int, int]:
     """Map-stats pages of every stored match (or the last ``days``), newest first; older matches
     fill in over the following scans: up to ``limit`` pages and ``max_seconds`` per call, so a
     scan stays short. A page that fails is retried on later scans (waiting longer each time, at
@@ -293,7 +293,8 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     or changed page never writes wrong numbers; a mismatch queues the match page to be read
     again. ``economy``: each team's round start equipment per round; only stored when its rounds
     add up to the map's score. Stops early after ``give_up_after`` failures in a row (blocked).
-    Returns (stored, failed).
+    ``workers`` browsers download pages side by side (a history backfill); checking and saving
+    stay one page at a time, in order. Returns (stored, failed).
     """
     todo = db.mapstats_todo(kind, limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
     if not todo:
@@ -302,46 +303,100 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     todo = todo[:limit]
     stored = failed = streak = 0
     deadline = clock() + max_seconds
-    with fetcher_factory() as fetcher:
-        for match_id, mapstats_id, url, map_id in todo:
+    workers = max(1, workers)
+    page_url = (lambda u: u) if kind == "overview" else economy_url
+    wait_for = ".stats-table" if kind == "overview" else ".equipment-categories"
+    with _FetcherPool(fetcher_factory, workers) as pool:
+        for start in range(0, len(todo), workers):
             if clock() > deadline:
                 log.info("%s: time budget used - the rest wait for the next scan", kind)
                 break
-            url = url if url.startswith("http") else HLTV + url
-            try:
-                if kind == "overview":
-                    html = fetcher.get(url, wait_for=".stats-table")
-                    detail = parse_mapstats_detail(html)
-                    kills = db.map_kills(match_id, map_id)
-                    got = {r.player_id: r.k for r in detail.headshots}
-                    if not kills or got != kills:
-                        raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
-                    db.save_mapstats_overview(match_id, mapstats_id, detail, html)
-                else:
-                    html = fetcher.get(economy_url(url), wait_for=".equipment-categories")
-                    rows = parse_economy(html)
-                    rounds = len({r.round for r in rows})
-                    played = db.map_rounds_played(match_id, map_id)
-                    overtime = rounds == REGULATION_ROUNDS and played > REGULATION_ROUNDS
-                    if played and rounds != played and not overtime:
-                        raise ValueError(f"{rounds} rounds on the economy page, {played} on the match page")
-                    db.save_economy(match_id, mapstats_id, rows, html)
-                stored += 1
-                streak = 0
-            except Exception as e:
-                failed += 1
-                streak += 1
-                db.mark_mapstats_failed(mapstats_id, kind, _short(e))
-                log.info("%s %s (match %s) not stored: %s", kind, mapstats_id, match_id, _short(e))
-                if isinstance(e, KillsMismatch) and db.requeue_for_correction(match_id, _short(e)):
-                    # HLTV corrected the match after we stored it: the match page is read again
-                    # (next queue pass), then this map-stats page is tried again right away
-                    log.info("match %s queued to be read again (stats changed on HLTV)", match_id)
-                if streak >= give_up_after:
-                    log.warning("%s: %d failures in a row - stopping for this cycle", kind, streak)
-                    break
+            batch = todo[start:start + workers]
+            pages = pool.get_all([page_url(u if u.startswith("http") else HLTV + u) for _, _, u, _ in batch], wait_for)
+            stop = False
+            for (match_id, mapstats_id, url, map_id), page in zip(batch, pages):
+                try:
+                    stored += self_check_and_save(db, kind, match_id, mapstats_id, map_id, page)
+                    streak = 0
+                except Exception as e:
+                    failed += 1
+                    streak += 1
+                    db.mark_mapstats_failed(mapstats_id, kind, _short(e))
+                    log.info("%s %s (match %s) not stored: %s", kind, mapstats_id, match_id, _short(e))
+                    if isinstance(e, KillsMismatch) and db.requeue_for_correction(match_id, _short(e)):
+                        # HLTV corrected the match after we stored it: the match page is read again
+                        # (next queue pass), then this map-stats page is tried again right away
+                        log.info("match %s queued to be read again (stats changed on HLTV)", match_id)
+                    if streak >= give_up_after:
+                        log.warning("%s: %d failures in a row - stopping for this cycle", kind, streak)
+                        stop = True
+                        break
+            if stop:
+                break
     log.info("%s: %d maps stored, %d failed", kind, stored, failed)
     return stored, failed
+
+
+class _FetcherPool:
+    """``size`` fetchers that download a batch of pages side by side (one page each)."""
+
+    def __init__(self, factory: Callable[[], Fetcher], size: int):
+        self.factory, self.size = factory, size
+        self.fetchers: list = []
+        self.executor: ThreadPoolExecutor | None = None
+
+    def __enter__(self):
+        for _ in range(self.size):
+            self.fetchers.append(self.factory().__enter__())
+        if self.size > 1:
+            self.executor = ThreadPoolExecutor(self.size)
+        return self
+
+    def __exit__(self, *exc):
+        if self.executor:
+            self.executor.shutdown(wait=True)
+        for f in self.fetchers:
+            try:
+                f.__exit__(None, None, None)
+            except Exception as e:  # closing one browser must not hide the others
+                log.debug("closing a fetcher failed: %s", e)
+
+    def get_all(self, urls: list[str], wait_for: str) -> list:
+        """The pages in order; a failed download comes back as its exception."""
+        def get(i_url):
+            i, url = i_url
+            try:
+                return self.fetchers[i].get(url, wait_for=wait_for)
+            except Exception as e:
+                return e
+        if not self.executor:
+            return [get(x) for x in enumerate(urls)]
+        return list(self.executor.map(get, enumerate(urls)))
+
+
+def self_check_and_save(db, kind: str, match_id: int, mapstats_id: int, map_id: int, page) -> int:
+    """Check one downloaded map-stats page against the match page and store it (returns 1), or
+    raise: a failed download, kills that differ from the match page (overview), or rounds that
+    do not add up to the score (economy)."""
+    if isinstance(page, Exception):
+        raise page
+    html = page
+    if kind == "overview":
+        detail = parse_mapstats_detail(html)
+        kills = db.map_kills(match_id, map_id)
+        got = {r.player_id: r.k for r in detail.headshots}
+        if not kills or got != kills:
+            raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
+        db.save_mapstats_overview(match_id, mapstats_id, detail, html)
+    else:
+        rows = parse_economy(html)
+        rounds = len({r.round for r in rows})
+        played = db.map_rounds_played(match_id, map_id)
+        overtime = rounds == REGULATION_ROUNDS and played > REGULATION_ROUNDS
+        if played and rounds != played and not overtime:
+            raise ValueError(f"{rounds} rounds on the economy page, {played} on the match page")
+        db.save_economy(match_id, mapstats_id, rows, html)
+    return 1
 
 
 def scrape_headshots(db, fetcher_factory: Callable[[], Fetcher], **kw) -> tuple[int, int]:

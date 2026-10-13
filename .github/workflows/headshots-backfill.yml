@@ -20,6 +20,9 @@ on:
       kind:
         description: "Pages: all, overview or economy"
         default: "all"
+      workers:
+        description: "Pages each machine downloads side by side"
+        default: "3"
       order:
         description: "oldest: oldest matches first (meets the scans in the middle); newest: newest first (the current props window)"
         default: "oldest"
@@ -71,4 +74,5 @@ jobs:
           ORDER=""
           [ "${{ inputs.order }}" = "newest" ] || ORDER="--oldest-first"
           hltv-scraper mapstats --kind "${{ inputs.kind }}" --browser auto --timeout 90 $ORDER \
-            --shard "${{ matrix.shard }}" --minutes "${{ inputs.minutes }}"
+            --shard "${{ matrix.shard }}" --minutes "${{ inputs.minutes }}" \
+            --workers "${{ inputs.workers }}"
