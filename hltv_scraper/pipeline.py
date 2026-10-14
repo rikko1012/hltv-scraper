@@ -17,7 +17,7 @@ from .parsers import parse_events, parse_match, parse_rankings, parse_results, p
 from .parsers.common import match_id_from_url
 from .parsers.weapons import parse_weapons
 from .parsers import MAPSTATS_VERSION, parse_economy, parse_mapstats_detail
-from .validate import RETRY, validate_match
+from .validate import ERROR, RETRY, validate_match
 
 log = logging.getLogger(__name__)
 
@@ -584,8 +584,11 @@ class Failsafe:
             log.warning("failsafe API could not provide match %s: %s", match_id, e)
             return False
         issues = validate_match(match, today=date.today())
-        if any(i.severity == RETRY for i in issues):
-            return False  # not complete there either
+        if any(i.severity in (RETRY, ERROR) for i in issues):
+            # not complete there either (2026-10-14: every player row without kills, deaths or
+            # rating): the match waits for HLTV instead of handing the graders a match with no kills
+            log.warning("failsafe API data for match %s is incomplete - waiting for HLTV", match_id)
+            return False
         self.db.save_match(match, issues=issues, source="cito")
         log.warning("match %s stored from the failsafe API (will be replaced by HLTV data later)", match_id)
         return True

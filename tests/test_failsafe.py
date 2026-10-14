@@ -137,6 +137,25 @@ def test_hltv_blocked_failsafe_fills_in_then_hltv_replaces_it():
     assert db.sources[2398326] == "hltv"
 
 
+def test_failsafe_never_stores_a_match_with_missing_stats():
+    """2026-10-14: HLTV blocked FURIA vs BetBoom minutes after the match, and the backup API gave
+    every player row without kills, deaths or rating. Storing that left the match without kills
+    for the graders until HLTV was read again; it now waits for HLTV instead."""
+    from dataclasses import replace
+
+    db = FakeDb()
+    client, _ = fake_api()
+    complete = client.match(2398326)
+    stripped = replace(complete, player_stats=[replace(s, k=None, d=None, rating=None) for s in complete.player_stats])
+    client.match = lambda match_id: stripped
+    failsafe = pipeline.Failsafe(db, client)
+    assert failsafe.match(2398326) is False
+    assert 2398326 not in db.sources and not db.matches
+
+    client.match = lambda match_id: complete                 # complete backup data is still stored
+    assert failsafe.match(2398326) is True and db.sources[2398326] == "cito"
+
+
 def test_without_failsafe_blocked_hltv_still_raises():
     with pytest.raises(BlockedError):
         pipeline.update(FakeDb(), BlockedFetcher, retries=0, backoff=0)
