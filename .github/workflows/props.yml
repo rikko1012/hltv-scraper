@@ -65,6 +65,16 @@ jobs:
           python-version: "3.12"
       - run: pip install .
 
+      - name: Thunderpick odds for CS2 Scout (one read -> shared database)
+        # 2026-10-16: Thunderpick's edge answers CS2 Scout's own server with HTTP 429 for hours; one read from here returns
+        # every CS2 match's odds (table thunderpick_snapshots), which CS2 Scout uses when it is newer than its own. Never
+        # fails the props run. Needs the THUNDERPICK_API_KEY secret (without it the step says so and reads nothing).
+        if: env.EXTERNAL_DSN != ''
+        continue-on-error: true
+        env:
+          THUNDERPICK_API_KEY: ${{ secrets.THUNDERPICK_API_KEY }}
+        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper thunderpick
+
       - name: Restore the last snapshot from the props-data branch
         run: |
           # Only a branch that does not exist starts a new history: any other git error stops the

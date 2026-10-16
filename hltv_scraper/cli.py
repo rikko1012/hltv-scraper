@@ -607,6 +607,28 @@ def cmd_props_db(args) -> int:
     return 0
 
 
+def cmd_thunderpick(args) -> int:
+    """One read of Thunderpick's CS2 partner odds, saved for CS2 Scout (table thunderpick_snapshots)."""
+    import os
+    import socket
+
+    from . import thunderpick
+
+    key = (os.environ.get("THUNDERPICK_API_KEY") or "").strip()
+    if not key:
+        log.warning("thunderpick: no THUNDERPICK_API_KEY - nothing read (add it as a repository secret)")
+        return 0
+    res = thunderpick.read(key, attempts=args.attempts, wait=args.wait)
+    with _db(args) as db:
+        db.init_schema()
+        thunderpick.save(db.con, res, runner=os.environ.get("GITHUB_RUN_ID") or socket.gethostname())
+    if res["outcome"] == "ok":
+        log.info("thunderpick: %d CS2 events saved for CS2 Scout (%s ms)", res["events"], res["duration_ms"])
+        return 0
+    log.error("thunderpick: no odds this run - %s%s", res["outcome"], f" (HTTP {res['status']})" if res["status"] else "")
+    return 3
+
+
 def cmd_map_history(args) -> int:
     """Per-series map history (Maps 1-2 / 1-3 totals as played) of every player with a logged line on --maps."""
     from .props.history import players_of, series_history
@@ -854,6 +876,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do nothing when the always-on worker saved props within MINUTES")
     _db_args(p)
     p.set_defaults(func=cmd_props_db)
+
+    p = sub.add_parser("thunderpick", help="one read of Thunderpick's CS2 partner odds -> database for CS2 Scout "
+                                           "(key: $THUNDERPICK_API_KEY)")
+    p.add_argument("--attempts", type=int, default=3, help="tries on a 429 / 5xx / network error (default 3)")
+    p.add_argument("--wait", type=float, default=20.0, help="seconds before the second try, doubling (default 20)")
+    _db_args(p)
+    p.set_defaults(func=cmd_thunderpick)
 
     p = sub.add_parser("map-history", help="per-series map history (Maps 1-2 / 1-3 totals) of the players behind logged lines")
     p.add_argument("lines", help="history.csv or graded.csv from the props workflow")

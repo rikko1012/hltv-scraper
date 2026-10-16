@@ -521,5 +521,22 @@ CREATE TABLE IF NOT EXISTS mapstats_page_status (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (mapstatsid, kind)
 );
+-- Thunderpick partner odds (CS2), one row per read by the props workflow (2026-10-16): Thunderpick blocks CS2 Scout's own
+-- server for hours (HTTP 429 from its edge), so CS2 Scout uses the newest ok answer here when it is newer than its own.
+-- The answer is kept as received (gzip, ok rows only); rows older than 7 days are removed.
+CREATE TABLE IF NOT EXISTS thunderpick_snapshots (
+    id          BIGSERIAL PRIMARY KEY,
+    fetched_at  TIMESTAMPTZ NOT NULL,           -- when the request was sent
+    path        TEXT NOT NULL,
+    http_status INT,
+    outcome     TEXT NOT NULL,                  -- ok | rate_limited | auth | http | network | bad_json | bad_shape
+    events      INT,
+    sha256      TEXT,
+    body_gz     BYTEA,
+    duration_ms INT,
+    runner      TEXT,
+    error       TEXT
+);
+CREATE INDEX IF NOT EXISTS thunderpick_snapshots_latest ON thunderpick_snapshots (outcome, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS map_player_stats_player ON map_player_stats (playerid);
 CREATE INDEX IF NOT EXISTS map_round_economy_team ON map_round_economy (teamid);
