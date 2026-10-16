@@ -38,6 +38,14 @@ jobs:
       - run: pip install .
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
+      - name: Props data (for map-history, grade)
+        # the props-data branch's files under props/, e.g. `map-history props/history.csv -o /dev/stdout`
+        continue-on-error: true
+        run: |
+          git fetch -q --depth 1 origin props-data
+          mkdir -p props
+          for f in history.csv graded.csv latest.csv scout.csv; do git show "origin/props-data:$f" > "props/$f" || true; done
+          ls -la props
       - name: Run
         run: |
           # word-splitting of the input into separate arguments is intended
