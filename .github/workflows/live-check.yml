@@ -57,10 +57,14 @@ jobs:
           test $(wc -l < out/results.csv) -gt 50
       - name: Match page
         run: |
-          URL=$(python -c "import pandas as pd; df = pd.read_csv('out/results.csv'); print(df[df.format.fillna('').str.startswith('bo')].url.iloc[0])")
-          echo "$URL"
-          hltv-scraper match $B "$URL" | tee out/match.txt
-          grep -q "rating" out/match.txt
+          # the newest result is often minutes old and HLTV has not posted its map stats yet
+          # ("not ready"), so skip it and try the next few series until one parses
+          for URL in $(python -c "import pandas as pd; df = pd.read_csv('out/results.csv'); print(*df[df.format.fillna('').str.startswith('bo')].url.iloc[2:7])"); do
+            echo "$URL"
+            if hltv-scraper match $B "$URL" | tee out/match.txt && grep -q "rating" out/match.txt; then exit 0; fi
+          done
+          echo "::error::none of 5 recent match pages could be read"
+          exit 1
       - name: Upcoming matches
         if: always()
         run: |
