@@ -195,6 +195,8 @@ class MapDetail:
 
     players: list[MapPlayerStat] = field(default_factory=list)
     rounds: list[MapRound] = field(default_factory=list)
+    # why the round history could not be read (then ``rounds`` is empty); the scoreboard is still good
+    rounds_error: str | None = None
 
     @property
     def headshots(self) -> list[MapHeadshots]:

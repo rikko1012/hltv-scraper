@@ -509,7 +509,7 @@ class Database:
                       shard: tuple[int, int] | None = None) -> list[tuple]:
         """Played maps whose ``kind`` page is not read yet (or was read by an older parser), newest
         first: (matchid, mapstatsid, url, mapid). Failed pages come back after their wait."""
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import mapstats_version
 
         index, count = shard or (0, 1)
         order = "ASC" if oldest_first else "DESC"
@@ -528,7 +528,7 @@ class Database:
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
                    ORDER BY mo.date {order}, mm.matchid {order}, mm.mapstatsid
                    LIMIT %s""",
-                (kind, kind, MAPSTATS_VERSION, days, days, count, count, index, limit),
+                (kind, kind, mapstats_version(kind), days, days, count, count, index, limit),
             )
             rows = cur.fetchall()
         self.con.commit()
@@ -563,12 +563,52 @@ class Database:
             return best[1] if best[0] is not None and opponent_fit(name, best[0]) > 0 else None
         return find
 
+    def map_score(self, mapstats_id: int) -> dict[int, int]:
+        """Rounds won per team on one map, from the match page: teamid -> score ({} when not stored)."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT m.teamid, m.score FROM match_maps mm JOIN matches m ON m.matchid = mm.matchid "
+                        "AND m.mapid = mm.mapid AND m.sideid = %s WHERE mm.mapstatsid = %s AND m.score IS NOT NULL",
+                        (SIDE_IDS["total"], mapstats_id))
+            rows = cur.fetchall()
+        self.con.commit()
+        return {t: s for t, s in rows} if len(rows) == 2 else {}
+
+    def round_rows(self, match_id: int, mapstats_id: int, rounds, teams: dict[str, int] | None = None,
+                   score: dict[int, int] | None = None) -> list[tuple]:
+        """map_rounds rows for one map's round history, checked: every winner is a team of the match,
+        and each team's wins equal its score on the match page when that is stored (``score``, or
+        read here). Raises RoundHistoryError otherwise."""
+        from .parsers.mapstats import RoundHistoryError
+
+        team_of = self._team_lookup(self.match_teams(match_id) if teams is None else teams)
+        rows = [(mapstats_id, match_id, r.round, r.half, team_of(r.winner), r.winner_side, r.win_type) for r in rounds]
+        if any(r[4] is None for r in rows):
+            raise RoundHistoryError("round history names a team that is not in the match")
+        score = self.map_score(mapstats_id) if score is None else score
+        if rows and score:
+            won = {t: sum(1 for r in rows if r[4] == t) for t in score}
+            if won != score or sum(won.values()) != len(rows):
+                raise RoundHistoryError(f"round history wins {won} differ from the match page score {score}")
+        return rows
+
     def save_mapstats_overview(self, match_id: int, mapstats_id: int, detail, html: str | None = None) -> None:
         """The scoreboard detail (every side) and the round history of one map, plus its headshots
-        (map_headshots, what the grader reads) and the archived page."""
-        from .parsers import MAPSTATS_VERSION
+        (map_headshots, what the grader reads) and the archived page. A round history that does not
+        add up (``detail.rounds_error``, or wins that differ from the match page) stores no rounds -
+        rounds already stored stay as they are - and is logged in mapstats_page_status (kind
+        'rounds'); the scoreboard is stored either way."""
+        from .parsers import mapstats_version
+        from .parsers.mapstats import RoundHistoryError
 
-        team_of = self._team_lookup(self.match_teams(match_id))
+        teams = self.match_teams(match_id)
+        team_of = self._team_lookup(teams)
+        rounds_error = detail.rounds_error
+        rounds: list[tuple] = []
+        if rounds_error is None:
+            try:
+                rounds = self.round_rows(match_id, mapstats_id, detail.rounds, teams)
+            except RoundHistoryError as e:
+                rounds_error = str(e)
         with self.con, self.con.cursor() as cur:
             cur.execute("DELETE FROM map_headshots WHERE mapstatsid = %s", (mapstats_id,))
             execute_values(cur, "INSERT INTO map_headshots (mapstatsid, matchid, playerid, k, hs) VALUES %s",
@@ -582,18 +622,32 @@ class Database:
                   p.td, p.ok, p.od, p.mk, p.clutches, p.kast, p.adr, p.swing, p.rating, p.ek, p.ehs, p.ed, p.etd,
                   p.eok, p.eod, p.ekast, p.eadr) for p in detail.players],
             )
-            cur.execute("DELETE FROM map_rounds WHERE mapstatsid = %s", (mapstats_id,))
-            rounds = [(mapstats_id, match_id, r.round, r.half, team_of(r.winner), r.winner_side, r.win_type)
-                      for r in detail.rounds]
-            if any(r[4] is None for r in rounds):
-                raise ValueError("round history names a team that is not in the match")
-            if rounds:
-                execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, "
-                                    "win_type) VALUES %s", rounds)
-            self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, MAPSTATS_VERSION, html)
+            if rounds_error is None:
+                cur.execute("DELETE FROM map_rounds WHERE mapstatsid = %s", (mapstats_id,))
+                if rounds:
+                    execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, "
+                                        "win_type) VALUES %s", rounds)
+            self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, mapstats_version("overview"), html)
+            self._mark_rounds(cur, mapstats_id, rounds_error)
+        if rounds_error:
+            log.warning("map-stats %s: round history not stored: %s", mapstats_id, rounds_error)
+
+    @staticmethod
+    def _mark_rounds(cur, mapstats_id: int, error: str | None) -> None:
+        """A round history that could not be stored is listed in mapstats_page_status (kind 'rounds',
+        no retry time: the page itself was read); a good one clears it."""
+        if error is None:
+            cur.execute("DELETE FROM mapstats_page_status WHERE mapstatsid = %s AND kind = 'rounds'", (mapstats_id,))
+            return
+        cur.execute(
+            "INSERT INTO mapstats_page_status (mapstatsid, kind, attempts, last_error, not_before) "
+            "VALUES (%s, 'rounds', 1, %s, NULL) ON CONFLICT (mapstatsid, kind) DO UPDATE SET "
+            "attempts = mapstats_page_status.attempts + 1, last_error = EXCLUDED.last_error, updated_at = now()",
+            (mapstats_id, error[:500]),
+        )
 
     def save_economy(self, match_id: int, mapstats_id: int, rows, html: str | None = None) -> None:
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import mapstats_version
 
         team_of = self._team_lookup(self.match_teams(match_id))
         values = [(mapstats_id, match_id, r.round, r.half, team_of(r.team), r.side, r.equipment, r.buy, r.won) for r in rows]
@@ -603,7 +657,7 @@ class Database:
             cur.execute("DELETE FROM map_round_economy WHERE mapstatsid = %s", (mapstats_id,))
             execute_values(cur, "INSERT INTO map_round_economy (mapstatsid, matchid, round, half, teamid, side, equipment, "
                                 "buy, won) VALUES %s", values)
-            self._mark_mapstats_page(cur, mapstats_id, "economy", match_id, MAPSTATS_VERSION, html)
+            self._mark_mapstats_page(cur, mapstats_id, "economy", match_id, mapstats_version("economy"), html)
 
     @staticmethod
     def _mark_mapstats_page(cur, mapstats_id: int, kind: str, match_id: int, version: int, html: str | None) -> None:
@@ -632,11 +686,11 @@ class Database:
 
     def archived_mapstats(self, kind: str, batch: int = 50):
         """(matchid, mapstatsid, html) of archived pages read by an older parser version, in batches."""
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import mapstats_version
 
         with self.con.cursor() as cur:
             cur.execute("SELECT mapstatsid FROM mapstats_pages WHERE kind = %s AND html_gz IS NOT NULL "
-                        "AND parser_version < %s ORDER BY mapstatsid", (kind, MAPSTATS_VERSION))
+                        "AND parser_version < %s ORDER BY mapstatsid", (kind, mapstats_version(kind)))
             ids = [r[0] for r in cur.fetchall()]
         self.con.commit()
         for i in range(0, len(ids), batch):

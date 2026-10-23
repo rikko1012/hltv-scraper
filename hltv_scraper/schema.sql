@@ -521,6 +521,14 @@ CREATE TABLE IF NOT EXISTS mapstats_page_status (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (mapstatsid, kind)
 );
+-- Changes made to stored data outside the regular scans (e.g. a backfill from archived pages): one row each.
+CREATE TABLE IF NOT EXISTS data_revisions (
+    id         SERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    rows       BIGINT NOT NULL,
+    note       TEXT
+);
 -- Thunderpick partner odds (CS2), one row per read by the props workflow (2026-10-16): Thunderpick blocks CS2 Scout's own
 -- server for hours (HTTP 429 from its edge), so CS2 Scout uses the newest ok answer here when it is newer than its own.
 -- The answer is kept as received (gzip, ok rows only); rows older than 7 days are removed.

@@ -16,7 +16,7 @@ from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_events, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 from .parsers.weapons import parse_weapons
-from .parsers import MAPSTATS_VERSION, parse_economy, parse_mapstats_detail
+from .parsers import mapstats_version, parse_economy, parse_mapstats_detail
 from .validate import ERROR, RETRY, validate_match
 
 log = logging.getLogger(__name__)
@@ -423,7 +423,7 @@ def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = Non
             failed += 1
             log.warning("reparse %s %s failed: %s", kind, mapstats_id, _short(e))
     if done or failed:
-        log.info("re-read %d archived %s pages with parser version %d, %d failed", done, kind, MAPSTATS_VERSION, failed)
+        log.info("re-read %d archived %s pages with parser version %d, %d failed", done, kind, mapstats_version(kind), failed)
     return done, failed
 
 

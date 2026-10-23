@@ -18,6 +18,11 @@ _BUYS = {"pistol": "pistol", "eco": "eco", "forcebuy": "half_buy", "semibuy": "h
          "halfbuy": "half_buy", "riflearmor": "full_buy", "fullbuy": "full_buy"}
 
 
+# Economy pages' parser version (separate from MAPSTATS_VERSION, the overview pages'): bump when this
+# parser extracts more, and only the economy pages are read again.
+ECONOMY_VERSION = 1
+
+
 class EconomyParseError(ValueError):
     pass
 

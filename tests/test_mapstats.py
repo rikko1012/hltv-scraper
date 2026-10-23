@@ -5,7 +5,7 @@ from collections import Counter
 import pytest
 from conftest import load
 
-from hltv_scraper.parsers import parse_economy, parse_mapstats, parse_mapstats_detail, parse_match
+from hltv_scraper.parsers import parse_economy, parse_mapstats, parse_mapstats_detail, parse_match, parse_rounds
 from hltv_scraper.parsers.economy import EconomyParseError
 from hltv_scraper.parsers.mapstats import MapStatsParseError
 
@@ -58,16 +58,21 @@ def test_round_history_with_empty_trailing_slots():
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(load(OVERVIEW), "html.parser")
+    full = Counter(r.winner for r in parse_mapstats_detail(str(soup)).rounds[:22])
     for row in soup.select(".round-history-team-row"):
         for img in row.select(".round-history-outcome")[-2:]:
             img["src"] = "/img/static/scoreboard/emptyHistory.svg"
             img["title"] = ""
+    for side in soup.select(".match-info-box .team-left, .match-info-box .team-right"):   # the header says 13-9 too
+        side.select_one(".bold").string = str(full[side.select_one("a").get_text(strip=True)])
     d = parse_mapstats_detail(str(soup))
-    assert len(d.rounds) == 22 and d.rounds[-1].round == 22
+    assert len(d.rounds) == 22 and d.rounds[-1].round == 22 and d.rounds_error is None
     rows = soup.select(".round-history-team-row")
     rows[0].select(".round-history-outcome")[-1]["src"] = "/img/static/scoreboard/ct_win.svg"   # a gap in the middle
     with pytest.raises(MapStatsParseError, match="later rounds"):
-        parse_mapstats_detail(str(soup))
+        parse_rounds(str(soup))
+    d = parse_mapstats_detail(str(soup))                     # no rounds, the reason, and the scoreboard all the same
+    assert d.rounds == [] and "later rounds" in d.rounds_error and len(d.headshots) == 10
 
 
 def test_parsers_reject_other_pages():
@@ -143,7 +148,7 @@ def test_overview_and_economy_pages_are_stored(db):
     assert qw.loc["total", ["k", "hs", "ok", "od", "td", "mk", "kast", "rating"]].tolist() == [22, 15, 2, 3, 5, 6, 79.2, 1.45]
     assert qw.loc["total", "teamid"] == m.team1.team_id and qw.loc["ct", "k"] + qw.loc["t", "k"] == 22
     pg = db.frame("SELECT kind, parser_version, length(html_gz) AS size FROM mapstats_pages")
-    assert pg.values.tolist()[0][:2] == ["overview", 1] and pg["size"][0] > 1000      # archived for re-reads
+    assert pg.values.tolist()[0][:2] == ["overview", 2] and pg["size"][0] > 1000      # archived for re-reads
     assert [t[1] for t in db.mapstats_todo("overview")] == []                        # the other two wait after failing
     assert db.frame("SELECT kind, attempts FROM mapstats_page_status ORDER BY mapstatsid")["attempts"].tolist() == [1, 1]
 
@@ -244,9 +249,9 @@ def test_archived_pages_are_reread_by_a_newer_parser(db, monkeypatch):
     pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
     with db.con, db.con.cursor() as cur:
         cur.execute("DELETE FROM map_rounds")                               # pretend the old parser missed them
-    monkeypatch.setattr(parsers, "MAPSTATS_VERSION", 2)
+    monkeypatch.setattr(parsers, "MAPSTATS_VERSION", parsers.MAPSTATS_VERSION + 1)
     assert nuke.mapstats_id in [t[1] for t in db.mapstats_todo("overview")]   # read by an older version: due again
     assert pipeline.reparse_mapstats(db, "overview") == (1, 0)                 # from the archive, no network
     assert db.frame("SELECT count(*) AS n FROM map_rounds")["n"][0] == 24
     assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
-    assert db.frame("SELECT parser_version FROM mapstats_pages")["parser_version"].tolist() == [2]
+    assert db.frame("SELECT parser_version FROM mapstats_pages")["parser_version"].tolist() == [parsers.MAPSTATS_VERSION]

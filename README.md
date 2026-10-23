@@ -244,7 +244,14 @@ Every scan also fills these extras (they never fail a scan):
   kills, headshots, assists, flash assists, deaths, traded deaths, opening kills / deaths,
   multi-kill rounds, clutches, KAST, ADR, round swing, rating, and HLTV's eco-adjusted numbers.
 - **`map_rounds`**: every round: half, winner, winner's side, how it was won (elimination,
-  bomb, defuse, time). **`map_round_economy`**: each team's round start equipment value, buy
+  bomb, defuse, time). Overtime included since overview parser version 2 (2026-10-23): rounds
+  25+ and halves 3, 4, ... (3 rounds each); version 1 stored no rounds for a map that went to
+  overtime. Every round history is checked (running score on the icons, wins = map score on the
+  page and on the match page); one that does not add up stores no rounds, keeps rounds already
+  stored, and is listed in `mapstats_page_status` with kind `rounds` - the scoreboard is stored
+  either way. `scripts/reparse_rounds_from_archive.py` fills in the missing rounds from the
+  archived pages on disk (no HLTV requests; dry run by default; recorded in `data_revisions`).
+  **`map_round_economy`** (regulation only: HLTV's economy page has no overtime tables): each team's round start equipment value, buy
   type (pistol / eco / half_buy / full_buy) and whether it won the round (economy page).
 - **`map_vetoes`** and `match_maps.start_ct` / `picked_by`: the veto in order, who picked each
   map and who started it on CT (match page; re-extracted from the archive for every stored match).
