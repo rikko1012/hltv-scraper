@@ -194,7 +194,8 @@ class Importer:
             cur.execute("SELECT DISTINCT mapstatsid FROM map_rounds WHERE mapstatsid = ANY(%s)", (ids,))
             taken = {r[0] for r in cur.fetchall()}            # stored meanwhile by a scan: left alone
             fresh = [(sid, rows, ot) for sid, rows, ot in inserts if sid not in taken]
-            summary.counts["stored_meanwhile"] += len(inserts) - len(fresh)
+            if len(fresh) < len(inserts):
+                summary.counts["stored_meanwhile"] += len(inserts) - len(fresh)
             values = [row for _, rows, _ in fresh for row in rows]
             if values:
                 execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, win_type) "
