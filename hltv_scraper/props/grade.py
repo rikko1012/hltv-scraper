@@ -34,6 +34,16 @@ COLUMNS = ["line_id", "book", "start_time", "player", "team", "opponent", "marke
 NO_MATCH_AFTER = timedelta(days=2)
 _TEAM_WORDS = {"team", "gaming", "esports", "esport", "club", "gg", "the"}
 
+# Dated team renames on HLTV (same five players, a new team id). Never a global alias: a line naming the old team
+# settles on the new team's match only from ``valid_from`` on, when the old team has no match of its own within a day
+# of the start and the new team has exactly one match against the player's team there. Same rule as CS2 Scout's
+# grader (team_aliases.json "renames", matchid match-rules-3).
+TEAM_RENAMES = (
+    # LP 13304 -> BARCA 14107: LP's last match 2399205 (2026-10-14), BARCA's first 2399805 vs paiN and 2399808 vs
+    # Galorys (2026-10-21); identical player ids 14010, 16314, 20521, 21284, 23550 (PrizePicks "LP vs paiN").
+    {"from_team_id": 13304, "from_name": "LP", "to_team_id": 14107, "to_name": "BARCA", "valid_from": date(2026, 10, 21)},
+)
+
 
 def name_key(name) -> str:
     return re.sub(r"[^a-z0-9]", "", plain(str(name or "")).lower())
@@ -108,8 +118,9 @@ WITH sides AS (
     FROM matches m JOIN teams t USING (teamid)
     WHERE m.mapid = 0
 )
-SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team,
+SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
        (SELECT s.name FROM sides s WHERE s.matchid = mo.matchid AND s.teamid <> ps.teamid LIMIT 1) AS opponent,
+       (SELECT s.teamid FROM sides s WHERE s.matchid = mo.matchid AND s.teamid <> ps.teamid LIMIT 1) AS opponentid,
        ps.k AS k_page, h.k AS k_stats, h.hs
 FROM match_overview mo
 JOIN match_maps mm ON mm.matchid = mo.matchid
@@ -156,6 +167,28 @@ def _pick_match(rows: pd.DataFrame, prop) -> tuple[int | None, str]:
     return (ids[0], "") if ids else (None, "")
 
 
+def _is_team(rows: pd.DataFrame, id_col: str, name_col: str, team_id: int, name: str) -> pd.Series:
+    """Rows whose team (by HLTV id when the stats carry ids, else by exact name) is the given one."""
+    if id_col in rows.columns and rows[id_col].notna().any():
+        return rows[id_col] == team_id
+    return rows[name_col].astype(str) == name
+
+
+def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start) -> tuple[pd.DataFrame | None, str]:
+    """The player's rows in his match against a renamed team, when the line still names the old team (TEAM_RENAMES)."""
+    for r in TEAM_RENAMES:
+        if start.date() < r["valid_from"] or not same_team(prop.opponent, r["from_name"]):
+            continue
+        near = stats[stats["date"].map(lambda d: abs((d - start.date()).days) <= 1)]
+        if _is_team(near, "teamid", "team", r["from_team_id"], r["from_name"]).any():
+            continue                                    # the old team played a match of its own: no rename
+        vs_new = candidates[_is_team(candidates, "opponentid", "opponent", r["to_team_id"], r["to_name"])]
+        if vs_new["matchid"].nunique() != 1:
+            continue                                    # none, or more than one: never guess
+        return vs_new, f"{r['from_name']} is {r['to_name']} on HLTV since {r['valid_from']} (same players)"
+    return None, ""
+
+
 def _team_match(stats: pd.DataFrame, prop, start) -> tuple[int, date] | None:
     """The HLTV match of the line's team vs its opponent within a day of the start, if stored."""
     if stats.empty or not str(prop.team or "").strip() or not str(prop.opponent or "").strip():
@@ -195,7 +228,7 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             out.append(row)
             continue
         candidates = by_player.get(name_key(prop.player))
-        other = None
+        other, renamed = None, ""
         if candidates is not None:
             days = candidates["date"].map(lambda d: abs((d - start.date()).days))
             candidates = candidates[days <= 1]
@@ -204,6 +237,10 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 fit = candidates["opponent"].map(lambda o: opponent_fit(prop.opponent, o))
                 if not fit.any():
                     other = ", ".join(sorted(candidates["opponent"].dropna().astype(str).unique()))
+                    via, renamed = _renamed_opponent(stats, candidates, prop, start)
+                    if via is not None:
+                        fit = candidates.index.isin(via.index).astype(int)
+                        fit = pd.Series(fit, index=candidates.index)
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
         if candidates is None or candidates.empty:
             team_match = _team_match(stats, prop, start)
@@ -234,7 +271,8 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
         played = sorted(match_rows["number"].unique())
         mine = candidates[candidates["matchid"] == match_id].set_index("number")
         wanted = map_numbers(prop.maps)
-        row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]), note=note)
+        row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]),
+                   note="; ".join(x for x in (renamed, note) if x))
 
         if len(wanted) >= 3 and wanted[0] == 1:
             # "Maps 1-3" is a series line: it settles on the maps actually played (a 2-0 counts

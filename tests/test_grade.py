@@ -266,3 +266,38 @@ def test_same_prop_on_both_books_is_graded_on_each():
     g = grade(history, STATS, now=NOW, tz=NY).set_index("line_id")
     assert g.loc["ud", ["book", "result"]].tolist() == ["underdog", "higher"]
     assert g.loc["pp", ["book", "result"]].tolist() == ["prizepicks", "lower"]
+
+
+def test_dated_team_rename_lp_to_barca():
+    """HLTV renamed LP (13304) to BARCA (14107), same five players; PrizePicks still listed 'LP vs paiN'
+    (2026-10-21 14:00 UTC = HLTV 2399805 paiN vs BARCA). Only from 2026-10-21, only when LP has no match of its
+    own near the start, only when BARCA has exactly one match against the player's team - never an alias."""
+    day = date(2026, 10, 21)
+
+    def pain(matchid, number, player, k, opponent="BARCA", opponentid=14107, d=day):
+        return {**stat(matchid, number, player, k, k // 2, team="paiN", opponent=opponent, day=d),
+                "teamid": 4773, "opponentid": opponentid}
+
+    stats = pd.DataFrame([pain(2399805, 1, "biguzera", 20), pain(2399805, 2, "biguzera", 18),
+                          {**stat(2399805, 1, "zmb", 15, 7, team="BARCA", opponent="paiN", day=day), "teamid": 14107, "opponentid": 4773},
+                          {**stat(2399805, 2, "zmb", 16, 7, team="BARCA", opponent="paiN", day=day), "teamid": 14107, "opponentid": 4773}])
+    line = dict(team="paiN", opponent="LP", start="2026-10-21 10:00", seen="2026-10-21 09:00")
+    now = datetime(2026, 10, 23, 12, tzinfo=timezone.utc)
+    g = grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), stats, now=now, tz=NY).iloc[0]
+    assert (g["status"], g["actual"], g["matchid"]) == ("graded", 38, 2399805) and "BARCA on HLTV since 2026-10-21" in g["note"]
+
+    before = dict(line, start="2026-10-20 10:00", seen="2026-10-20 09:00")          # before the rename date
+    early = stats.assign(date=date(2026, 10, 20))
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **before)]), early, now=datetime(2026, 10, 21, 12, tzinfo=timezone.utc),
+                 tz=NY).iloc[0]["status"] == "pending"   # unresolved, as before the rule
+
+    lp_played = pd.concat([stats, pd.DataFrame([{**stat(2399999, 1, "zmb", 10, 5, team="LP", opponent="Galorys", day=day),
+                                                 "teamid": 13304, "opponentid": 12677}])])
+    r = grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), lp_played, now=now, tz=NY).iloc[0]
+    assert r["status"] == "pending", r["note"]
+
+    two = pd.concat([stats, pd.DataFrame([pain(2399806, 1, "biguzera", 9), pain(2399806, 2, "biguzera", 9)])])
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), two, now=now, tz=NY).iloc[0]["status"] == "pending"   # unresolved, as before the rule
+
+    other = dict(line, opponent="LPX Gaming")                                          # not the renamed team
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **other)]), stats, now=now, tz=NY).iloc[0]["status"] == "pending"   # unresolved, as before the rule
