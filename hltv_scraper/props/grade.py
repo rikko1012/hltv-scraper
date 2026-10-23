@@ -35,13 +35,19 @@ NO_MATCH_AFTER = timedelta(days=2)
 _TEAM_WORDS = {"team", "gaming", "esports", "esport", "club", "gg", "the"}
 
 # Dated team renames on HLTV (same five players, a new team id). Never a global alias: a line naming the old team
-# settles on the new team's match only from ``valid_from`` on, when the old team has no match of its own within a day
-# of the start and the new team has exactly one match against the player's team there. Same rule as CS2 Scout's
-# grader (team_aliases.json "renames", matchid match-rules-3).
+# settles on the new team's match only from ``valid_from`` (an exact UTC time) on, when the old team has no match of
+# its own within a day of the start, the new team has exactly one match against the player's team there, and the new
+# team's lineup in that match holds at least RENAME_MIN_PLAYERS of ``players`` (HLTV ids). Same rule as CS2 Scout's
+# grader (team_aliases.json "renames", matchid match-rules-4).
+RENAME_MIN_PLAYERS = 4
 TEAM_RENAMES = (
-    # LP 13304 -> BARCA 14107: LP's last match 2399205 (2026-10-14), BARCA's first 2399805 vs paiN and 2399808 vs
-    # Galorys (2026-10-21); identical player ids 14010, 16314, 20521, 21284, 23550 (PrizePicks "LP vs paiN").
-    {"from_team_id": 13304, "from_name": "LP", "to_team_id": 14107, "to_name": "BARCA", "valid_from": date(2026, 10, 21)},
+    # LP 13304 -> BARCA 14107. The team's own X account @LyPcs2 (now named "BARCA esports") announced "A LyP agora e
+    # BARCA Esports" on 2026-10-20 18:00 UTC (Liquipedia LargadosyPelados: disbanded 2026-10-20, signed by BARCA
+    # esports). LP's last HLTV match 2399205 (2026-10-14); BARCA's first 2399805 vs paiN and 2399808 vs Galorys
+    # (2026-10-21) with the identical HLTV player ids below (PrizePicks "LP vs paiN" 2026-10-21 14:00 UTC = 2399805).
+    {"from_team_id": 13304, "from_name": "LP", "to_team_id": 14107, "to_name": "BARCA",
+     "valid_from": datetime(2026, 10, 20, 18, 0, tzinfo=timezone.utc),
+     "players": frozenset({14010, 16314, 20521, 21284, 23550})},   # zmb, pancc, Alisson, happ, divine
 )
 
 
@@ -177,7 +183,7 @@ def _is_team(rows: pd.DataFrame, id_col: str, name_col: str, team_id: int, name:
 def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start) -> tuple[pd.DataFrame | None, str]:
     """The player's rows in his match against a renamed team, when the line still names the old team (TEAM_RENAMES)."""
     for r in TEAM_RENAMES:
-        if start.date() < r["valid_from"] or not same_team(prop.opponent, r["from_name"]):
+        if start < r["valid_from"] or not same_team(prop.opponent, r["from_name"]):
             continue
         near = stats[stats["date"].map(lambda d: abs((d - start.date()).days) <= 1)]
         if _is_team(near, "teamid", "team", r["from_team_id"], r["from_name"]).any():
@@ -185,7 +191,13 @@ def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start
         vs_new = candidates[_is_team(candidates, "opponentid", "opponent", r["to_team_id"], r["to_name"])]
         if vs_new["matchid"].nunique() != 1:
             continue                                    # none, or more than one: never guess
-        return vs_new, f"{r['from_name']} is {r['to_name']} on HLTV since {r['valid_from']} (same players)"
+        if "playerid" not in stats.columns:
+            continue                                    # no lineup to confirm the rename with
+        mid = vs_new["matchid"].iloc[0]
+        lineup = stats[(stats["matchid"] == mid) & _is_team(stats, "teamid", "team", r["to_team_id"], r["to_name"])]
+        if len(set(lineup["playerid"].dropna().astype(int)) & r["players"]) < RENAME_MIN_PLAYERS:
+            continue                                    # the new team's lineup is not the old roster: no rename
+        return vs_new, f"{r['from_name']} is {r['to_name']} on HLTV since {r['valid_from']:%Y-%m-%d} (same players)"
     return None, ""
 
 

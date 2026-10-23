@@ -278,13 +278,41 @@ def test_dated_team_rename_lp_to_barca():
         return {**stat(matchid, number, player, k, k // 2, team="paiN", opponent=opponent, day=d),
                 "teamid": 4773, "opponentid": opponentid}
 
-    stats = pd.DataFrame([pain(2399805, 1, "biguzera", 20), pain(2399805, 2, "biguzera", 18),
-                          {**stat(2399805, 1, "zmb", 15, 7, team="BARCA", opponent="paiN", day=day), "teamid": 14107, "opponentid": 4773},
-                          {**stat(2399805, 2, "zmb", 16, 7, team="BARCA", opponent="paiN", day=day), "teamid": 14107, "opponentid": 4773}])
+    five = {"zmb": 14010, "pancc": 16314, "Alisson": 20521, "happ": 21284, "divine": 23550}   # HLTV ids, LP and BARCA
+
+    def barca(matchid, lineup, d=day):
+        return [{**stat(matchid, n, nick, 15, 7, team="BARCA", opponent="paiN", day=d), "playerid": pid,
+                 "teamid": 14107, "opponentid": 4773} for n in (1, 2) for nick, pid in lineup.items()]
+
+    stats = pd.DataFrame([pain(2399805, 1, "biguzera", 20), pain(2399805, 2, "biguzera", 18)] + barca(2399805, five))
     line = dict(team="paiN", opponent="LP", start="2026-10-21 10:00", seen="2026-10-21 09:00")
     now = datetime(2026, 10, 23, 12, tzinfo=timezone.utc)
     g = grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), stats, now=now, tz=NY).iloc[0]
-    assert (g["status"], g["actual"], g["matchid"]) == ("graded", 38, 2399805) and "BARCA on HLTV since 2026-10-21" in g["note"]
+    assert (g["status"], g["actual"], g["matchid"]) == ("graded", 38, 2399805) and "BARCA on HLTV since 2026-10-20" in g["note"]
+
+    # effective 2026-10-20 18:00 UTC (the team's announcement): 14:00 EDT = 18:00 UTC settles, 13:30 EDT does not
+    late = stats.assign(date=date(2026, 10, 20))
+    for at, want in (("2026-10-20 14:00", "graded"), ("2026-10-20 13:30", "no_match")):   # before: not renamed, LP has no match
+        r = grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **dict(line, start=at, seen="2026-10-20 09:00"))]), late,
+                  now=now, tz=NY).iloc[0]
+        assert r["status"] == want, (at, r["note"])
+
+    # settlement needs BARCA's lineup to hold >= 4 of the five: one change still settles, three new players do not
+    four = dict(list(five.items())[:4], newguy=31000)
+    ok4 = pd.DataFrame([pain(2399805, 1, "biguzera", 20), pain(2399805, 2, "biguzera", 18)] + barca(2399805, four))
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), ok4, now=now, tz=NY).iloc[0]["status"] == "graded"
+    other5 = dict(list(five.items())[:2], a=31001, b=31002, c=31003)
+    bad = pd.DataFrame([pain(2399805, 1, "biguzera", 20), pain(2399805, 2, "biguzera", 18)] + barca(2399805, other5))
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), bad, now=now, tz=NY).iloc[0]["status"] == "pending"
+    noids = stats.drop(columns=["playerid"])
+    assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **line)]), noids, now=now, tz=NY).iloc[0]["status"] == "pending"
+
+    # an LP fixture before the rename (Galorys vs LP 2026-10-14, LP 13304 itself) settles on LP's own match as always
+    lp14 = pd.DataFrame([{**stat(2399205, n, "tomate", 20, 9, team="Galorys", opponent="LP", day=date(2026, 10, 14)),
+                          "teamid": 12677, "opponentid": 13304} for n in (1, 2)])
+    r = grade(pd.DataFrame([prop("g", "tomate", "kills", 35.5, team="Galorys", opponent="LP", start="2026-10-14 17:00",
+                                 seen="2026-10-14 09:00")]), lp14, now=now, tz=NY).iloc[0]
+    assert (r["status"], r["matchid"]) == ("graded", 2399205) and "BARCA" not in r["note"]
 
     before = dict(line, start="2026-10-20 10:00", seen="2026-10-20 09:00")          # before the rename date
     early = stats.assign(date=date(2026, 10, 20))
