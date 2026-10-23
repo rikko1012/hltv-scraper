@@ -16,7 +16,7 @@ from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_events, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
 from .parsers.weapons import parse_weapons
-from .parsers import MAPSTATS_VERSION, parse_economy, parse_mapstats_detail
+from .parsers import MAPSTATS_VERSIONS, parse_economy, parse_mapstats_detail
 from .validate import ERROR, RETRY, validate_match
 
 log = logging.getLogger(__name__)
@@ -374,6 +374,27 @@ class _FetcherPool:
         return list(self.executor.map(get, enumerate(urls)))
 
 
+class RoundsMismatch(ValueError):
+    pass
+
+
+def check_rounds(db, mapstats_id: int, match_id: int, detail) -> None:
+    """The round history must add up to the map's final score on the match page (overtime
+    included): each team's round wins, so a half-read or changed history is never stored."""
+    if not detail.rounds:
+        return
+    scores = db.map_team_scores(mapstats_id)
+    if len(scores) != 2:
+        return    # score not on the match page (forfeit, not read yet): nothing to compare with
+    team_of = db._team_lookup(db.match_teams(match_id))
+    wins: dict = {}
+    for r in detail.rounds:
+        wins[team_of(r.winner)] = wins.get(team_of(r.winner), 0) + 1
+    if any(wins.get(t, 0) != s for t, s in scores.items()) or set(wins) - set(scores):
+        raise RoundsMismatch(f"round history {'-'.join(map(str, wins.values()))} does not match the map score "
+                             f"{'-'.join(map(str, scores.values()))}")
+
+
 def self_check_and_save(db, kind: str, match_id: int, mapstats_id: int, map_id: int, page) -> int:
     """Check one downloaded map-stats page against the match page and store it (returns 1), or
     raise: a failed download, kills that differ from the match page (overview), or rounds that
@@ -387,6 +408,7 @@ def self_check_and_save(db, kind: str, match_id: int, mapstats_id: int, map_id: 
         got = {r.player_id: r.k for r in detail.headshots}
         if not kills or got != kills:
             raise KillsMismatch(f"kills differ from the match page ({len(got)} vs {len(kills)} players)")
+        check_rounds(db, mapstats_id, match_id, detail)
         db.save_mapstats_overview(match_id, mapstats_id, detail, html)
     else:
         rows = parse_economy(html)
@@ -408,6 +430,8 @@ def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = Non
                      clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
     """Re-read archived map-stats pages stored by an older parser version (no network)."""
     done = failed = 0
+    if kind == "overview" and (marked := db.stamp_regulation_overview()):
+        log.info("overview parser %d: %d regulation maps need no new read", MAPSTATS_VERSIONS[kind], marked)
     deadline = clock() + max_seconds if max_seconds else None
     for match_id, mapstats_id, html in db.archived_mapstats(kind):
         if deadline and clock() > deadline:
@@ -415,7 +439,9 @@ def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = Non
             break
         try:
             if kind == "overview":
-                db.save_mapstats_overview(match_id, mapstats_id, parse_mapstats_detail(html))
+                detail = parse_mapstats_detail(html)
+                check_rounds(db, mapstats_id, match_id, detail)
+                db.save_mapstats_overview(match_id, mapstats_id, detail)
             else:
                 db.save_economy(match_id, mapstats_id, parse_economy(html))
             done += 1
@@ -423,7 +449,7 @@ def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = Non
             failed += 1
             log.warning("reparse %s %s failed: %s", kind, mapstats_id, _short(e))
     if done or failed:
-        log.info("re-read %d archived %s pages with parser version %d, %d failed", done, kind, MAPSTATS_VERSION, failed)
+        log.info("re-read %d archived %s pages with parser version %d, %d failed", done, kind, MAPSTATS_VERSIONS[kind], failed)
     return done, failed
 
 

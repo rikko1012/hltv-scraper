@@ -12,6 +12,8 @@ from hltv_scraper.parsers.mapstats import MapStatsParseError
 OVERVIEW = "mapstats_k27_metizport_nuke.html"   # K27 11-13 Metizport, Nuke, 2026-10-07 (mapstatsid 240943)
 ECONOMY = "economy_k27_metizport_nuke.html"
 MATCH = "match_k27_metizport.html"
+OVERTIME = "mapstats_imperial_shinden_ot.html"           # Imperial 16-14 ShindeN, one overtime (mapstatsid 242650)
+DOUBLE_OT = "mapstats_sinners_eternalfire_2ot.html"     # SINNERS 19-16 Eternal Fire, two overtimes (mapstatsid 242644)
 
 
 def test_scoreboard_detail_per_side():
@@ -37,6 +39,35 @@ def test_round_history():
     assert (first.winner, first.winner_side, first.win_type) == ("Metizport", "t", "elimination")   # K27 started CT
     assert Counter(r.win_type for r in d.rounds) == {"elimination": 17, "bomb": 4, "defuse": 2, "time": 1}
     assert all(r.winner_side == ("ct" if (r.winner == "K27") == (r.half == 1) else "t") for r in d.rounds)
+
+
+def test_round_history_with_overtime():
+    """2026-10-23: an overtime map has a second round-history box (3-round halves); the parser
+    gave up on its 4 team rows and stored no rounds for any overtime map."""
+    d = parse_mapstats_detail(load(OVERTIME))
+    assert [r.round for r in d.rounds] == list(range(1, 31))
+    assert Counter(r.winner for r in d.rounds) == {"Imperial": 16, "ShindeN": 14}
+    assert [r.half for r in d.rounds] == [1] * 12 + [2] * 12 + [3] * 3 + [4] * 3
+    assert [(r.round, r.winner, r.winner_side) for r in d.rounds[24:]] == [
+        (25, "ShindeN", "t"), (26, "Imperial", "ct"), (27, "Imperial", "ct"),
+        (28, "Imperial", "t"), (29, "ShindeN", "ct"), (30, "Imperial", "t")]
+
+    d = parse_mapstats_detail(load(DOUBLE_OT))
+    assert len(d.rounds) == 35 and Counter(r.winner for r in d.rounds) == {"SINNERS": 19, "Eternal Fire": 16}
+    assert Counter(r.half for r in d.rounds) == {1: 12, 2: 12, 3: 3, 4: 3, 5: 3, 6: 2}   # won 19-16 two rounds in
+
+
+def test_round_history_must_add_up():
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(load(OVERTIME), "html.parser")
+    soup.select(".round-history-overtime .round-history-outcome[title]")[1]["title"] = "15-13"   # 13-13 on the page
+    with pytest.raises(MapStatsParseError, match="running score"):
+        parse_mapstats_detail(str(soup))
+    soup = BeautifulSoup(load(OVERTIME), "html.parser")
+    soup.select(".round-history-overtime .round-history-team-row")[1].decompose()
+    with pytest.raises(MapStatsParseError, match="1 team rows"):                 # never silently no rounds
+        parse_mapstats_detail(str(soup))
 
 
 def test_economy_rounds():
@@ -143,7 +174,7 @@ def test_overview_and_economy_pages_are_stored(db):
     assert qw.loc["total", ["k", "hs", "ok", "od", "td", "mk", "kast", "rating"]].tolist() == [22, 15, 2, 3, 5, 6, 79.2, 1.45]
     assert qw.loc["total", "teamid"] == m.team1.team_id and qw.loc["ct", "k"] + qw.loc["t", "k"] == 22
     pg = db.frame("SELECT kind, parser_version, length(html_gz) AS size FROM mapstats_pages")
-    assert pg.values.tolist()[0][:2] == ["overview", 1] and pg["size"][0] > 1000      # archived for re-reads
+    assert pg.values.tolist()[0][:2] == ["overview", 2] and pg["size"][0] > 1000      # archived for re-reads
     assert [t[1] for t in db.mapstats_todo("overview")] == []                        # the other two wait after failing
     assert db.frame("SELECT kind, attempts FROM mapstats_page_status ORDER BY mapstatsid")["attempts"].tolist() == [1, 1]
 
@@ -244,9 +275,52 @@ def test_archived_pages_are_reread_by_a_newer_parser(db, monkeypatch):
     pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
     with db.con, db.con.cursor() as cur:
         cur.execute("DELETE FROM map_rounds")                               # pretend the old parser missed them
-    monkeypatch.setattr(parsers, "MAPSTATS_VERSION", 2)
+    monkeypatch.setitem(parsers.MAPSTATS_VERSIONS, "overview", 3)
     assert nuke.mapstats_id in [t[1] for t in db.mapstats_todo("overview")]   # read by an older version: due again
     assert pipeline.reparse_mapstats(db, "overview") == (1, 0)                 # from the archive, no network
     assert db.frame("SELECT count(*) AS n FROM map_rounds")["n"][0] == 24
     assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
-    assert db.frame("SELECT parser_version FROM mapstats_pages")["parser_version"].tolist() == [2]
+    assert db.frame("SELECT parser_version FROM mapstats_pages")["parser_version"].tolist() == [3]
+
+
+def _set_nuke_score(db, m, score1, score2):
+    with db.con, db.con.cursor() as cur:
+        mapid = db._map_id(cur, "Nuke")
+        for team, score in ((m.team1.team_id, score1), (m.team2.team_id, score2)):
+            cur.execute("UPDATE matches SET score = %s WHERE matchid = %s AND mapid = %s AND sideid = 0 AND teamid = %s",
+                        (score, m.match_id, mapid, team))
+
+
+def test_round_history_that_does_not_match_the_score_is_not_stored(db):
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    _set_nuke_score(db, m, 13, 11)                                     # page: K27 11-13 Metizport
+    url = pipeline.HLTV + nuke.mapstats_url
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)[0] == 0
+    assert db.frame("SELECT count(*) AS n FROM map_rounds")["n"][0] == 0
+    assert "does not match the map score" in db.frame("SELECT last_error FROM mapstats_page_status WHERE mapstatsid = %(s)s",
+                                                      {"s": nuke.mapstats_id})["last_error"][0]
+
+
+def test_only_overtime_maps_are_read_again_for_overview_parser_2(db):
+    """Parser 2 changed nothing on regulation maps: those pages are marked current without a new
+    read, while a map that went to overtime is due again (its page is no longer archived)."""
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE mapstats_pages SET parser_version = 1, html_gz = NULL")   # read by parser 1, page dropped
+    assert db.stamp_regulation_overview() == 1                                     # 11-13: regulation
+    assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE mapstats_pages SET parser_version = 1")
+    _set_nuke_score(db, m, 14, 16)                                                 # overtime
+    assert db.stamp_regulation_overview() == 0
+    assert nuke.mapstats_id in [t[1] for t in db.mapstats_todo("overview")]

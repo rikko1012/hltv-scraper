@@ -509,7 +509,7 @@ class Database:
                       shard: tuple[int, int] | None = None) -> list[tuple]:
         """Played maps whose ``kind`` page is not read yet (or was read by an older parser), newest
         first: (matchid, mapstatsid, url, mapid). Failed pages come back after their wait."""
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import MAPSTATS_VERSIONS
 
         index, count = shard or (0, 1)
         order = "ASC" if oldest_first else "DESC"
@@ -528,7 +528,7 @@ class Database:
                    GROUP BY mm.matchid, mm.mapstatsid, mm.url, mm.mapid, mo.date
                    ORDER BY mo.date {order}, mm.matchid {order}, mm.mapstatsid
                    LIMIT %s""",
-                (kind, kind, MAPSTATS_VERSION, days, days, count, count, index, limit),
+                (kind, kind, MAPSTATS_VERSIONS[kind], days, days, count, count, index, limit),
             )
             rows = cur.fetchall()
         self.con.commit()
@@ -542,6 +542,31 @@ class Database:
             row = cur.fetchone()
         self.con.commit()
         return int(row[0]) if row and row[0] is not None else None
+
+    def map_team_scores(self, mapstats_id: int) -> dict[int, int]:
+        """Each team's final score on one map (match page, overtime included): teamid -> rounds won."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT m.teamid, m.score FROM match_maps mm JOIN matches m ON m.matchid = mm.matchid "
+                        "AND m.mapid = mm.mapid AND m.sideid = %s WHERE mm.mapstatsid = %s AND m.score IS NOT NULL",
+                        (SIDE_IDS["total"], mapstats_id))
+            rows = cur.fetchall()
+        self.con.commit()
+        return {teamid: score for teamid, score in rows}
+
+    def stamp_regulation_overview(self) -> int:
+        """Overview parser 2 only changed maps that went to overtime: mark the pages of regulation
+        maps (both scores known, at most 24 rounds) read by parser 1 as current, so only the
+        overtime maps are read again. Returns how many were marked."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                """UPDATE mapstats_pages pg SET parser_version = 2
+                   FROM (SELECT mm.mapstatsid FROM match_maps mm
+                         JOIN matches m ON m.matchid = mm.matchid AND m.mapid = mm.mapid AND m.sideid = %s
+                         WHERE mm.mapstatsid IS NOT NULL
+                         GROUP BY mm.mapstatsid HAVING count(m.score) = 2 AND sum(m.score) <= 24) reg
+                   WHERE pg.mapstatsid = reg.mapstatsid AND pg.kind = 'overview' AND pg.parser_version = 1""",
+                (SIDE_IDS["total"],))
+            return cur.rowcount
 
     def match_teams(self, match_id: int) -> dict[str, int]:
         """The two teams of a stored match: name -> teamid."""
@@ -566,7 +591,7 @@ class Database:
     def save_mapstats_overview(self, match_id: int, mapstats_id: int, detail, html: str | None = None) -> None:
         """The scoreboard detail (every side) and the round history of one map, plus its headshots
         (map_headshots, what the grader reads) and the archived page."""
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import MAPSTATS_VERSIONS
 
         team_of = self._team_lookup(self.match_teams(match_id))
         with self.con, self.con.cursor() as cur:
@@ -590,10 +615,10 @@ class Database:
             if rounds:
                 execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, "
                                     "win_type) VALUES %s", rounds)
-            self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, MAPSTATS_VERSION, html)
+            self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, MAPSTATS_VERSIONS["overview"], html)
 
     def save_economy(self, match_id: int, mapstats_id: int, rows, html: str | None = None) -> None:
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import MAPSTATS_VERSIONS
 
         team_of = self._team_lookup(self.match_teams(match_id))
         values = [(mapstats_id, match_id, r.round, r.half, team_of(r.team), r.side, r.equipment, r.buy, r.won) for r in rows]
@@ -603,7 +628,7 @@ class Database:
             cur.execute("DELETE FROM map_round_economy WHERE mapstatsid = %s", (mapstats_id,))
             execute_values(cur, "INSERT INTO map_round_economy (mapstatsid, matchid, round, half, teamid, side, equipment, "
                                 "buy, won) VALUES %s", values)
-            self._mark_mapstats_page(cur, mapstats_id, "economy", match_id, MAPSTATS_VERSION, html)
+            self._mark_mapstats_page(cur, mapstats_id, "economy", match_id, MAPSTATS_VERSIONS["economy"], html)
 
     @staticmethod
     def _mark_mapstats_page(cur, mapstats_id: int, kind: str, match_id: int, version: int, html: str | None) -> None:
@@ -632,11 +657,11 @@ class Database:
 
     def archived_mapstats(self, kind: str, batch: int = 50):
         """(matchid, mapstatsid, html) of archived pages read by an older parser version, in batches."""
-        from .parsers import MAPSTATS_VERSION
+        from .parsers import MAPSTATS_VERSIONS
 
         with self.con.cursor() as cur:
             cur.execute("SELECT mapstatsid FROM mapstats_pages WHERE kind = %s AND html_gz IS NOT NULL "
-                        "AND parser_version < %s ORDER BY mapstatsid", (kind, MAPSTATS_VERSION))
+                        "AND parser_version < %s ORDER BY mapstatsid", (kind, MAPSTATS_VERSIONS[kind]))
             ids = [r[0] for r in cur.fetchall()]
         self.con.commit()
         for i in range(0, len(ids), batch):

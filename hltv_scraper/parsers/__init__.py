@@ -6,10 +6,10 @@ from .fantasy import parse_fantasy
 PARSER_VERSION = 7  # 3: forfeited maps recorded; 4: map order + map-stats ids; 5: team countries; 6: LAN / online; 7: vetoes + starting sides
 
 from .economy import parse_economy
-from .mapstats import MAPSTATS_VERSION, parse_mapstats, parse_mapstats_detail
+from .mapstats import MAPSTATS_VERSIONS, parse_mapstats, parse_mapstats_detail
 from .match import MatchParseError, parse_match
 from .rankings import parse_rankings
 from .results import parse_results
 from .upcoming import parse_upcoming
 
-__all__ = ["MAPSTATS_VERSION", "PARSER_VERSION", "MatchParseError", "parse_economy", "parse_events", "parse_fantasy", "parse_mapstats", "parse_mapstats_detail", "parse_match", "parse_rankings", "parse_results", "parse_upcoming"]
+__all__ = ["MAPSTATS_VERSIONS", "PARSER_VERSION", "MatchParseError", "parse_economy", "parse_events", "parse_fantasy", "parse_mapstats", "parse_mapstats_detail", "parse_match", "parse_rankings", "parse_results", "parse_upcoming"]

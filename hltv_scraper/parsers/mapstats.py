@@ -14,10 +14,13 @@ import re
 from ..models import MapDetail, MapHeadshots, MapPlayerStat, MapRound
 from .common import classes, make_soup, text
 
-MAPSTATS_VERSION = 1  # bump when this parser extracts more: archived pages are re-read
+# bump a kind's version when its parser extracts more: pages read by an older one are read again
+# overview 2 (2026-10-23): overtime rounds (the round history's second box) were dropped
+MAPSTATS_VERSIONS = {"overview": 2, "economy": 1}
 
 _KILLS = re.compile(r"^\s*(\d+)\s*\(\s*(\d+)\s*\)")
 _PAIR = re.compile(r"^\s*(\d+)\s*:\s*(\d+)")
+_SCORE = re.compile(r"^\s*(\d+)\s*-\s*(\d+)\s*$")   # running score on a round icon: "13-12"
 _NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _SIDE_BY_TABLE = {"totalstats": "total", "ctstats": "ct", "tstats": "t"}
 # round history icons -> (winner side, how the round was won)
@@ -96,42 +99,67 @@ def _players(soup) -> list[MapPlayerStat]:
     return out
 
 
+def _team_row(row) -> tuple[str, list[tuple[int, str | None, str]]]:
+    """One team's row of a round-history box: (team, [(half in this box, icon, running score)])."""
+    logo = row.select_one(".round-history-team")
+    team = (logo.get("title") or logo.get("alt") or "").strip() if logo else ""
+    half, icons = 0, []
+    for child in row.children:
+        if getattr(child, "name", None) is None:
+            continue
+        if "round-history-bar" in classes(child):
+            half += 1
+        elif "round-history-outcome" in classes(child):
+            m = re.search(r"/([a-z_A-Z]+)\.svg", child.get("src") or "")
+            icon = m.group(1) if m else None
+            icons.append((max(half, 1), None if icon in (None, "emptyHistory") else icon, (child.get("title") or "").strip()))
+    return team, icons
+
+
 def _rounds(soup) -> list[MapRound]:
-    """The round history: two team rows of icons, a bar before each half."""
-    rows = soup.select(".round-history-team-row")
-    if len(rows) != 2:
+    """The round history: one box for regulation and, after a draw, one for overtime (3-round
+    halves). Each box holds two team rows of icons with a bar before each half; rounds and
+    halves are numbered on across the boxes (overtime starts at round 25, half 3)."""
+    boxes = soup.select(".round-history-con")
+    if not boxes:
+        if soup.select(".round-history-team-row"):
+            raise MapStatsParseError("round history rows outside a round-history box")
         return []
-    per_team: list[tuple[str, list[tuple[int, str | None]]]] = []   # (team, [(half, icon)])
-    for row in rows:
-        logo = row.select_one(".round-history-team")
-        team = (logo.get("title") or logo.get("alt") or "").strip() if logo else ""
-        half, icons = 0, []
-        for child in row.children:
-            name = getattr(child, "name", None)
-            if name is None:
-                continue
-            if "round-history-bar" in classes(child):
-                half += 1
-            elif "round-history-outcome" in classes(child):
-                m = re.search(r"/([a-z_]+)\.svg", child.get("src") or "")
-                icon = m.group(1) if m else None
-                icons.append((max(half, 1), None if icon in (None, "emptyHistory") else icon))
-        per_team.append((team, icons))
-    (team_a, a), (team_b, b) = per_team
-    if len(a) != len(b):
-        raise MapStatsParseError(f"round history rows differ in length ({len(a)} vs {len(b)})")
-    out = []
-    for n, ((half, ia), (_, ib)) in enumerate(zip(a, b), 1):
+    teams: tuple[str, str] | None = None
+    a: list[tuple[int, str | None, str]] = []
+    b: list[tuple[int, str | None, str]] = []
+    halves = 0
+    for box in boxes:
+        rows = box.select(".round-history-team-row")
+        if len(rows) != 2:
+            raise MapStatsParseError(f"a round history box has {len(rows)} team rows, not 2")
+        (team_a, ra), (team_b, rb) = _team_row(rows[0]), _team_row(rows[1])
+        if teams is None:
+            teams = (team_a, team_b)
+        elif (team_a, team_b) != teams:
+            raise MapStatsParseError(f"overtime rows are {team_a} / {team_b}, regulation {teams[0]} / {teams[1]}")
+        if len(ra) != len(rb):
+            raise MapStatsParseError(f"round history rows differ in length ({len(ra)} vs {len(rb)})")
+        a += [(halves + h, icon, title) for h, icon, title in ra]
+        b += [(halves + h, icon, title) for h, icon, title in rb]
+        halves += max((h for h, _, _ in ra), default=0)
+    team_a, team_b = teams
+    out, score = [], [0, 0]
+    for n, ((half, ia, ta), (_, ib, tb)) in enumerate(zip(a, b), 1):
         if ia is None and ib is None:
-            # a half's row has 12 slots: after a 13-9 map the last slots are empty on both rows
-            if any(x or y for (_, x), (_, y) in zip(a[n:], b[n:])):
+            # a half's row has a slot per round: after a 13-9 map the last slots are empty on both rows
+            if any(x or y for (_, x, _), (_, y, _) in zip(a[n:], b[n:])):
                 raise MapStatsParseError(f"round {n}: no winner, but later rounds have one")
             break
         if ia is not None and ib is not None:
             raise MapStatsParseError(f"round {n}: both teams marked as the winner")
-        winner, icon = (team_a, ia) if ia else (team_b, ib)
+        winner, icon, title = (team_a, ia, ta) if ia else (team_b, ib, tb)
         if icon not in _OUTCOMES:
             raise MapStatsParseError(f"round {n}: unknown outcome icon {icon!r}")
+        score[0 if ia else 1] += 1
+        shown = _SCORE.match(title)
+        if not shown or [int(shown.group(1)), int(shown.group(2))] != score:
+            raise MapStatsParseError(f"round {n}: running score {title!r}, counted {score[0]}-{score[1]}")
         side, how = _OUTCOMES[icon]
         out.append(MapRound(n, half, winner, side, how))
     return out
