@@ -200,9 +200,20 @@ class Importer:
             if values:
                 execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, win_type) "
                                     "VALUES %s ON CONFLICT (mapstatsid, round) DO NOTHING", values, page_size=len(values))
-                if cur.rowcount != len(values):
-                    raise RuntimeError(f"inserted {cur.rowcount} of {len(values)} rows - rolled back")
-            summary.rows_written += len(values)
+                inserted = cur.rowcount
+                if values and inserted != len(values):
+                    # a scan stored some of these maps while this batch ran (ON CONFLICT waited for it): fine
+                    # when its rows are the same as ours; anything else rolls the batch back
+                    cur.execute("SELECT mapstatsid, round, half, winnerid, winner_side, win_type FROM map_rounds "
+                                "WHERE mapstatsid = ANY(%s) ORDER BY mapstatsid, round", (ids,))
+                    now: dict[int, list[tuple]] = {}
+                    for sid, *row in cur.fetchall():
+                        now.setdefault(sid, []).append(tuple(row))
+                    bad = [sid for sid, rows, _ in fresh if now.get(sid) != [r[2:] for r in rows]]
+                    if bad:
+                        raise RuntimeError(f"maps {bad[:5]} hold other rounds than this batch wrote - rolled back")
+                    summary.counts["rows_stored_meanwhile"] += len(values) - inserted
+            summary.rows_written += inserted if values else 0
             summary.ot_maps_written += sum(1 for *_, ot in fresh if ot)
             summary.ot_rounds_written += sum(ot for *_, ot in fresh)
             if self.mark_parsed:
