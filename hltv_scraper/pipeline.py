@@ -278,6 +278,12 @@ def economy_url(url: str) -> str:
     return url.replace("/stats/matches/mapstatsid/", "/stats/matches/economy/mapstatsid/", 1)
 
 
+def _stamp_unchanged(db, kind: str) -> None:
+    """Before reading pages: pages the new overview parser would read the same need no new read."""
+    if kind == "overview" and (marked := db.stamp_regulation_overview()):
+        log.info("overview parser %d: %d regulation maps need no new read", MAPSTATS_VERSIONS[kind], marked)
+
+
 def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "overview", limit: int = 400,
                     days: int | None = None, give_up_after: int = 3, max_seconds: float = 600,
                     clock: Callable[[], float] = time.monotonic, oldest_first: bool = False,
@@ -296,6 +302,7 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     ``workers`` browsers download pages side by side (a history backfill); checking and saving
     stay one page at a time, in order. Returns (stored, failed).
     """
+    _stamp_unchanged(db, kind)
     todo = db.mapstats_todo(kind, limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
     if not todo:
         return 0, 0
@@ -430,8 +437,7 @@ def reparse_mapstats(db, kind: str = "overview", max_seconds: float | None = Non
                      clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
     """Re-read archived map-stats pages stored by an older parser version (no network)."""
     done = failed = 0
-    if kind == "overview" and (marked := db.stamp_regulation_overview()):
-        log.info("overview parser %d: %d regulation maps need no new read", MAPSTATS_VERSIONS[kind], marked)
+    _stamp_unchanged(db, kind)
     deadline = clock() + max_seconds if max_seconds else None
     for match_id, mapstats_id, html in db.archived_mapstats(kind):
         if deadline and clock() > deadline:

@@ -324,3 +324,8 @@ def test_only_overtime_maps_are_read_again_for_overview_parser_2(db):
     _set_nuke_score(db, m, 14, 16)                                                 # overtime
     assert db.stamp_regulation_overview() == 0
     assert nuke.mapstats_id in [t[1] for t in db.mapstats_todo("overview")]
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE mapstats_pages SET parser_version = 1")
+    _set_nuke_score(db, m, 11, 13)                                                 # a scan marks it before reading
+    assert pipeline.scrape_mapstats(db, lambda: FakeFetcher({}), "overview", give_up_after=99) == (0, 0)
+    assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
