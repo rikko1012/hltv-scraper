@@ -347,3 +347,29 @@ def test_health_check_counts_rounds_that_do_not_add_up(db):
     with db.con, db.con.cursor() as cur:
         cur.execute("DELETE FROM map_rounds")
     assert counts()["overtime_without_rounds"] == 1
+
+
+def test_each_parallel_fetcher_stays_on_its_own_thread():
+    """A Playwright browser only works on the thread that started it."""
+    import threading
+
+    from hltv_scraper.pipeline import _FetcherPool
+
+    class ThreadBound:
+        def __enter__(self):
+            self.thread = threading.get_ident()
+            return self
+
+        def __exit__(self, *exc):
+            assert threading.get_ident() == self.thread
+
+        def get(self, url, wait_for=None):
+            if threading.get_ident() != self.thread:
+                raise RuntimeError("Cannot switch to a different thread")
+            return url
+
+    with _FetcherPool(ThreadBound, 3) as pool:
+        for _ in range(20):
+            urls = [f"u{i}" for i in range(3)]
+            assert pool.get_all(urls, "x") == urls
+        assert pool.get_all(["a", "b"], "x") == ["a", "b"]          # a short last batch

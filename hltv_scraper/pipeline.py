@@ -345,40 +345,46 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
 
 
 class _FetcherPool:
-    """``size`` fetchers that download a batch of pages side by side (one page each)."""
+    """``size`` fetchers that download a batch of pages side by side (one page each). Each fetcher
+    lives on a thread of its own, from opening to closing: a browser driven through Playwright's
+    sync API only works on the thread that started it (2026-10-23: the backup browser failed 474
+    pages in a row with "Cannot switch to a different thread" when any free thread used it)."""
 
     def __init__(self, factory: Callable[[], Fetcher], size: int):
         self.factory, self.size = factory, size
         self.fetchers: list = []
-        self.executor: ThreadPoolExecutor | None = None
+        self.threads: list[ThreadPoolExecutor] = []
+
+    def _run(self, i: int, fn, *args):
+        return self.threads[i].submit(fn, *args).result() if self.threads else fn(*args)
 
     def __enter__(self):
-        for _ in range(self.size):
-            self.fetchers.append(self.factory().__enter__())
         if self.size > 1:
-            self.executor = ThreadPoolExecutor(self.size)
+            self.threads = [ThreadPoolExecutor(1) for _ in range(self.size)]
+        for i in range(self.size):
+            self.fetchers.append(self._run(i, lambda: self.factory().__enter__()))
         return self
 
     def __exit__(self, *exc):
-        if self.executor:
-            self.executor.shutdown(wait=True)
-        for f in self.fetchers:
+        for i, f in enumerate(self.fetchers):
             try:
-                f.__exit__(None, None, None)
+                self._run(i, f.__exit__, None, None, None)
             except Exception as e:  # closing one browser must not hide the others
                 log.debug("closing a fetcher failed: %s", e)
+        for t in self.threads:
+            t.shutdown(wait=True)
 
     def get_all(self, urls: list[str], wait_for: str) -> list:
         """The pages in order; a failed download comes back as its exception."""
-        def get(i_url):
-            i, url = i_url
+        def get(i, url):
             try:
                 return self.fetchers[i].get(url, wait_for=wait_for)
             except Exception as e:
                 return e
-        if not self.executor:
-            return [get(x) for x in enumerate(urls)]
-        return list(self.executor.map(get, enumerate(urls)))
+        if not self.threads:
+            return [get(i, u) for i, u in enumerate(urls)]
+        futures = [self.threads[i].submit(get, i, u) for i, u in enumerate(urls)]
+        return [f.result() for f in futures]
 
 
 class RoundsMismatch(ValueError):
