@@ -22,7 +22,9 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta, timezone, tzinfo
+from functools import lru_cache
 
+import numpy as np
 import pandas as pd
 
 from . import plain
@@ -52,24 +54,45 @@ TEAM_RENAMES = (
 
 
 def name_key(name) -> str:
-    return re.sub(r"[^a-z0-9]", "", plain(str(name or "")).lower())
+    return _name_key(str(name or ""))
+
+
+@lru_cache(maxsize=None)
+def _name_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", plain(name).lower())
 
 
 _LEET = str.maketrans("0134578", "oieastb")
 
 
+def _similar(a: str, b: str, cutoff: float) -> bool:
+    """SequenceMatcher(a, b).ratio() >= cutoff, skipping the full comparison when a cheap upper bound is below it."""
+    m = SequenceMatcher(None, a, b)
+    return m.real_quick_ratio() >= cutoff and m.quick_ratio() >= cutoff and m.ratio() >= cutoff
+
+
 def name_fit(underdog, hltv) -> bool:
     """Same player under another spelling: "dev1ce" / "device", case, accents, a dropped letter."""
+    return _name_fit(str(underdog or ""), str(hltv or ""))
+
+
+@lru_cache(maxsize=None)  # the same few thousand names are compared again for every line
+def _name_fit(underdog: str, hltv: str) -> bool:
     a, b = name_key(underdog), name_key(hltv)
     if not a or not b:
         return False
     if a == b or a.translate(_LEET) == b.translate(_LEET):
         return True
-    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a.translate(_LEET), b.translate(_LEET)).ratio() >= 0.85
+    return min(len(a), len(b)) >= 4 and _similar(a.translate(_LEET), b.translate(_LEET), 0.85)
 
 
 def team_key(name) -> str:
-    words = re.findall(r"[a-z0-9]+", plain(str(name or "")).lower())
+    return _team_key(str(name or ""))
+
+
+@lru_cache(maxsize=None)
+def _team_key(name: str) -> str:
+    words = re.findall(r"[a-z0-9]+", plain(name).lower())
     return "".join(w for w in words if w not in _TEAM_WORDS) or "".join(words)
 
 
@@ -87,6 +110,11 @@ def opponent_fit(underdog: str | None, hltv: str | None) -> int:
     """How well an HLTV team name fits the line's opponent: 3 same team, 2 close spelling
     ("1w Team" / "1win", "ex-Keyd Stars" / "Keyd Stars"), 1 abbreviation ("Esport Academy
     Copenhagen" / "EAC", "Rebels Gaming" / "RBLS", "Natus Vincere Junior" / "NAVI Junior"), 0 none."""
+    return _opponent_fit(str(underdog or ""), str(hltv or ""))
+
+
+@lru_cache(maxsize=None)  # the same few hundred team names are compared again for every line
+def _opponent_fit(underdog: str, hltv: str) -> int:
     a, b = team_key(underdog), team_key(hltv)
     if not a or not b:
         return 0
@@ -95,7 +123,7 @@ def opponent_fit(underdog: str | None, hltv: str | None) -> int:
     a2, b2 = (re.sub(r"^ex", "", x) for x in (a, b))
     if a2 and b2 and (a2 == b2 or (min(len(a2), len(b2)) >= 4 and (a2 in b2 or b2 in a2))):
         return 2
-    if (min(len(a), len(b)) >= 2 and (a.startswith(b) or b.startswith(a))) or SequenceMatcher(None, a, b).ratio() >= 0.75:
+    if (min(len(a), len(b)) >= 2 and (a.startswith(b) or b.startswith(a))) or _similar(a, b, 0.75):
         return 2
     for x, y in ((underdog, hltv), (hltv, underdog)):
         short = team_key(y)
@@ -180,12 +208,27 @@ def _is_team(rows: pd.DataFrame, id_col: str, name_col: str, team_id: int, name:
     return rows[name_col].astype(str) == name
 
 
+_EPOCH = date(1970, 1, 1)
+
+
+def _day_numbers(dates: pd.Series) -> pd.Series:
+    """Days since 1970-01-01 of a column of dates, so "within a day" is one vectorized comparison."""
+    return (pd.to_datetime(dates) - pd.Timestamp(_EPOCH)).dt.days
+
+
+def _near(stats: pd.DataFrame, start) -> pd.DataFrame:
+    """Rows of matches played within a day of ``start`` (its UTC date)."""
+    day = (start.date() - _EPOCH).days
+    days = stats["_day"] if "_day" in stats.columns else _day_numbers(stats["date"])
+    return stats[np.abs(days.to_numpy() - day) <= 1]
+
+
 def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start) -> tuple[pd.DataFrame | None, str]:
     """The player's rows in his match against a renamed team, when the line still names the old team (TEAM_RENAMES)."""
     for r in TEAM_RENAMES:
         if start < r["valid_from"] or not same_team(prop.opponent, r["from_name"]):
             continue
-        near = stats[stats["date"].map(lambda d: abs((d - start.date()).days) <= 1)]
+        near = _near(stats, start)
         if _is_team(near, "teamid", "team", r["from_team_id"], r["from_name"]).any():
             continue                                    # the old team played a match of its own: no rename
         vs_new = candidates[_is_team(candidates, "opponentid", "opponent", r["to_team_id"], r["to_name"])]
@@ -201,14 +244,21 @@ def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start
     return None, ""
 
 
-def _team_match(stats: pd.DataFrame, prop, start) -> tuple[int, date] | None:
-    """The HLTV match of the line's team vs its opponent within a day of the start, if stored."""
+def _near_teams(stats: pd.DataFrame, start) -> pd.DataFrame:
+    """Every team vs opponent of the matches within a day of ``start``."""
+    return _near(stats, start)[["matchid", "date", "team", "opponent"]].drop_duplicates()
+
+
+def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = None) -> tuple[int, date] | None:
+    """The HLTV match of the line's team vs its opponent within a day of the start, if stored.
+
+    ``teams``: :func:`_near_teams` for the start, when the caller already has it (the same for every line that day).
+    """
     if stats.empty or not str(prop.team or "").strip() or not str(prop.opponent or "").strip():
         return None
-    near = stats[stats["date"].map(lambda d: abs((d - start.date()).days) <= 1)]
-    teams = near[["matchid", "date", "team", "opponent"]].drop_duplicates()
-    fits = teams[teams.apply(lambda r: opponent_fit(prop.team, r["team"]) >= 2
-                             and opponent_fit(prop.opponent, r["opponent"]) > 0, axis=1)] if len(teams) else teams
+    teams = _near_teams(stats, start) if teams is None else teams
+    fits = teams[teams["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)
+                 & teams["opponent"].map(lambda o: opponent_fit(prop.opponent, o) > 0)] if len(teams) else teams
     if fits.empty:
         return None
     r = fits.iloc[0]
@@ -223,7 +273,11 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
     stats = stats.copy()
     stats["key"] = stats["player"].map(name_key)
     stats["date"] = pd.to_datetime(stats["date"]).dt.date
+    stats["_day"] = _day_numbers(stats["date"])
     by_player = dict(tuple(stats.groupby("key"))) if len(stats) else {}
+    by_match = dict(tuple(stats.groupby("matchid"))) if len(stats) else {}
+    near_teams: dict[date, pd.DataFrame] = {}  # per start date: the lines of one day share it
+    team_matches: dict[tuple, tuple | None] = {}  # per team, opponent and date: every line of a match shares it
 
     out = []
     for prop in closing_lines(history, tz).itertuples(index=False):
@@ -242,8 +296,7 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
         candidates = by_player.get(name_key(prop.player))
         other, renamed = None, ""
         if candidates is not None:
-            days = candidates["date"].map(lambda d: abs((d - start.date()).days))
-            candidates = candidates[days <= 1]
+            candidates = _near(candidates, start)
             if str(prop.opponent or "").strip() and not candidates.empty:
                 # never settle on another match the team played that day or the day before/after
                 fit = candidates["opponent"].map(lambda o: opponent_fit(prop.opponent, o))
@@ -255,10 +308,15 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                         fit = pd.Series(fit, index=candidates.index)
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
         if candidates is None or candidates.empty:
-            team_match = _team_match(stats, prop, start)
+            key = (str(prop.team), str(prop.opponent), start.date())
+            if key not in team_matches:
+                if start.date() not in near_teams:
+                    near_teams[start.date()] = _near_teams(stats, start)
+                team_matches[key] = _team_match(stats, prop, start, near_teams[start.date()])
+            team_match = team_matches[key]
             if team_match is not None:  # his team's match is on HLTV: is he in it under another name?
-                lineup = stats[(stats["matchid"] == team_match[0])
-                               & stats["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]
+                match = by_match[team_match[0]]
+                lineup = match[match["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]
                 same = lineup[lineup["player"].map(lambda n: name_fit(prop.player, n))]
                 if same["player"].nunique() == 1:
                     candidates = same
@@ -279,12 +337,19 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             continue
 
         match_id, note = _pick_match(candidates, prop)
-        match_rows = stats[stats["matchid"] == match_id]
+        match_rows = by_match[match_id]
         played = sorted(match_rows["number"].unique())
-        mine = candidates[candidates["matchid"] == match_id].set_index("number")
+        mine = candidates[candidates["matchid"] == match_id]
+        if mine["number"].duplicated().any():  # two players by this name in the match: the line's team's one
+            mine = mine[mine["team"].map(lambda t: same_team(prop.team, t))]
         wanted = map_numbers(prop.maps)
         row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]),
                    note="; ".join(x for x in (renamed, note) if x))
+        if mine.empty or mine["number"].duplicated().any():
+            row.update(note=f"two players named {prop.player} in HLTV match {int(match_id)}: cannot tell which")
+            out.append(row)
+            continue
+        mine = mine.set_index("number")
 
         if len(wanted) >= 3 and wanted[0] == 1:
             # "Maps 1-3" is a series line: it settles on the maps actually played (a 2-0 counts

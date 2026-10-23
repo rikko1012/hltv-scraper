@@ -529,7 +529,7 @@ CREATE TABLE IF NOT EXISTS thunderpick_snapshots (
     fetched_at  TIMESTAMPTZ NOT NULL,           -- when the request was sent
     path        TEXT NOT NULL,
     http_status INT,
-    outcome     TEXT NOT NULL,                  -- ok | rate_limited | auth | http | network | bad_json | bad_shape
+    outcome     TEXT NOT NULL,                  -- ok | empty | rate_limited | auth | http | network | bad_json | bad_shape
     events      INT,
     sha256      TEXT,
     body_gz     BYTEA,

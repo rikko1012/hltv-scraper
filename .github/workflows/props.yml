@@ -117,6 +117,9 @@ jobs:
       - name: Grade against HLTV stats
         id: grade
         continue-on-error: true  # the snapshot is saved either way
+        # grading must never hold up the lines: past this it stops, the last grades are kept and
+        # its alert opens, and the board is still saved within the job's 10 minutes
+        timeout-minutes: 6
         run: |
           if [ -n "$EXTERNAL_DSN" ]; then
             export HLTV_DB_DSN="$EXTERNAL_DSN"
