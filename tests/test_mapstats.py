@@ -329,3 +329,21 @@ def test_only_overtime_maps_are_read_again_for_overview_parser_2(db):
     _set_nuke_score(db, m, 11, 13)                                                 # a scan marks it before reading
     assert pipeline.scrape_mapstats(db, lambda: FakeFetcher({}), "overview", give_up_after=99) == (0, 0)
     assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]
+
+
+def test_health_check_counts_rounds_that_do_not_add_up(db):
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+    from hltv_scraper.validate import health_check
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    counts = lambda: {r["check"]: r["count"] for r in health_check(db)}
+    assert counts()["rounds_not_matching_score"] == 0 and counts()["overtime_without_rounds"] == 0
+    _set_nuke_score(db, m, 14, 16)                                     # the match page now says overtime
+    assert counts()["rounds_not_matching_score"] == 1
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_rounds")
+    assert counts()["overtime_without_rounds"] == 1
