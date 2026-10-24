@@ -131,6 +131,19 @@ def test_same_nickname_in_two_matches_is_settled_by_team():
     assert (row.matchid, row.actual) == (1, 38)
 
 
+def test_two_players_with_one_name_in_a_match_never_stop_the_grading():
+    # one "jason" on each team and lines naming no opponent: the team tells them apart, or the line waits
+    stats = pd.concat([STATS, pd.DataFrame([
+        stat(5, 1, "jason", 20, 9, team="Overtake", opponent="Reign"), stat(5, 2, "jason", 18, 8, team="Overtake", opponent="Reign"),
+        stat(5, 1, "Jason", 5, 1, team="Reign", opponent="Overtake"), stat(5, 2, "Jason", 6, 2, team="Reign", opponent="Overtake"),
+    ])])
+    history = pd.DataFrame([prop("ot", "Jason", "kills", 30.5, team="Overtake", opponent=""),
+                            prop("who", "Jason", "kills", 30.5, team="Somebody", opponent="")])
+    g = grade(history, stats, now=NOW, tz=NY).set_index("line_id")
+    assert g.loc["ot", ["status", "actual", "map_values"]].tolist() == ["graded", 38, "20+18"]
+    assert g.loc["who", "status"] == "pending" and "two players named Jason" in g.loc["who", "note"]
+
+
 def test_helpers():
     assert map_numbers("1-2") == [1, 2] and map_numbers("3") == [3] and map_numbers("") == []
     assert same_team("Team Vitality", "Vitality") and same_team("1w Team", "1win") is False

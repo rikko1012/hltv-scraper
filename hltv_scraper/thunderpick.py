@@ -50,8 +50,12 @@ def _result(outcome, status=None, body=None, sent=None, ms=None, events=None, er
 
 
 def read(key: str, fetch_fn=fetch, attempts: int = 3, wait: float = 20.0, sleep=time.sleep) -> dict:
-    """One answer. A 429, a 5xx or a network error is tried again after `wait` s (doubling), `attempts` tries at most;
-    401 / 403 / 404 are configuration problems and are not retried. Returns the last attempt's result."""
+    """One answer. A 429, a 5xx, a network error or an empty list is tried again after `wait` s (doubling), `attempts`
+    tries at most; 401 / 403 / 404 are configuration problems and are not retried. Returns the last attempt's result.
+
+    An empty list is not an answer to keep: the feed returns one now and then between full answers (2026-10-23: 51
+    CS2 events at 22:38, none at 23:08), and CS2 Scout uses the newest ok answer, so it would show no odds until the
+    next run. It ends as outcome "empty" (events 0, no body) and CS2 Scout keeps the last ok one."""
     last = None
     for i in range(attempts):
         try:
@@ -65,9 +69,10 @@ def read(key: str, fetch_fn=fetch, attempts: int = 3, wait: float = 20.0, sleep=
                 except ValueError:
                     last = _result("bad_json", status, sent=sent, ms=ms)
                 else:
-                    if isinstance(data, list):
+                    if isinstance(data, list) and data:
                         return _result("ok", status, body, sent, ms, events=len(data))
-                    last = _result("bad_shape", status, sent=sent, ms=ms)
+                    last = (_result("empty", status, sent=sent, ms=ms, events=0) if isinstance(data, list)
+                            else _result("bad_shape", status, sent=sent, ms=ms))
             else:
                 kind = "rate_limited" if status == 429 else "auth" if status in (401, 403) else "http"
                 last = _result(kind, status, sent=sent, ms=ms)

@@ -43,6 +43,18 @@ def test_a_429_is_tried_again_after_a_pause_and_a_config_error_is_not():
     assert tp.read("k", fetch, sleep=lambda s: None)["outcome"] == "bad_json" and len(calls) == 3
 
 
+def test_an_empty_list_is_tried_again_and_never_saved_as_ok():
+    # 2026-10-23: 51 events at 22:38, an empty list at 23:08 - CS2 Scout would have used it as the newest odds
+    waits = []
+    fetch, calls = seq((200, b"[]"), (200, ODDS))
+    res = tp.read("k", fetch, wait=20, sleep=waits.append)
+    assert res["outcome"] == "ok" and res["events"] == 2 and len(calls) == 2 and waits == [20]
+    fetch, calls = seq((200, b"[]"), (200, b"[]"), (200, b"[]"))
+    res = tp.read("k", fetch, sleep=lambda s: None)
+    assert res["outcome"] == "empty" and res["events"] == 0 and res["body"] is None and res["sha256"] is None
+    assert len(calls) == 3
+
+
 class Cur:
     def __init__(self, log):
         self.log = log

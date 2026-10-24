@@ -625,7 +625,11 @@ def cmd_thunderpick(args) -> int:
     if res["outcome"] == "ok":
         log.info("thunderpick: %d CS2 events saved for CS2 Scout (%s ms)", res["events"], res["duration_ms"])
         return 0
-    log.error("thunderpick: no odds this run - %s%s", res["outcome"], f" (HTTP {res['status']})" if res["status"] else "")
+    if res["outcome"] == "empty":
+        log.warning("thunderpick: the feed listed no CS2 events (%d tries) - saved as 'empty', CS2 Scout keeps its "
+                    "last odds", args.attempts)
+    else:
+        log.error("thunderpick: no odds this run - %s%s", res["outcome"], f" (HTTP {res['status']})" if res["status"] else "")
     return 3
 
 
