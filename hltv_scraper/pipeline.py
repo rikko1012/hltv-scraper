@@ -279,9 +279,12 @@ def economy_url(url: str) -> str:
 
 
 def _stamp_unchanged(db, kind: str) -> None:
-    """Before reading pages: pages the new overview parser would read the same need no new read."""
+    """Before reading pages: pages the new overview parser would read the same need no new read, and
+    pages already read are not counted as failing."""
     if kind == "overview" and (marked := db.stamp_regulation_overview()):
         log.info("overview parser %d: %d regulation maps need no new read", MAPSTATS_VERSIONS[kind], marked)
+    if cleared := db.clear_stale_failures(kind):
+        log.info("%s: %d failure rows of pages already read cleared", kind, cleared)
 
 
 def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "overview", limit: int = 400,

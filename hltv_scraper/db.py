@@ -553,6 +553,16 @@ class Database:
         self.con.commit()
         return {teamid: score for teamid, score in rows}
 
+    def clear_stale_failures(self, kind: str) -> int:
+        """Failure rows of pages already read by the current parser (marked current by another
+        writer, e.g. the archive import, which never cleared them): they are not failing."""
+        from .parsers import MAPSTATS_VERSIONS
+
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM mapstats_page_status st USING mapstats_pages pg WHERE pg.mapstatsid = st.mapstatsid "
+                        "AND pg.kind = st.kind AND st.kind = %s AND pg.parser_version >= %s", (kind, MAPSTATS_VERSIONS[kind]))
+            return cur.rowcount
+
     def stamp_regulation_overview(self) -> int:
         """Overview parser 2 only changed maps that went to overtime: mark the pages of regulation
         maps (both scores known, at most 24 rounds) read by parser 1 as current, so only the

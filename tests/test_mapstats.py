@@ -373,3 +373,21 @@ def test_each_parallel_fetcher_stays_on_its_own_thread():
             urls = [f"u{i}" for i in range(3)]
             assert pool.get_all(urls, "x") == urls
         assert pool.get_all(["a", "b"], "x") == ["a", "b"]          # a short last batch
+
+
+def test_pages_marked_current_elsewhere_are_not_counted_as_failing(db):
+    """2026-10-28: the archive import marked 486 pages as read without clearing their failure rows,
+    so the coverage line kept counting them as failing for days."""
+    from conftest import FakeFetcher
+
+    from hltv_scraper import pipeline
+
+    m, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    db.mark_mapstats_failed(nuke.mapstats_id, "overview", "browser crashed")      # left over from an earlier read
+    failing = {r[0] for r in db.frame("SELECT mapstatsid FROM mapstats_page_status").values}
+    assert nuke.mapstats_id in failing and len(failing) == 3                       # + Mirage, Cache (never read)
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({}), "overview", give_up_after=99)
+    left = {r[0] for r in db.frame("SELECT mapstatsid FROM mapstats_page_status").values}
+    assert nuke.mapstats_id not in left and len(left) == 2                         # the unread ones still count
