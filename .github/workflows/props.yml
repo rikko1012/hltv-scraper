@@ -51,9 +51,7 @@ permissions:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    # grading took 3-6 minutes in late October 2026; it has a limit of its own below, so a slow
-    # grade can never stop the board from being saved for CS2 Scout
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
@@ -118,8 +116,7 @@ jobs:
 
       - name: Grade against HLTV stats
         id: grade
-        continue-on-error: true  # the snapshot is saved either way, with the previous grades
-        timeout-minutes: 12
+        continue-on-error: true  # the snapshot is saved either way
         # grading must never hold up the lines: past this it stops, the last grades are kept and
         # its alert opens, and the board is still saved within the job's 10 minutes
         timeout-minutes: 6
