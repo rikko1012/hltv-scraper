@@ -342,3 +342,19 @@ def test_dated_team_rename_lp_to_barca():
 
     other = dict(line, opponent="LPX Gaming")                                          # not the renamed team
     assert grade(pd.DataFrame([prop("p", "biguzera", "kills", 35.5, **other)]), stats, now=now, tz=NY).iloc[0]["status"] == "pending"   # unresolved, as before the rule
+
+
+def test_load_stats_gives_each_player_the_other_team_as_opponent(db):
+    from hltv_scraper.props.grade import load_stats
+
+    with db.con, db.con.cursor() as cur:
+        cur.execute("INSERT INTO teams VALUES (1, 'Vitality'), (2, '1win')")
+        cur.execute("INSERT INTO players VALUES (10, 'ZywOo'), (20, 'Boombl4')")
+        cur.execute("INSERT INTO match_overview VALUES (100, 'e', '2026-10-03')")
+        cur.execute("INSERT INTO matches VALUES (100, 1, 0, 0, 2), (100, 2, 0, 0, 0)")
+        cur.execute("INSERT INTO match_maps VALUES (100, 1, 1, 7)")
+        cur.execute("INSERT INTO player_stats (matchid, playerid, teamid, mapid, sideid, k) "
+                    "VALUES (100, 10, 1, 1, 0, 21), (100, 20, 2, 1, 0, 15)")
+    df = load_stats(db, date(2026, 10, 2), date(2026, 10, 4)).set_index("player")
+    assert df.loc["ZywOo", "opponent"] == "1win" and df.loc["ZywOo", "opponentid"] == 2
+    assert df.loc["Boombl4", "opponent"] == "Vitality" and df.loc["Boombl4", "opponentid"] == 1
