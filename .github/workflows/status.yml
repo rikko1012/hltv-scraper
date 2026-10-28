@@ -19,9 +19,9 @@ on:
         description: "Its workflow name"
         default: ""
   schedule:
-    # Backup heartbeat, independent of the auto-repair routine (even hours :20): at odd
-    # hours, and after every report below, start a scan when the last one is overdue.
-    - cron: "37 1-23/2 * * *"
+    # Lightweight hourly recovery without spending Claude allowance. GitHub can
+    # still delay cron; the independent Claude heartbeat remains a second path.
+    - cron: "37 * * * *"
 
 concurrency:
   group: status
@@ -49,32 +49,11 @@ jobs:
             [ "$(gh run view "$RUN_ID" -R "$GITHUB_REPOSITORY" --json status --jq .status)" = completed ] && exit 0
             sleep 10
           done
-      - name: Start a scan if the last one is overdue
-        # Checked after every report, not only on this workflow's own schedule: GitHub skips
-        # scheduled runs for hours at times (2026-10-11: no scan between 12:40 and 15:01 UTC
-        # while this step waited for a schedule that never fired), and the reports keep coming
-        # from the hourly props runs.
-        run: |
-          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow watch.yml --limit 1 --json createdAt,status \
-                 --jq '.[0] | "\(.createdAt) \(.status)"' || true)
-          started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
-          age=$(( $(date -u +%s) - started ))
-          echo "last scan: $last (${age}s ago)"
-          if [ "$age" -gt 6000 ] && [ "${last##* }" = completed ]; then
-            gh workflow run watch.yml -R "$GITHUB_REPOSITORY" --ref claude/hltv-scraper-recreation-t4oiso -f backfill_pages=0
-          fi
-      - name: Start a props snapshot if the last one is overdue
-        # GitHub skips many scheduled runs; this check runs after every report, which
-        # keeps the PrizePicks + Underdog snapshot and grading close to hourly.
-        run: |
-          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow props.yml --limit 1 --json createdAt,status \
-                 --jq '.[0] | "\(.createdAt) \(.status)"' || true)
-          started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
-          age=$(( $(date -u +%s) - started ))
-          echo "last props run: $last (${age}s ago)"
-          if [ "$age" -gt 4200 ] && [ "${last##* }" = completed ]; then
-            gh workflow run props.yml -R "$GITHUB_REPOSITORY" --ref claude/hltv-scraper-recreation-t4oiso || true
-          fi
+      - uses: actions/checkout@v4
+      - name: Recover overdue scans and props
+        id: recovery
+        continue-on-error: true  # still publish status; fail visibly after publishing
+        run: python scripts/catch_up.py --repo "$GITHUB_REPOSITORY" --branch "${{ github.event.repository.default_branch }}"
       - name: Build report
         run: |
           set -euo pipefail
@@ -131,3 +110,7 @@ jobs:
           git add -A
           git -c user.name="hltv-scraper" -c user.email="actions@users.noreply.github.com" commit -qm "Status $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" status
+
+      - name: Report recovery failure
+        if: always() && steps.recovery.outcome == 'failure'
+        run: exit 1

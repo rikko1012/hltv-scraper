@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 spreadsheet = ["openpyxl>=3.1", "odfpy>=1.4"]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "pyyaml>=6"]
 
 [project.scripts]
 hltv-scraper = "hltv_scraper.cli:main"

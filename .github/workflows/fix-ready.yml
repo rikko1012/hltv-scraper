@@ -44,21 +44,11 @@ jobs:
           echo "$files"
           if [ -z "$files" ]; then echo "changes=false" >> "$GITHUB_OUTPUT"; else echo "changes=true" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Start a scan or a props run if the last one is overdue
-        if: steps.diff.outputs.changes == 'false'
-        run: |
-          # GitHub skips or delays scheduled runs (whole hours at times): the scan is due every
-          # 2 hours and the props snapshot every hour, so each is started by hand when it is late.
-          overdue() {  # <workflow file> <max age in seconds>
-            last=$(gh run list --workflow "$1" --limit 1 --json createdAt,status \
-                   --jq '.[0] | "\(.createdAt) \(.status)"' || true)
-            started=$(date -u -d "${last%% *}" +%s 2>/dev/null || echo 0)
-            age=$(( $(date -u +%s) - started ))
-            echo "$1: last run $last (${age}s ago)"
-            [ "$age" -gt "$2" ] && [ "${last##* }" = completed ]
-          }
-          if overdue watch.yml 3600; then gh workflow run watch.yml --ref "$MAIN" -f backfill_pages=0; fi
-          if overdue props.yml 4500; then gh workflow run props.yml --ref "$MAIN"; fi
+      - name: Recover overdue scans and props
+        # Repairs must check freshness too, not only empty heartbeat commits.
+        id: recovery
+        continue-on-error: true
+        run: python scripts/catch_up.py --repo "$GITHUB_REPOSITORY" --branch "$MAIN"
       - name: Delete the heartbeat branch
         if: steps.diff.outputs.changes == 'false'
         run: git push -q origin --delete "$GITHUB_REF_NAME" || true
@@ -100,3 +90,7 @@ jobs:
         run: |
           printf 'The auto-repair routine pushed a fix on branch `%s`, but it failed the test suite, so it was not offered for merging. The routine will try again on its next run.\n' "$GITHUB_REF_NAME" > body.md
           bash scripts/alert.sh open fixfailed "HLTV scraper: an automatic fix failed its tests" body.md
+
+      - name: Report recovery failure
+        if: always() && steps.recovery.outcome == 'failure'
+        run: exit 1
