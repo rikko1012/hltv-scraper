@@ -48,8 +48,8 @@ jobs:
       CITO_API_KEY: ${{ secrets.CITO_API_KEY }}  # optional failsafe when HLTV cannot be scraped
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -119,7 +119,7 @@ jobs:
 
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Alert when the scan could not start
         if: failure() && steps.scan.outcome == 'skipped'
         run: |

@@ -68,8 +68,8 @@ jobs:
       - name: Check configuration
         run: |
           if [ -z "$HLTV_DB_DSN" ]; then echo "::error::The backfill needs the HLTV_DB_DSN secret."; exit 1; fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -107,8 +107,8 @@ jobs:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -129,8 +129,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -141,7 +141,7 @@ jobs:
         run: hltv-scraper check --markdown health.md
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Alert on data problems
         if: failure() && steps.check.outcome == 'failure'
         run: |

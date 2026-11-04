@@ -25,8 +25,8 @@ jobs:
       FLARESOLVERR_URL: http://localhost:8191/v1
       URLS: ${{ inputs.urls }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -40,7 +40,7 @@ jobs:
           # word-splitting of the input into separate URLs is intended
           hltv-scraper fetch --browser auto --timeout 90 --dir pages $URLS
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pages
           path: pages/
