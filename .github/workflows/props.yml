@@ -57,10 +57,10 @@ jobs:
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Local database (the runner's own PostgreSQL, no image download)
         run: bash scripts/local-postgres.sh hltv
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -154,7 +154,7 @@ jobs:
 
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Alert per book
         if: always() && steps.scrape.outputs.clean == 'true'  # after a crash the log says nothing about the books
         env:

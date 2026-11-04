@@ -32,8 +32,8 @@ jobs:
       FLARESOLVERR_URL: http://localhost:8191/v1
       B: --browser ${{ matrix.backend }} --timeout 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install .
@@ -85,13 +85,13 @@ jobs:
           hltv-scraper upcoming $B --date tomorrow
           python -c "import pandas as pd; pd.set_option('display.width', 250); print(pd.read_csv('out/upcoming.csv').drop(columns=['url']).to_string(index=False))"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-${{ matrix.backend }}
           path: out/
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Alert
         if: failure() && github.event_name == 'schedule' && matrix.backend == 'auto'
         env:
@@ -114,8 +114,8 @@ jobs:
       CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Decide
@@ -137,7 +137,7 @@ jobs:
           grep -q rating out/cito_match.txt
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Alert
         if: failure() && github.event_name == 'schedule'
         run: |

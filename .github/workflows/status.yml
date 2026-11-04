@@ -49,7 +49,7 @@ jobs:
             [ "$(gh run view "$RUN_ID" -R "$GITHUB_REPOSITORY" --json status --jq .status)" = completed ] && exit 0
             sleep 10
           done
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Recover overdue scans and props
         id: recovery
         continue-on-error: true  # still publish status; fail visibly after publishing
