@@ -540,3 +540,51 @@ CREATE TABLE IF NOT EXISTS thunderpick_snapshots (
 CREATE INDEX IF NOT EXISTS thunderpick_snapshots_latest ON thunderpick_snapshots (outcome, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS map_player_stats_player ON map_player_stats (playerid);
 CREATE INDEX IF NOT EXISTS map_round_economy_team ON map_round_economy (teamid);
+-- HLTV's veto simulation on upcoming match pages (1000 simulated vetoes per match), read every
+-- scan until the match starts, so the rows kept afterwards are the last ones before the start.
+-- map_chances: how likely each map is to be played at all ("Map chances"), position = listed order.
+CREATE TABLE IF NOT EXISTS map_chances (
+    matchid    INT NOT NULL,
+    map        VARCHAR(64) NOT NULL,
+    chance     SMALLINT NOT NULL,              -- percent
+    position   SMALLINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (matchid, map)
+);
+-- Every value seen, one row each time a map's chance changes (when the projection moved).
+CREATE TABLE IF NOT EXISTS map_chances_history (
+    matchid INT NOT NULL,
+    map     VARCHAR(64) NOT NULL,
+    chance  SMALLINT NOT NULL,
+    seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (matchid, map, seen_at)
+);
+-- The likeliest simulated vetoes (rank 1 = "Likeliest", 2 = "2nd", 3 = "3rd"): each step with the
+-- share of simulations in which it happens just as shown; team is NULL for the left-over map.
+CREATE TABLE IF NOT EXISTS simulated_veto_steps (
+    matchid INT NOT NULL,
+    rank    SMALLINT NOT NULL,
+    step    SMALLINT NOT NULL,
+    team    VARCHAR(255),
+    action  VARCHAR(16) NOT NULL,              -- removed | picked | leftover
+    map     VARCHAR(64) NOT NULL,
+    chance  SMALLINT NOT NULL,
+    PRIMARY KEY (matchid, rank, step)
+);
+-- The maps each simulated veto plays, in order, and the share of simulations that play exactly them.
+CREATE TABLE IF NOT EXISTS simulated_vetoes (
+    matchid    INT NOT NULL,
+    rank       SMALLINT NOT NULL,
+    maps       TEXT[] NOT NULL,
+    chance     SMALLINT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (matchid, rank)
+);
+-- When each upcoming match page was last read for the simulation: found = the page had one,
+-- last_error = it could not be loaded or read (retried on the next refresh).
+CREATE TABLE IF NOT EXISTS map_chances_status (
+    matchid    INT PRIMARY KEY,
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    found      BOOLEAN NOT NULL DEFAULT FALSE,
+    last_error TEXT
+);

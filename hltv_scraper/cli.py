@@ -224,6 +224,37 @@ def cmd_weapons(args) -> int:
     return 1 if failed and not stored else 0
 
 
+def cmd_map_chances(args) -> int:
+    """HLTV's veto simulation ("Map chances") for upcoming matches: printed for the given match
+    URLs, or, without URLs, read for every upcoming match into the database (normally done by
+    every scan, capped)."""
+    if args.urls:
+        from .parsers import parse_map_chances
+
+        status = 0
+        with _fetcher_factory(args)() as fetcher:
+            for url in args.urls:
+                found = parse_map_chances(fetcher.get(url, wait_for=".teamsBox"), pipeline.parse_match_id(url))
+                if found is None:
+                    print(f"# {url}: no veto simulation on the page (finished, live or a team not known yet)")
+                    status = 1
+                    continue
+                print(f"# {url}")
+                _write(pd.DataFrame(found.chances, columns=["map", "chance"]), None)
+                for v in found.vetoes:
+                    print(f"## simulated veto {v.rank}: {', '.join(v.maps)} ({v.chance}% of simulations)")
+                    _write(pd.DataFrame([asdict(s) for s in v.steps]), None)
+        return status
+    with _db(args) as db:
+        db.init_schema()
+        stored, _, failed = pipeline.scrape_map_chances(db, _fetcher_factory(args), hours_ahead=args.hours,
+                                                        max_seconds=args.minutes * 60)
+        _write(db.frame("SELECT u.time, u.team1, u.team2, c.map, c.chance FROM map_chances c "
+                        "JOIN upcoming_matches u USING (matchid) ORDER BY u.time, u.matchid, c.position"),
+               args.output)
+    return 1 if failed and not stored else 0
+
+
 def cmd_match(args) -> int:
     from .models import Result
 
@@ -754,6 +785,15 @@ def build_parser() -> argparse.ArgumentParser:
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_weapons)
+
+    p = sub.add_parser("map-chances", help="HLTV's simulated veto / Map chances for upcoming matches")
+    p.add_argument("urls", nargs="*", metavar="URL", help="print these match pages (no database); none: all upcoming -> database")
+    p.add_argument("--hours", type=float, default=48, help="matches starting within HOURS (default 48)")
+    p.add_argument("--minutes", type=float, default=15, help="stop after MINUTES (default 15)")
+    p.add_argument("--output", "-o")
+    _browser_args(p)
+    _db_args(p)
+    p.set_defaults(func=cmd_map_chances)
 
     p = sub.add_parser("match", help="scrape one or more match pages")
     p.add_argument("urls", nargs="+", metavar="URL")

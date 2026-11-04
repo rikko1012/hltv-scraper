@@ -172,6 +172,12 @@ HEALTH_CHECKS = [
      "JOIN mapstats_pages pg ON pg.mapstatsid = ot.mapstatsid AND pg.kind = 'overview' "
      "AND pg.parser_version >= %(overview_version)s "
      "WHERE NOT EXISTS (SELECT 1 FROM map_rounds r WHERE r.mapstatsid = ot.mapstatsid)"),
+    (WARN, "map_chances_unreadable", "upcoming match pages whose veto simulation could not be loaded or read (last day)",
+     "SELECT count(*) FROM map_chances_status WHERE last_error IS NOT NULL AND checked_at > now() - interval '1 day'"),
+    (WARN, "map_chances_gone", "5+ upcoming match pages read in the last 6 hours and none had HLTV's veto simulation "
+     "(HLTV may have removed or moved the Map chances box)",
+     "SELECT CASE WHEN count(*) >= 5 AND NOT bool_or(found) THEN 1 ELSE 0 END FROM map_chances_status "
+     "WHERE last_error IS NULL AND checked_at > now() - interval '6 hours'"),
     (WARN, "stale_upcoming", "upcoming schedule is more than a day old",
      "SELECT CASE WHEN max(scraped_at) < now() - interval '1 day' THEN 1 ELSE 0 END FROM upcoming_matches"),
 ]

@@ -19,7 +19,7 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .models import Event, FantasyPick, Match, RankedTeam, Result, UpcomingMatch
+from .models import Event, FantasyPick, MapChances, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,7 @@ TABLES = (
     "players", "teams", "maps", "sides", "team_rankings", "match_overview",
     "matches", "player_stats", "fantasy_overview", "fantasies", "scrape_queue",
     "data_issues", "upcoming_matches", "player_roles", "player_weapon_kills", "map_vetoes", "map_player_stats", "map_rounds", "map_round_economy",
+    "map_chances", "map_chances_history", "simulated_vetoes", "simulated_veto_steps",
 )
 
 
@@ -1094,6 +1095,79 @@ class Database:
                     [(m.match_id, m.time, m.team1, m.team2, m.event, m.format, m.stars, m.live, m.title, m.url)
                      for m in matches],
                 )
+
+    def map_chances_todo(self, hours_ahead: float = 48, refresh_minutes: float = 180,
+                         soon_hours: float = 6, soon_refresh_minutes: float = 45) -> list[tuple[int, str]]:
+        """Upcoming matches (both teams known, not live) starting within ``hours_ahead`` whose page
+        was not read for the veto simulation in the last ``refresh_minutes`` (``soon_refresh_minutes``
+        when the match starts within ``soon_hours``). Soonest first: [(matchid, url)]."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                "SELECT u.matchid, u.url FROM upcoming_matches u "
+                "LEFT JOIN map_chances_status s ON s.matchid = u.matchid "
+                "WHERE NOT u.live AND u.time > now() AND u.time < now() + make_interval(secs => %(ahead)s) "
+                "AND coalesce(u.title, '') = '' "
+                "AND lower(coalesce(u.team1, '')) NOT IN ('', 'tbd') AND lower(coalesce(u.team2, '')) NOT IN ('', 'tbd') "
+                "AND (s.checked_at IS NULL OR s.checked_at < now() - make_interval(secs => CASE "
+                "     WHEN u.time < now() + make_interval(secs => %(soon)s) THEN %(soon_every)s ELSE %(every)s END)) "
+                "ORDER BY u.time, u.matchid",
+                {"ahead": hours_ahead * 3600, "soon": soon_hours * 3600,
+                 "soon_every": soon_refresh_minutes * 60, "every": refresh_minutes * 60},
+            )
+            rows = cur.fetchall()
+        self.con.commit()
+        return [(int(m), u) for m, u in rows]
+
+    def save_map_chances(self, chances: MapChances) -> int:
+        """Replace a match's veto simulation with the one just read; a map whose chance changed
+        (or is new) also gets a map_chances_history row. Returns how many chances changed."""
+        m = chances.match_id
+        with self.con, self.con.cursor() as cur:
+            cur.execute("SELECT map, chance FROM map_chances WHERE matchid = %s", (m,))
+            before = dict(cur.fetchall())
+            moved = [(m, name, pct) for name, pct in chances.chances if before.get(name) != pct]
+            cur.execute("DELETE FROM map_chances WHERE matchid = %s", (m,))
+            cur.execute("DELETE FROM simulated_vetoes WHERE matchid = %s", (m,))
+            cur.execute("DELETE FROM simulated_veto_steps WHERE matchid = %s", (m,))
+            execute_values(cur, "INSERT INTO map_chances (matchid, map, chance, position) VALUES %s",
+                           [(m, name, pct, i) for i, (name, pct) in enumerate(chances.chances, 1)])
+            if moved:
+                execute_values(cur, "INSERT INTO map_chances_history (matchid, map, chance) VALUES %s "
+                                    "ON CONFLICT DO NOTHING", moved)
+            if chances.vetoes:
+                execute_values(cur, "INSERT INTO simulated_vetoes (matchid, rank, maps, chance) VALUES %s",
+                               [(m, v.rank, list(v.maps), v.chance) for v in chances.vetoes])
+                execute_values(cur, "INSERT INTO simulated_veto_steps (matchid, rank, step, team, action, map, chance) "
+                                    "VALUES %s",
+                               [(m, v.rank, s.step, s.team, s.action, s.map, s.chance)
+                                for v in chances.vetoes for s in v.steps])
+            cur.execute(
+                "INSERT INTO map_chances_status (matchid, checked_at, found, last_error) VALUES (%s, now(), TRUE, NULL) "
+                "ON CONFLICT (matchid) DO UPDATE SET checked_at = now(), found = TRUE, last_error = NULL", (m,))
+        return len(moved)
+
+    def mark_map_chances(self, match_id: int, error: str | None = None) -> None:
+        """A page read without a simulation (error None: HLTV shows none for it yet) or that failed.
+        Rows read earlier are kept: they are the last projection HLTV showed."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO map_chances_status (matchid, checked_at, found, last_error) VALUES (%s, now(), FALSE, %s) "
+                "ON CONFLICT (matchid) DO UPDATE SET checked_at = now(), found = FALSE, last_error = EXCLUDED.last_error",
+                (match_id, error))
+
+    def map_chances_coverage(self) -> dict:
+        """Upcoming matches in the next 48 h with both teams known, and how many have map chances."""
+        with self.con.cursor() as cur:
+            cur.execute(
+                "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM map_chances c WHERE c.matchid = u.matchid)), "
+                "count(*) FILTER (WHERE s.last_error IS NOT NULL) "
+                "FROM upcoming_matches u LEFT JOIN map_chances_status s ON s.matchid = u.matchid "
+                "WHERE NOT u.live AND u.time > now() AND u.time < now() + interval '48 hours' "
+                "AND coalesce(u.title, '') = '' "
+                "AND lower(coalesce(u.team1, '')) NOT IN ('', 'tbd') AND lower(coalesce(u.team2, '')) NOT IN ('', 'tbd')")
+            total, with_chances, failing = cur.fetchone()
+        self.con.commit()
+        return {"upcoming_48h": total, "with_map_chances": with_chances, "pages_failing": failing}
 
     def save_fantasy(self, picks: list[FantasyPick]) -> list[FantasyPick]:
         """Store a fantasy draft. Returns the picks skipped because their team is unknown."""

@@ -17,6 +17,7 @@ from .parsers import parse_events, parse_match, parse_rankings, parse_results, p
 from .parsers.common import match_id_from_url
 from .parsers.weapons import parse_weapons
 from .parsers import MAPSTATS_VERSIONS, parse_economy, parse_mapstats_detail
+from .parsers.mapchances import parse_map_chances
 from .validate import ERROR, RETRY, validate_match
 
 log = logging.getLogger(__name__)
@@ -545,6 +546,47 @@ def refresh_roles(db, client=None, days: int = 90, every_hours: float = 20, forc
     return len(rows)
 
 
+def scrape_map_chances(db, fetcher_factory: Callable[[], Fetcher], hours_ahead: float = 48,
+                       give_up_after: int = 3, max_seconds: float = 180,
+                       clock: Callable[[], float] = time.monotonic) -> tuple[int, int, int]:
+    """HLTV's veto simulation ("Map chances" and the likeliest vetoes) for every upcoming match
+    with both teams known that starts within ``hours_ahead``, from its match page: refreshed every
+    scan for matches starting soon, every few hours for later ones (see ``Database.map_chances_todo``),
+    within ``max_seconds`` so a scan stays short. Returns (stored, without a simulation, failed)."""
+    todo = db.map_chances_todo(hours_ahead=hours_ahead)
+    if not todo:
+        return 0, 0, 0
+    log.info("map chances: %d upcoming match pages to read", len(todo))
+    stored = missing = failed = streak = moved = 0
+    deadline = clock() + max_seconds
+    with fetcher_factory() as fetcher:
+        for match_id, url in todo:
+            if clock() > deadline:
+                log.info("map chances: time budget used - the rest wait for the next scan")
+                break
+            try:
+                chances = parse_map_chances(fetcher.get(url, wait_for=".teamsBox"), match_id)
+                if chances is None:
+                    db.mark_map_chances(match_id)
+                    missing += 1
+                else:
+                    moved += db.save_map_chances(chances)
+                    stored += 1
+                streak = 0
+            except Exception as e:
+                failed += 1
+                streak += 1
+                db.mark_map_chances(match_id, _short(e))
+                log.info("map chances for match %s not stored: %s", match_id, _short(e))
+                if streak >= give_up_after:
+                    log.warning("map chances: %d failures in a row - stopping for this cycle", streak)
+                    break
+    log.info("map chances: %d matches stored (%d map chances changed), %d without a simulation yet, %d failed",
+             stored, moved, missing, failed)
+    log.info("map chances coverage: %s", ", ".join(f"{k} {v}" for k, v in db.map_chances_coverage().items()))
+    return stored, missing, failed
+
+
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
     """Map-stats pages (scoreboard detail, rounds, economy), weapon kills and roles: extra data
     that never fails a pass or cycle; each step has a time budget so a scan stays short."""
@@ -552,6 +594,7 @@ def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
                        ("economy", lambda: scrape_mapstats(db, fetcher_factory, "economy", max_seconds=300)),
                        ("mapstats coverage", lambda: log.info(
                            "mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))),
+                       ("map chances", lambda: scrape_map_chances(db, fetcher_factory, max_seconds=180)),
                        ("weapons", lambda: scrape_weapons(db, fetcher_factory, max_seconds=360)),
                        ("roles", lambda: refresh_roles(db))):
         try:

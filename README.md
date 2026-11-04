@@ -256,10 +256,18 @@ Every scan also fills these extras (they never fail a scan):
   Use rows with `team_match = true`: the Liquipedia page's team is the team the player last played for.
 - **`player_weapon_kills`**: kills per weapon over the last 90 days from each player's HLTV weapon
   stats page; up to 300 players and 15 minutes per scan, each refreshed weekly.
+- **`map_chances`**: HLTV's veto simulation for upcoming matches (the "Map chances" box: how likely each
+  map is to be played at all, out of 1000 simulated vetoes), for every match with both teams known that
+  starts within 48 h; read from its match page every scan when it starts within 6 h, every 3 h before that,
+  until it starts (so the rows kept are the last projection before the match). **`map_chances_history`**:
+  every value each map had (one row each time it moved). **`simulated_vetoes`** / **`simulated_veto_steps`**:
+  the 3 likeliest simulated vetoes - maps played with the share of simulations that play exactly them, and
+  each step with how often it happens just as shown. Up to 3 minutes per scan.
 - **`player_series`** (view): one row per player and series - Map 1 / 2 / 3 kills and headshots in veto order, series score, maps in the series, Maps 1-2 and Maps 1-3 totals as played - for CS2 Scout.
 - **`player_awp`** (view): one row per player with `kills`, `awp_kills`, `awp_share` and the roles.
 
-`hltv-scraper roles` and `hltv-scraper weapons` run either step on demand.
+`hltv-scraper roles`, `hltv-scraper weapons` and `hltv-scraper map-chances` run each step on demand
+(`hltv-scraper map-chances URL` prints one match page's simulation without a database).
 
 ## CS2 pick'em lines (PrizePicks + Underdog)
 

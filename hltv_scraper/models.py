@@ -130,6 +130,37 @@ class VetoStep:
 
 
 @dataclass(frozen=True)
+class SimulatedVetoStep:
+    """One step of an HLTV veto simulation ("3. GenOne picks Dust2  30%")."""
+
+    step: int
+    team: str | None      # None: "is left over" (the decider)
+    action: str           # removed | picked | leftover (same words as VetoStep)
+    map: str
+    chance: int           # % of the simulations in which this step happens just as shown
+
+
+@dataclass(frozen=True)
+class SimulatedVeto:
+    """One of the likeliest simulated vetoes on an upcoming match page (rank 1 = likeliest)."""
+
+    rank: int
+    steps: tuple[SimulatedVetoStep, ...]
+    maps: tuple[str, ...]  # the maps it plays, in order
+    chance: int | None     # % of simulations that play exactly these maps
+
+
+@dataclass(frozen=True)
+class MapChances:
+    """HLTV's "Map chances" for an upcoming match: how likely each map is to be played at all
+    (share of its 1000 simulated vetoes), plus its likeliest simulated vetoes."""
+
+    match_id: int
+    chances: tuple[tuple[str, int], ...]   # (map, %) as listed, likeliest first
+    vetoes: tuple[SimulatedVeto, ...]
+
+
+@dataclass(frozen=True)
 class MapPlayerStat:
     """One player's line on a map-stats scoreboard, for one side (total, ct or t).
 
