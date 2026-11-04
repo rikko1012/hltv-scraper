@@ -487,6 +487,10 @@ def test_get_json_waits_out_a_brief_403(monkeypatch):
     answers[:] = [http_error(429, {"Retry-After": "7"}), b'{"ok": 1}']
     assert props.get_json("https://example.test/x") == {"ok": 1} and sleeps == [7.0]
 
+    sleeps.clear()  # seen 2026-11-02: partner-api answered one run with Cloudflare's 521 "origin down"
+    answers[:] = [http_error(521), b'{"ok": 2}']
+    assert props.get_json("https://example.test/x", retry_403=False) == {"ok": 2} and sleeps == [2]
+
 
 def test_props_db_gives_both_books_to_the_database(db, monkeypatch, tmp_path):
     """props-db: the board (both books, with moves), the grades and the per-book status replace the
