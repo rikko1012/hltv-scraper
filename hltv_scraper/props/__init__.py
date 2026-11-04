@@ -125,7 +125,7 @@ def get_json(url: str, *, timeout: float = 60.0, retries: int = 2, headers: dict
                     body = gzip.decompress(body)
             break
         except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 502, 503, 504) and attempt < retries:
+            if (e.code == 429 or 500 <= e.code < 600) and attempt < retries:  # incl. Cloudflare 520-524
                 time.sleep(_retry_after(e) or 2 * 2 ** attempt)
                 continue
             if e.code == 403 and retry_403 and attempt < retries:
