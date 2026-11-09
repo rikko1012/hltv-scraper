@@ -53,7 +53,7 @@ jobs:
         if: steps.diff.outputs.changes == 'false'
         run: git push -q origin --delete "$GITHUB_REF_NAME" || true
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@v6
         if: steps.diff.outputs.changes == 'true'
         with:
           python-version: "3.12"

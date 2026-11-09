@@ -49,7 +49,7 @@ jobs:
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install .
