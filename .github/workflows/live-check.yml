@@ -40,7 +40,16 @@ jobs:
       - if: matrix.backend == 'camoufox'
         run: pip install "camoufox[geoip]" && python -m camoufox fetch
       - if: matrix.backend == 'scrapling' || matrix.backend == 'auto'
-        run: pip install "scrapling[fetchers]" && scrapling install
+        # `scrapling install` pulls browser libraries with apt; the runner's apt mirror
+        # sometimes fails to resolve for a few minutes (2026-11-11), so retry it.
+        run: |
+          pip install "scrapling[fetchers]"
+          for i in 1 2 3; do
+            scrapling install && exit 0
+            echo "scrapling install failed (attempt $i), retrying in 60 s"
+            sleep 60
+          done
+          exit 1
       - if: matrix.backend == 'flaresolverr' || matrix.backend == 'auto'
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
 

@@ -29,3 +29,11 @@ def test_duplicate_timeout_is_rejected():
 @pytest.mark.parametrize("path", sorted((Path(__file__).parents[1] / ".github/workflows").glob("*.yml")), ids=lambda p: p.name)
 def test_workflows_have_no_duplicate_keys(path):
     yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
+
+
+def test_live_check_retries_scrapling_install():
+    """A short apt-mirror DNS outage on the runner must not fail the daily live check."""
+    path = Path(__file__).parents[1] / ".github/workflows/live-check.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["live"]["steps"]
+    run = next(s["run"] for s in steps if "scrapling install" in s.get("run", ""))
+    assert "for i in" in run and "sleep" in run
