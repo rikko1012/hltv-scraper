@@ -37,3 +37,14 @@ def test_live_check_retries_scrapling_install():
     steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["live"]["steps"]
     run = next(s["run"] for s in steps if "scrapling install" in s.get("run", ""))
     assert "for i in" in run and "sleep" in run
+
+
+@pytest.mark.parametrize("path", sorted((Path(__file__).parents[1] / ".github/workflows").glob("*.yml")), ids=lambda p: p.name)
+def test_scrapling_install_also_installs_patchright_browser(path):
+    """scrapling's stealth fetcher launches patchright's Chromium, which `scrapling install`
+    does not download when playwright and patchright pin different builds (2026-11-11)."""
+    for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
+        for step in job.get("steps", []):
+            run = step.get("run", "")
+            if "scrapling install" in run:
+                assert "patchright install chromium" in run, step

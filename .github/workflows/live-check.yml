@@ -44,8 +44,11 @@ jobs:
         # sometimes fails to resolve for a few minutes (2026-11-11), so retry it.
         run: |
           pip install "scrapling[fetchers]"
+          # `scrapling install` fetches Playwright's Chromium, but scrapling's stealth fetcher
+          # launches through patchright, which can pin a different Chromium build (2026-11-11:
+          # playwright 1.65 vs patchright 1.64.4 -> chromium-1248 missing), so install both.
           for i in 1 2 3; do
-            scrapling install && exit 0
+            scrapling install && python -m patchright install chromium && exit 0
             echo "scrapling install failed (attempt $i), retrying in 60 s"
             sleep 60
           done

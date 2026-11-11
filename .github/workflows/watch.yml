@@ -87,7 +87,7 @@ jobs:
         # When Cloudflare blocks FlareSolverr on a page, `auto` switches to Scrapling
         # instead of leaving the page (match or headshot stats) for a later scan.
         continue-on-error: true
-        run: pip install -q "scrapling[fetchers]" && scrapling install
+        run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
 
       - name: Scan HLTV
         id: scan

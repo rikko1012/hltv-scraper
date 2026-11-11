@@ -75,7 +75,7 @@ jobs:
       - run: pip install .
       - name: Second browser backend
         continue-on-error: true
-        run: pip install -q "scrapling[fetchers]" && scrapling install
+        run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
       - name: Read map-stats pages, shard ${{ matrix.shard }}
