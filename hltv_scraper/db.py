@@ -299,7 +299,13 @@ class Database:
         resolved = [
             (t, t.team_id if t.team_id is not None else known.get(t.name.lower())) for t in teams
         ]
-        resolved = [(t, tid) for t, tid in resolved if tid is not None]
+        # One row per team: a ranking that lists a team twice (the backup API did on 2026-11-12)
+        # would otherwise fail the whole insert. The better rank wins.
+        best: dict[int, RankedTeam] = {}
+        for t, tid in resolved:
+            if tid is not None and (tid not in best or t.rank < best[tid].rank):
+                best[tid] = t
+        resolved = [(t, tid) for tid, t in best.items()]
         if not resolved:
             return
         with self.con, self.con.cursor() as cur:
