@@ -48,3 +48,17 @@ def test_scrapling_install_also_installs_patchright_browser(path):
             run = step.get("run", "")
             if "scrapling install" in run:
                 assert "patchright install chromium" in run, step
+
+
+@pytest.mark.parametrize("name", ["watch", "props"])
+def test_bot_started_runs_ask_for_their_status_report(name):
+    """Runs dispatched by the Actions bot (catch-up) fire no workflow_run event, so
+    status/<name>.md kept an hours-old run while newer ones had finished (props, 2026-11-12)."""
+    path = Path(__file__).parents[1] / f".github/workflows/{name}.yml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert doc["permissions"].get("actions") == "write"
+    (job,) = doc["jobs"].values()
+    last = job["steps"][-1]
+    assert "always()" in last["if"] and "github-actions[bot]" in last["if"]
+    assert "gh workflow run status.yml" in last["run"]
+    assert f"workflow={name}" in last["run"] and "run_id=" in last["run"]

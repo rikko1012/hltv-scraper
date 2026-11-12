@@ -47,6 +47,7 @@ concurrency:
 permissions:
   contents: write  # props-data branch
   issues: write    # alerts
+  actions: write   # status report for bot-started runs
 
 jobs:
   snapshot:
@@ -205,3 +206,8 @@ jobs:
           echo "::error::could not read: $FAILED"
           grep -E " ERROR (prizepicks|underdog): " -A 30 /tmp/scrape.log | tail -n 80
           exit 1
+      - name: Report status
+        # Props runs started by the Actions bot (catch-up heartbeats) do not fire the status
+        # workflow on their own, so ask for the report explicitly (same as watch.yml).
+        if: always() && github.actor == 'github-actions[bot]'
+        run: gh workflow run status.yml --ref "$GITHUB_REF_NAME" -f run_id="$GITHUB_RUN_ID" -f workflow=props
