@@ -491,3 +491,19 @@ def test_connecting_waits_out_a_short_database_outage(monkeypatch):
     with pytest.raises(psycopg2.OperationalError):               # still down after the last wait: the error shows
         Database({"dsn": "x"}, waits=(1,))
     assert len(attempts) == 2
+
+
+def test_save_rankings_with_a_team_listed_twice(db):
+    """The backup API listed a team twice on 2026-11-12; the insert must not fail on it."""
+    teams = [
+        RankedTeam(rank=1, team_id=9565, name="Vitality", points=900),
+        RankedTeam(rank=2, team_id=4608, name="Natus Vincere", points=800),
+        RankedTeam(rank=7, team_id=9565, name="Team Vitality", points=500),
+        RankedTeam(rank=9, team_id=None, name="natus vincere", points=400),
+    ]
+    db.save_rankings(teams, on=date(2026, 11, 12))
+    with db.con.cursor() as cur:
+        cur.execute("SELECT teamid, rank, points FROM team_rankings WHERE date = %s ORDER BY rank", (date(2026, 11, 12),))
+        assert cur.fetchall() == [(9565, 1, 900), (4608, 2, 800)]
+        cur.execute("SELECT name FROM teams WHERE teamid = 9565")
+        assert cur.fetchone()[0] == "Vitality"
