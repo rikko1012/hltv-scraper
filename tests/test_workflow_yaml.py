@@ -48,3 +48,24 @@ def test_scrapling_install_also_installs_patchright_browser(path):
             run = step.get("run", "")
             if "scrapling install" in run:
                 assert "patchright install chromium" in run, step
+
+
+def test_fix_ready_runs_on_the_routines_current_branches():
+    """The routine may only push its session branch (claude/tender-wright-*).
+
+    When the trigger listed the old name alone, heartbeats and fixes pushed
+    from the session branch started nothing, so overdue scans were not
+    recovered and fixes never became pull requests.
+    """
+    import fnmatch
+    import pathlib
+
+    import yaml
+
+    doc = yaml.safe_load(pathlib.Path(".github/workflows/fix-ready.yml").read_text())
+    branches = doc[True]["push"]["branches"]  # YAML reads the key `on` as True
+    for name in ("claude/tender-wright-19pn8t", "claude/dreamy-lovelace-3nn3a6"):
+        assert any(fnmatch.fnmatch(name, b.replace("**", "*")) for b in branches), name
+    # never the main branch or the owner's own work branches
+    for name in ("claude/hltv-scraper-recreation-t4oiso", "claude/events-lan", "main"):
+        assert not any(fnmatch.fnmatch(name, b.replace("**", "*")) for b in branches), name

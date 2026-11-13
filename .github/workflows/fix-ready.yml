@@ -12,7 +12,9 @@ name: fix-ready
 
 on:
   push:
-    branches: ["claude/dreamy-lovelace**"]  # the routine's own branches only
+    # The routine's own branches only. Its sessions are now handed
+    # claude/tender-wright-* branches; the older name is kept too.
+    branches: ["claude/dreamy-lovelace**", "claude/tender-wright**"]
 
 concurrency:
   group: fix-ready-${{ github.ref }}
