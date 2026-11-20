@@ -30,6 +30,7 @@ from ..parsers.common import canonical_map_name
 log = logging.getLogger(__name__)
 
 BASE_URL = "https://api.citoapi.com/api/v1"
+MAX_ID = 2**31 - 1  # ids are stored in PostgreSQL INT columns; HLTV's own ids are far below this
 
 
 class CitoError(RuntimeError):
@@ -182,6 +183,8 @@ def to_match(detail: dict, stats: list[dict]) -> Match:
     t1, t2 = hltv_id(detail.get("team1Id")), hltv_id(detail.get("team2Id"))
     if t1 is None or t2 is None:
         raise CitoError(f"match {match_id}: team ids missing")
+    if max(t1, t2) > MAX_ID:
+        raise CitoError(f"match {match_id}: team ids are not HLTV ids")
     starts = _time(detail.get("startsAt"))
     match = Match(
         match_id=match_id,
@@ -212,6 +215,10 @@ def to_match(detail: dict, stats: list[dict]) -> Match:
         player, team = hltv_id(s.get("playerId")), hltv_id(s.get("teamId"))
         if player is None or team is None:
             continue
+        if player > MAX_ID or team > MAX_ID:
+            # 2026-11-20, match 2400546: a player id that is not an HLTV id (too big for the
+            # database's integer columns) crashed the save and with it the whole scan
+            raise CitoError(f"match {match_id}: player {s.get('playerId')} / team {s.get('teamId')} is not an HLTV id")
         match.players.setdefault(player, (s.get("player") or {}).get("nickname") or s.get("playerName") or "")
         match.player_stats.append(_stat(player, team, name, "total", s, ""))
         if s.get("sideDataAvailable"):
