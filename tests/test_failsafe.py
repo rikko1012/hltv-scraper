@@ -1,5 +1,6 @@
 """The Cito API failsafe, tested against saved real responses (no network)."""
 
+import copy
 import io
 import json
 import urllib.error
@@ -64,6 +65,24 @@ def test_mapping_uses_hltv_ids_and_passes_validation():
     assert honest["Dust 2", "total"].kast == 62.5  # 0-1 converted to percent
     assert honest["All", "total"].k == 27 and 1.2 < honest["All", "total"].rating < 1.35
     assert "Nuke" not in {s.map for s in match.scores}  # unplayed third map
+
+
+def test_id_that_is_not_an_hltv_id_waits_for_hltv_instead_of_crashing_the_scan():
+    # 2026-11-20, match 2400546: "integer out of range" on the players insert ended the scan
+    stats = copy.deepcopy(payload("stats")["data"])
+    stats[0]["playerId"] = "cs2-player-1763670000123"
+    with pytest.raises(cito.CitoError, match="not an HLTV id"):
+        cito.to_match(payload("match")["data"], stats)
+
+    class Client:
+        has_budget = True
+
+        def match(self, match_id):
+            return cito.to_match(payload("match")["data"], stats)
+
+    db = FakeDb()
+    assert pipeline.Failsafe(db, Client()).match(2398326) is False
+    assert not db.matches
 
 
 def test_listing_mappers():
