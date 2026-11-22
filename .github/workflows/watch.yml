@@ -89,6 +89,12 @@ jobs:
         continue-on-error: true
         run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
 
+      - name: Third browser backend
+        # When Cloudflare blocks FlareSolverr and Scrapling alike (live check, 2026-11-21),
+        # `auto` goes on to Camoufox, which got through that day.
+        continue-on-error: true
+        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
+
       - name: Scan HLTV
         id: scan
         run: |
