@@ -50,6 +50,20 @@ def test_scrapling_install_also_installs_patchright_browser(path):
                 assert "patchright install chromium" in run, step
 
 
+@pytest.mark.parametrize("name,job", [("live-check", "live"), ("watch", "scan")])
+def test_auto_failover_has_camoufox_installed(name, job):
+    """2026-11-21: Cloudflare blocked FlareSolverr and Scrapling on the `auto` runner while the
+    Camoufox job passed; `auto` had no third backend installed and the live check failed."""
+    path = Path(__file__).parents[1] / f".github/workflows/{name}.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    step = next(s for s in steps if "camoufox fetch" in s.get("run", ""))
+    assert 'pip install -q "camoufox[geoip]"' in step["run"] or 'pip install "camoufox[geoip]"' in step["run"]
+    assert "auto" in str(step.get("if", "auto"))
+    assert step.get("continue-on-error")  # a failed download must not stop the scan / the check
+    first_use = next(i for i, s in enumerate(steps) if s.get("name") in ("Scan HLTV", "Rankings"))
+    assert steps.index(step) < first_use
+
+
 @pytest.mark.parametrize("name", ["watch", "props"])
 def test_bot_started_runs_ask_for_their_status_report(name):
     """Runs dispatched by the Actions bot (catch-up) fire no workflow_run event, so
