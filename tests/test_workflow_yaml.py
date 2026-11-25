@@ -83,3 +83,14 @@ def test_fix_ready_runs_on_the_routines_current_branches():
     # never the main branch or the owner's own work branches
     for name in ("claude/hltv-scraper-recreation-t4oiso", "claude/events-lan", "main"):
         assert not any(fnmatch.fnmatch(name, b.replace("**", "*")) for b in branches), name
+
+
+def test_backup_retries_saving_the_release():
+    """GitHub answered HTTP 502 on creating the release after a good dump (2026-11-25):
+    the upload is tried again, removing a half-made release first, and still fails loudly."""
+    path = Path(__file__).parents[1] / ".github/workflows/backup.yml"
+    (job,) = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values()
+    run = next(s["run"] for s in job["steps"] if s.get("name") == "Dump")
+    loop = run[run.index("for wait in", run.index("ls -la")):]
+    assert loop.index("gh release delete") < loop.index("gh release create") < loop.index("sleep")
+    assert "&& exit 0" in loop and loop.rstrip().endswith("exit 1")

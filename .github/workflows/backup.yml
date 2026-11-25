@@ -63,9 +63,18 @@ jobs:
           fi
           ls -la $files
           notes="Database backup $(date -u '+%Y-%m-%d %H:%M UTC'). Restore with the restore workflow (Actions -> restore -> Run)."
-          # gh needs the repository named: this job has no checkout
-          gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
-          gh release create "$tag" -R "$GITHUB_REPOSITORY" $files --title "Database backup $tag" --notes "$notes"
+          # gh needs the repository named: this job has no checkout. GitHub's API answers with a
+          # server error now and then (2026-11-25: HTTP 502 on creating the release, after a good
+          # dump), so the upload is tried again; a half-made release is removed first each time.
+          for wait in 30 60 120 0; do
+            gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" $files --title "Database backup $tag" --notes "$notes" && exit 0
+            [ "$wait" = 0 ] && break
+            echo "::warning::saving the backup release failed - trying again in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::the backup release could not be saved after 4 attempts"
+          exit 1
       - name: Keep the last 10 backups
         run: |
           gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep '^backup-' | sort -r | tail -n +11 \
