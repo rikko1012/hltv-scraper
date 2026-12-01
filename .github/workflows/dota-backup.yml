@@ -1,0 +1,136 @@
+# Daily copy of the Dota database to GitHub (a release named dota-backup-YYYY-MM-DD) when the
+# collector uses an external database (repository secret DOTA_DB_DSN): dota.dump, the `dota`
+# schema without the raw page archive. dota-restore.yml puts it back. The last 10 are kept.
+#
+# Repo mode (no DOTA_DB_DSN): the dota-data branch already holds the database, nothing to dump.
+#
+# Both modes also check, independently of dota-watch, that a scan succeeded in the last 8 hours
+# (scraper_state.update_succeeded_at; in repo mode the dota-data branch's last_success.txt).
+# dota-watch can only report problems while it runs: if its schedule silently stops (workflow
+# disabled, file missing on the default branch, GitHub dropping schedules) this opens the
+# dotascan alert. The next successful scan closes it.
+# Only touches releases whose tag starts with dota-backup-; HLTV's backup-* releases are not
+# listed, changed or deleted, and a Dota backup is never marked as the latest release.
+name: dota-backup
+
+on:
+  schedule:
+    - cron: "11 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # releases
+  issues: write    # alerts
+
+env:
+  DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check configuration
+        id: config
+        run: |
+          if [ -z "$DOTA_DB_DSN" ]; then
+            echo "::notice::repo mode: the dota-data branch is the backup"
+            echo "external=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "external=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: dota
+      - name: Freshness (repo mode)
+        id: fresh_repo
+        if: steps.config.outputs.external == 'false'
+        continue-on-error: true
+        run: |
+          rc=0; git ls-remote --exit-code --heads origin dota-data >/dev/null || rc=$?
+          if [ "$rc" = 2 ]; then echo "::notice::no dota-data branch yet - nothing to check"; exit 0; fi
+          [ "$rc" = 0 ] || { echo "::warning::could not reach the repository (git ls-remote exit $rc)"; exit 1; }
+          git fetch -q --depth 1 origin dota-data
+          # written by dota-watch's save step; a branch saved before that file existed: commit time
+          last=$(git show FETCH_HEAD:last_success.txt 2>/dev/null | head -1 || true)
+          if [ -z "$last" ] && ! git cat-file -e FETCH_HEAD:last_success.txt 2>/dev/null; then
+            last=$(git log -1 --format=%cI FETCH_HEAD)
+          fi
+          if [ -z "$last" ]; then
+            echo "no successful scan recorded"; age=$((999 * 3600))
+          else
+            epoch=$(date -u -d "$last" +%s) || { echo "::warning::cannot read the time '$last'"; exit 1; }
+            age=$(( $(date -u +%s) - epoch ))
+            echo "last successful scan: $last ($((age / 3600)) h ago)"
+          fi
+          if [ "$age" -gt $((8 * 3600)) ]; then echo "stale=true" >> "$GITHUB_OUTPUT"; fi
+      - name: PostgreSQL 18 client
+        # pg_dump must be at least as new as the server; the runner's own pg_dump is older and
+        # its wrapper would pick it, so the 18 binaries go first on PATH.
+        if: steps.config.outputs.external == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - name: Freshness (external database)
+        id: fresh_db
+        if: steps.config.outputs.external == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          stale=$(psql "$DOTA_DB_DSN" -v ON_ERROR_STOP=1 -Atc "SELECT NOT coalesce(bool_or(value::timestamptz > now() - interval '8 hours'), false) FROM dota.scraper_state WHERE key = 'update_succeeded_at'")
+          echo "stale: $stale"
+          if [ "$stale" = t ]; then echo "stale=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Alert when no scan succeeded for 8 hours
+        if: steps.fresh_repo.outputs.stale == 'true' || steps.fresh_db.outputs.stale == 'true'
+        run: |
+          echo "No Dota scan has succeeded for more than 8 hours. Check that the dota-watch workflow is enabled and present on the default branch (scheduled runs only start from there), and look at its latest runs. The next successful scan closes this alert." > body.md
+          bash dota/alert.sh open dotascan "Dota collector: no successful scan for 8 hours" body.md
+      - name: Dump
+        if: steps.config.outputs.external == 'true'
+        run: |
+          set -euo pipefail
+          tag="dota-backup-$(date -u +%Y-%m-%d)"
+          # a hosted database drops a connection now and then: the dump is simply made again
+          for wait in 30 60 120 0; do
+            pg_dump -Fc --no-owner -n dota --exclude-table-data='dota.raw_pages' -d "$DOTA_DB_DSN" -f dota.dump && break
+            if [ "$wait" = 0 ]; then echo "::error::pg_dump failed 4 times"; exit 1; fi
+            echo "::warning::pg_dump failed - trying again in ${wait}s"
+            sleep "$wait"
+          done
+          ls -la dota.dump
+          notes="Dota database backup $(date -u '+%Y-%m-%d %H:%M UTC'). Restore with Actions -> dota-restore -> Run."
+          # GitHub's API answers with a server error now and then: try again, removing a
+          # half-made release first each time
+          for wait in 30 60 120 0; do
+            gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" dota.dump --latest=false \
+              --title "Dota database backup $tag" --notes "$notes" && exit 0
+            [ "$wait" = 0 ] && break
+            echo "::warning::saving the backup release failed - trying again in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::the backup release could not be saved after 4 attempts"
+          exit 1
+      - name: Keep the last 10 Dota backups
+        if: steps.config.outputs.external == 'true'
+        run: |
+          gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep '^dota-backup-' | sort -r | tail -n +11 \
+            | xargs -r -I{} gh release delete {} -R "$GITHUB_REPOSITORY" -y --cleanup-tag
+
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('dota/alert.sh') == ''
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: dota
+      - name: Alert
+        if: failure()
+        run: |
+          echo "The daily Dota database backup failed (pg_dump or saving the dota-backup release). See the run log; the next run tries again." > body.md
+          bash dota/alert.sh open dotabackup "Dota collector: backup failed" body.md
+      - name: Close alert
+        if: success() && steps.config.outputs.external == 'true'
+        run: bash dota/alert.sh close dotabackup

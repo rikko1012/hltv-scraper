@@ -1,0 +1,81 @@
+# Puts a Dota backup (Actions -> dota-backup, a release named dota-backup-YYYY-MM-DD) into the
+# database named by the DOTA_DB_DSN secret - e.g. a fresh database on a new host. The `dota`
+# schema is replaced by the backup (dropped and restored in one transaction); nothing else in that
+# database is touched. Dota scans wait while it runs (same concurrency group as dota-watch). HLTV's backups are never read.
+name: dota-restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Backup to restore, e.g. dota-backup-2026-12-01 (empty: the newest)"
+        default: ""
+
+concurrency:
+  group: dota-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$DOTA_DB_DSN" ]; then
+            echo "::error::The restore needs the DOTA_DB_DSN secret. In repo mode the dota-data branch is the database (dota.dump)."
+            exit 1
+          fi
+      - name: PostgreSQL 18 client
+        # the same client version the backup was made with; the runner's own tools are older and
+        # its wrapper would pick them, so 18 goes first on PATH.
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - name: Restore
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep '^dota-backup-' | sort -r | head -1 || true)
+          fi
+          [ -n "$tag" ] || { echo "::error::no dota-backup-* release found"; exit 1; }
+          case "$tag" in dota-backup-*) ;; *) echo "::error::$tag is not a Dota backup (dota-backup-*)"; exit 1;; esac
+          echo "Restoring $tag"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'dota.dump'
+          # Empty the schema and restore everything but the schema itself, in one transaction:
+          # `pg_restore --clean` cannot drop objects the backup lacks (a table a newer init-db
+          # added), a restore that fails part-way must leave the old data untouched, and in the
+          # database shared with HLTV the Dota login owns the `dota` schema but may not create one
+          # (dota.db_setup made it). The next dota-watch run's init-db adds anything newer.
+          pg_restore -l dota.dump | grep -v ' SCHEMA - dota ' > restore.list
+          {
+            echo "DO \$\$ DECLARE r record; BEGIN
+              FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                       WHERE n.nspname = 'dota' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+                         AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i'))
+              LOOP
+                EXECUTE format(CASE r.relkind WHEN 'v' THEN 'DROP VIEW IF EXISTS dota.%I CASCADE'
+                                              WHEN 'm' THEN 'DROP MATERIALIZED VIEW IF EXISTS dota.%I CASCADE'
+                                              WHEN 'S' THEN 'DROP SEQUENCE IF EXISTS dota.%I CASCADE'
+                                              ELSE 'DROP TABLE IF EXISTS dota.%I CASCADE' END, r.relname);
+              END LOOP; END \$\$;"
+            # only when it is missing (own database): CREATE SCHEMA IF NOT EXISTS needs a right the
+            # Dota login lacks in the shared database even when the schema exists
+            echo "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'dota')
+              THEN CREATE SCHEMA dota; END IF; END \$\$;"
+            pg_restore --no-owner --no-acl -L restore.list -f - dota.dump
+          } | psql "$DOTA_DB_DSN" -q -v ON_ERROR_STOP=1 --single-transaction -f -
+          psql "$DOTA_DB_DSN" -c "SELECT count(*) AS series FROM dota.series" -c "SELECT count(*) AS games FROM dota.games"

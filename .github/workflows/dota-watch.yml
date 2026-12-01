@@ -1,0 +1,208 @@
+# Scheduled Dota 2 scan of dltv.org (dota-collector, see dota/COLLECTOR.md): live/upcoming
+# listings, results, finished series pages, the ranking, then a health check. Problems open a
+# "dota-alert" issue (dota/alert.sh; kinds dotascan / dotahealth / dotabackup) and close it again
+# once healthy. Not "scraper-alert": HLTV's status workflow reports every open issue with that
+# label to its auto-repair routine, and Dota problems are none of its business.
+#
+# Kept apart from everything the HLTV workflows use: it never reads the HLTV database secret,
+# its own concurrency group (dota-watch), its own data branch (dota-data), its own alert kinds,
+# and a schedule on odd hours at :23 so it never runs alongside HLTV's watch (:07, even hours).
+#
+# Database:
+#   * repository secret DOTA_DB_DSN set -> that PostgreSQL is used (schema "dota");
+#   * otherwise the database lives in this repository: restored from the `dota-data` branch,
+#     updated, and saved back (dota.dump plus readable CSVs). The raw page archive is not kept.
+#
+# Scheduled runs only start from the default branch. A push that changes this file starts a
+# scan on whatever branch it was pushed to (so a fix is tried at once).
+#
+# No FlareSolverr container: DLTV is not behind Cloudflare and Scrapling gets through its bot
+# check; `--browser auto` falls back to Camoufox, and skips FlareSolverr when it is not running.
+name: dota-watch
+
+on:
+  schedule:
+    - cron: "23 1-23/2 * * *"
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Backfill: also read this many result pages (one day each) first - e.g. for the first run"
+        default: "0"
+  push:
+    paths: [".github/workflows/dota-watch.yml"]
+
+concurrency:
+  group: dota-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # dota-data branch
+  issues: write    # alerts
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    # above the sum of the step budgets (setup ~15, scan 35, save ~5; a backfill adds 20), so a
+    # slow run fails a step - and alerts - instead of the whole job being cancelled
+    timeout-minutes: ${{ (inputs.pages != '' && inputs.pages != '0') && 80 || 60 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXTERNAL_DSN: ${{ secrets.DOTA_DB_DSN }}
+      LOCAL_DSN: host=localhost port=5432 dbname=dota user=postgres password=postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install .
+
+      - name: Choose database
+        run: |
+          if [ -n "$EXTERNAL_DSN" ]; then
+            echo "DOTA_DB_DSN=$EXTERNAL_DSN" >> "$GITHUB_ENV"; echo "MODE=external" >> "$GITHUB_ENV"
+          else
+            echo "DOTA_DB_DSN=$LOCAL_DSN" >> "$GITHUB_ENV"; echo "MODE=repo" >> "$GITHUB_ENV"
+          fi
+
+      - name: Local database (the runner's own PostgreSQL, no image download)
+        if: env.MODE == 'repo'
+        run: bash scripts/local-postgres.sh dota
+
+      - name: Restore database from the dota-data branch
+        if: env.MODE == 'repo'
+        # A dump that cannot be fetched or restored must stop the run, or the save step would
+        # overwrite the branch with an empty database. Only a branch that is certainly missing
+        # (ls-remote exit code 2 on a reachable remote) means "first run, start empty"; a network
+        # or GitHub error (any other code, after retries) fails the step and skips the scan.
+        run: |
+          set -euo pipefail
+          rc=1
+          for wait in 15 30 60 0; do
+            rc=0; git ls-remote --exit-code --heads origin dota-data >/dev/null || rc=$?
+            if [ "$rc" = 0 ] || [ "$rc" = 2 ] || [ "$wait" = 0 ]; then break; fi
+            echo "::warning::could not reach the repository (git ls-remote exit $rc) - retrying in ${wait}s"
+            sleep "$wait"
+          done
+          case "$rc" in
+            2) echo "No dota-data branch yet - starting with an empty database."; exit 0 ;;
+            0) ;;
+            *) echo "::error::could not tell whether the dota-data branch exists (git ls-remote exit $rc)"; exit 1 ;;
+          esac
+          for wait in 15 30 0; do
+            git fetch --depth 1 origin dota-data && break
+            if [ "$wait" = 0 ]; then echo "::error::could not fetch the dota-data branch"; exit 1; fi
+            sleep "$wait"
+          done
+          git show FETCH_HEAD:dota.dump > /tmp/dota.dump
+          pg_restore --no-owner --clean --if-exists -d "$DOTA_DB_DSN" /tmp/dota.dump
+
+      - name: Browser (Scrapling)
+        # `scrapling install` pulls browser libraries with apt, whose mirror sometimes fails to
+        # resolve for a few minutes, so retry it. patchright may pin another Chromium build than
+        # playwright, so install both. A failed install leaves `auto` with Camoufox.
+        continue-on-error: true
+        run: |
+          pip install -q "scrapling[fetchers]"
+          for i in 1 2 3; do
+            scrapling install && python -m patchright install chromium && exit 0
+            echo "scrapling install failed (attempt $i), retrying in 60 s"
+            sleep 60
+          done
+          echo "::warning::Scrapling could not be installed - the scan falls back to Camoufox"
+          exit 1
+
+      - name: Browser (Camoufox, fallback)
+        continue-on-error: true
+        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
+
+      - name: Create or update the tables
+        # Shared database (DOTA_DB_DSN points into the HLTV database with its own login): when the
+        # Dota login cannot open its schema - the first run, before the login exists, or after an
+        # HLTV restore recreated the schema as the HLTV user - dota.db_setup creates or repairs the
+        # login and schema through the HLTV connection, then the tables are made. The HLTV
+        # connection is used for that only, in this one step; Dota never writes through it.
+        env:
+          ADMIN_DSN: ${{ secrets.HLTV_DB_DSN }}
+        run: |
+          dota-collector init-db && exit 0
+          if [ "$MODE" != external ] || [ -z "$ADMIN_DSN" ]; then exit 1; fi
+          echo "::warning::The Dota login cannot open its schema - creating or repairing it (python -m dota.db_setup)"
+          python -m dota.db_setup
+          dota-collector init-db
+
+      - name: Backfill
+        if: inputs.pages != '' && inputs.pages != '0'
+        # series pages it does not get to stay due and are scraped by the next scans
+        continue-on-error: true
+        timeout-minutes: 20
+        run: dota-collector update --pages "${{ inputs.pages }}" --browser auto --workers 1 --limit 100
+
+      - name: Scan DLTV
+        id: scan
+        # one series page takes ~6-8 s, so 100 pages fit twice (first try + retry) in the budget;
+        # pages left over stay due for the next scan
+        timeout-minutes: 35
+        run: |
+          dota-collector watch --once --browser auto --workers 1 --limit 100 && exit 0
+          echo "::warning::First scan attempt failed - trying once more in a minute"
+          sleep 60
+          dota-collector watch --once --browser auto --workers 1 --limit 100
+
+      - name: Health check
+        id: check
+        if: always() && steps.scan.outcome != 'skipped'
+        run: dota-collector check --markdown health.md
+
+      - name: Save database to the dota-data branch
+        id: save
+        timeout-minutes: 10
+        if: always() && env.MODE == 'repo' && steps.scan.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/dota-data && mkdir -p /tmp/dota-data && cd /tmp/dota-data
+          pg_dump -Fc --no-owner -n dota --exclude-table-data='dota.raw_pages' -d "$DOTA_DB_DSN" -f dota.dump
+          dota-collector export --out csv
+          cp "$GITHUB_WORKSPACE/health.md" . 2>/dev/null || true
+          # read by dota-backup's freshness check (empty: no scan has succeeded yet)
+          psql "$DOTA_DB_DSN" -v ON_ERROR_STOP=1 -Atc "SELECT value FROM dota.scraper_state WHERE key = 'update_succeeded_at'" > last_success.txt
+          # shellcheck disable=SC2016  # the backticks are Markdown
+          printf '# Dota 2 data (dltv.org)\n\nUpdated %s by the dota-watch workflow.\n\n- `dota.dump`: the `dota` schema (`pg_restore --no-owner -d <db> dota.dump`)\n- `csv/upcoming.csv`: live and upcoming series; `csv/results.csv`: finished series\n- `csv/`: series, games, player lines, draft, latest ranking\n- `health.md`: the last health check; `last_success.txt`: end of the last successful scan\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
+          git init -q -b dota-data && git add -A
+          git -c user.name="dota-collector" -c user.email="actions@users.noreply.github.com" commit -qm "Dota data update $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" dota-data
+
+      # Each kind opens and closes on its own step's outcome, so a health error does not keep a
+      # scan alert open (and the other way round).
+      - name: Get the alert script (the run stopped before checkout)
+        if: (failure() || cancelled()) && hashFiles('dota/alert.sh') == ''
+        uses: actions/checkout@v7
+      - name: Alert when the scan could not start
+        if: (failure() || cancelled()) && steps.scan.outcome == 'skipped'
+        run: |
+          echo "The Dota scan could not start (a setup step failed - package download, database restore from the dota-data branch, ...). See the run log; the next scan usually works." > body.md
+          bash dota/alert.sh open dotascan "Dota collector: scan failed" body.md
+      - name: Alert on scan failure
+        if: (failure() || cancelled()) && (steps.scan.outcome == 'failure' || steps.scan.outcome == 'cancelled')
+        run: |
+          echo "The scheduled Dota scan failed (both tries, or it ran out of time): DLTV's bot check may have blocked every browser backend, every series page may have failed to parse (a dltv.org layout change), or the database was unreachable. See the run log and the daily dota-live-check." > body.md
+          bash dota/alert.sh open dotascan "Dota collector: scan failed" body.md
+      - name: Alert on data problems
+        if: always() && steps.check.outcome == 'failure'
+        run: |
+          # no health.md: the check itself could not run (database unreachable, ...)
+          [ -s health.md ] || echo "The Dota health check could not run - most likely the database was unreachable. See the run log; the next scan checks again." > health.md
+          bash dota/alert.sh open dotahealth "Dota collector: data health check failed" health.md
+      - name: Alert when the database could not be saved
+        if: always() && (steps.save.outcome == 'failure' || steps.save.outcome == 'cancelled')
+        run: |
+          echo "The Dota scan ran but its database could not be saved to the dota-data branch (pg_dump, the CSV export or the push failed), so this run's progress is lost. See the run log; the next scan tries again." > body.md
+          bash dota/alert.sh open dotabackup "Dota collector: saving the database failed" body.md
+      - name: Close the scan alert
+        if: always() && steps.scan.outcome == 'success'
+        run: bash dota/alert.sh close dotascan
+      - name: Close the health alert
+        if: always() && steps.check.outcome == 'success'
+        run: bash dota/alert.sh close dotahealth
+      - name: Close the save alert
+        if: always() && env.MODE == 'repo' && steps.save.outcome == 'success'
+        run: bash dota/alert.sh close dotabackup

@@ -1,0 +1,335 @@
+"""dota.store: own schema, idempotent saves, listing transitions, due-series bookkeeping."""
+
+from dataclasses import replace
+import gzip
+import os
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from dota.models import (
+    DraftAction,
+    EventPage,
+    EventRef,
+    Game,
+    GamePlayer,
+    ListedMatch,
+    Odds,
+    Player,
+    RankedTeam,
+    Series,
+    Team,
+    TeamPage,
+)
+
+UTC = timezone.utc
+NOW = datetime.now(UTC).replace(microsecond=0)
+
+
+@pytest.fixture
+def dsn():
+    value = os.environ.get("HLTV_TEST_DSN")
+    if not value:
+        pytest.skip("set HLTV_TEST_DSN to run database tests")
+    return value
+
+
+def _public_tables(dsn):
+    import psycopg2
+
+    con = psycopg2.connect(dsn)
+    try:
+        with con.cursor() as cur:
+            cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+            return {r[0] for r in cur.fetchall()}
+    finally:
+        con.close()
+
+
+@pytest.fixture
+def store(dsn):
+    from dota.store import DotaStore
+
+    schema = f"dota_test_{uuid.uuid4().hex[:8]}"
+    s = DotaStore({"dsn": dsn}, schema=schema)
+    s.init_schema()
+    yield s
+    s.con.rollback()
+    with s.con, s.con.cursor() as cur:
+        cur.execute(f"DROP SCHEMA {schema} CASCADE")
+    s.close()
+
+
+def listed(series_id, status, time=None, score=(None, None), **kw):
+    return ListedMatch(series_id=series_id, url=f"https://dltv.org/matches/{series_id}/a-vs-b",
+                       slug="a-vs-b", team1="Team A", team2="Team B", event="DreamLeague S30",
+                       event_slug="dreamleague-season-30", status=status, format="bo3",
+                       time=time, score1=score[0], score2=score[1], **kw)
+
+
+def make_series(series_id=429135, status="finished", games=2):
+    t1 = Team(5992, "Team A", "team-a", "A", "eu")
+    t2 = Team(7797, "Team B", "team-b", "B", "ru")
+    players = tuple(Player(100 + i, f"p{i}", f"p{i}", 5992 if i < 5 else 7797, role=i % 5 + 1)
+                    for i in range(10))
+    game_list = []
+    for n in range(1, games + 1):
+        gp = tuple(GamePlayer(p.player_id, p.nickname, p.slug, p.team_id, hero=f"Hero{i}", hero_id=i,
+                              kills=i, deaths=1, assists=2, gpm=500, items=("Blink Dagger", "BKB"),
+                              kill_participation=55.5, scepter=i == 0)
+                   for i, p in enumerate(players))
+        draft = tuple(DraftAction(o, 5992 if o % 2 else 7797, "radiant" if o % 2 else "dire",
+                                  "ban" if o < 8 else "pick", f"Hero{o}", o) for o in range(1, 25))
+        game_list.append(Game(number=n, map_id=900000 + series_id * 10 + n, steam_match_id=8000000000 + n,
+                              radiant_team_id=5992, dire_team_id=7797, winner_team_id=5992,
+                              radiant_kills=30, dire_kills=12, duration_seconds=2400,
+                              started_at=NOW - timedelta(hours=3), players=gp, draft=draft))
+    return Series(series_id=series_id, url=f"https://dltv.org/matches/{series_id}/a-vs-b", slug="a-vs-b",
+                  status=status, best_of=3, team1=t1, team2=t2,
+                  score1=games if status == "finished" else 1, score2=0,
+                  event=EventRef(6000, "DreamLeague S30", "dreamleague-season-30", tier=1,
+                                 stage="Group Stage", group="Group B", league_id=20212),
+                  started_at=NOW - timedelta(hours=3),
+                  ended_at=NOW - timedelta(hours=1) if status == "finished" else None,
+                  players=players, games=tuple(game_list),
+                  odds=(Odds(9, 0, "Match Winner", 1.54, 2.222), Odds(19, 7, "Maps Total 2.5", 2.34, 1.53)))
+
+
+COUNTED = ("teams", "players", "events", "series", "series_players", "games", "game_players",
+           "draft", "odds", "raw_pages")
+
+
+def counts(store):
+    return {t: int(store.frame(f"SELECT count(*) AS n FROM {t}")["n"][0]) for t in COUNTED}
+
+
+def test_invalid_schema_name_rejected(dsn):
+    from dota.store import DotaStore
+
+    for bad in ("public; drop table x", "Dota", "1dota", ""):
+        with pytest.raises(ValueError):
+            DotaStore({"dsn": dsn}, schema=bad)
+
+
+@pytest.mark.parametrize("bad", ["public", "information_schema", "pg_catalog", "pg_temp", "dota\n"])
+def test_reserved_schema_rejected_before_connecting(bad):
+    from dota.store import DotaStore
+
+    # rejected before psycopg2.connect, so no database is needed: nothing reaches public
+    with pytest.raises(ValueError):
+        DotaStore({"dsn": "host=nonexistent.invalid"}, schema=bad)
+
+
+def test_tables_live_only_in_own_schema(dsn):
+    from dota.store import DotaStore
+
+    before = _public_tables(dsn)
+    schema = f"dota_test_{uuid.uuid4().hex[:8]}"
+    with DotaStore({"dsn": dsn}, schema=schema) as s:
+        s.init_schema()
+        s.init_schema()  # idempotent
+        s.save_series(make_series(), html="<html>x</html>")
+        s.save_listing([listed(1, "upcoming", NOW)])
+        tables = set(s.frame("SELECT table_name FROM information_schema.tables WHERE table_schema = %s",
+                             (schema,))["table_name"])
+        with s.con, s.con.cursor() as cur:
+            cur.execute(f"DROP SCHEMA {schema} CASCADE")
+    assert tables == {"teams", "players", "events", "listed_matches", "series", "series_players",
+                      "games", "game_players", "draft", "odds", "rankings", "scrape_status",
+                      "raw_pages", "scraper_state"}
+    assert _public_tables(dsn) == before
+
+
+def test_save_series_is_idempotent(store):
+    s = make_series()
+    store.save_series(s, html="<html>page</html>")
+    first = counts(store)
+    assert first == {"teams": 2, "players": 10, "events": 1, "series": 1, "series_players": 10,
+                     "games": 2, "game_players": 20, "draft": 48, "odds": 2, "raw_pages": 1}
+    store.save_series(s, html="<html>page</html>")
+    assert counts(store) == first
+
+    row = store.frame("SELECT * FROM series").iloc[0]
+    assert row.status == "finished" and row.team1_id == 5992 and row.group_name == "Group B"
+    gp = store.frame("SELECT items, scepter, kill_participation FROM game_players ORDER BY map_id, slot").iloc[0]
+    assert gp["items"] == ["Blink Dagger", "BKB"] and gp.scepter and gp.kill_participation == pytest.approx(55.5)
+    html = store.frame("SELECT html_gz FROM raw_pages")["html_gz"][0]
+    assert gzip.decompress(bytes(html)).decode() == "<html>page</html>"
+    assert store.stored_finished_ids() == {429135}
+
+
+def test_resave_replaces_children(store):
+    store.save_series(make_series(status="live", games=2))
+    assert store.stored_finished_ids() == set()
+    store.save_series(make_series(status="finished", games=1))  # e.g. a map later dropped as aborted
+    c = counts(store)
+    assert c["games"] == 1 and c["game_players"] == 10 and c["draft"] == 24
+    assert store.stored_finished_ids() == {429135}
+
+
+def test_listing_status_transitions(store):
+    start = NOW + timedelta(hours=2)
+    assert store.save_listing([listed(1, "upcoming", start), listed(1, "upcoming", start)]) == 1
+    store.save_listing([listed(1, "live", None, (1, 0), live_map=2)])
+    row = store.frame("SELECT * FROM listed_matches").iloc[0]
+    assert row.status == "live" and row.score1 == 1 and row.live_map == 2
+    assert row.scheduled_at == start  # a live row has no time: the schedule is kept
+
+    end = NOW + timedelta(hours=5)
+    store.save_listing([listed(1, "finished", end, (2, 1))])
+    row = store.frame("SELECT * FROM listed_matches").iloc[0]
+    assert row.status == "finished" and (row.score1, row.score2) == (2, 1)
+    assert row.ended_at == end and row.scheduled_at == start and row.live_map is None
+
+    store.save_listing([listed(1, "live", None, (1, 1))])  # stale /matches page: never backwards
+    assert store.frame("SELECT status FROM listed_matches")["status"][0] == "finished"
+    assert store.save_listing([]) == 0
+
+
+def test_due_series(store):
+    store.save_series(make_series())  # 429135 stored finished with games
+    store.save_listing([
+        listed(1, "finished", NOW - timedelta(hours=1), (2, 0)),
+        listed(2, "finished", NOW - timedelta(hours=5), (2, 1)),
+        listed(3, "live", None, (1, 0)),
+        listed(4, "upcoming", NOW + timedelta(hours=3)),
+        listed(429135, "finished", NOW - timedelta(hours=2), (2, 0)),
+    ])
+    due = store.due_series()
+    assert [d[0] for d in due] == [1, 2, 3]  # finished newest first, then live; stored one skipped
+    assert due[0][1] == "https://dltv.org/matches/1/a-vs-b"
+    assert store.due_series(limit=1) == [due[0]]
+
+    store.save_series(make_series(series_id=2, status="live"))  # stored live but listed finished
+    assert 2 in [d[0] for d in store.due_series()]
+    store.save_series(make_series(series_id=2, status="finished"))
+    assert 2 not in [d[0] for d in store.due_series()]
+
+    store.save_series(make_series(series_id=7, status="live"))  # stored live, not listed: refresh
+    assert 7 in [d[0] for d in store.due_series()]
+
+    # finished without games: rechecked while recent, done once it ended long ago
+    store.save_series(make_series(series_id=1, status="finished", games=0))
+    assert 1 in [d[0] for d in store.due_series()]
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE series SET ended_at = now() - interval '3 days' WHERE series_id = 1")
+    assert 1 not in [d[0] for d in store.due_series()]
+
+    # a game DLTV has no player lines for: fetched again every 6 hours for 3 days
+    s5 = make_series(series_id=5)
+    store.save_listing([listed(5, "finished", NOW - timedelta(hours=1), (2, 0))])
+    store.save_series(replace(s5, games=(s5.games[0], replace(s5.games[1], players=()))))
+    assert 5 not in [d[0] for d in store.due_series()]  # just fetched
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE series SET scraped_at = now() - interval '7 hours' WHERE series_id = 5")
+    assert 5 in [d[0] for d in store.due_series()]
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE series SET ended_at = now() - interval '4 days' WHERE series_id = 5")
+    assert 5 not in [d[0] for d in store.due_series()]
+
+
+def test_failures_and_max_attempts(store):
+    store.save_listing([listed(1, "finished", NOW, (2, 0)), listed(2, "finished", NOW, (2, 0))])
+    for _ in range(3):
+        store.mark_failure(1, "timeout")
+    assert 1 in [d[0] for d in store.due_series(max_attempts=5)]
+    assert [d[0] for d in store.due_series(max_attempts=3)] == [2]
+    row = store.frame("SELECT attempts, last_error FROM scrape_status WHERE series_id = 1").iloc[0]
+    assert row.attempts == 3 and row.last_error == "timeout"
+    store.mark_success(1)
+    assert 1 in [d[0] for d in store.due_series(max_attempts=3)]
+    row = store.frame("SELECT attempts, last_error, succeeded_at FROM scrape_status WHERE series_id = 1").iloc[0]
+    assert row.attempts == 0 and row.last_error is None and row.succeeded_at is not None
+
+
+def test_save_ranking(store):
+    day = date(2026, 12, 1)
+    teams = [RankedTeam(1, "Team Falcons", "team-falcons", 5000, 9247, "sa"),
+             RankedTeam(2, "Team A", "team-a", 4800, 5992),
+             RankedTeam(3, "No Id", "no-id", 100)]
+    assert store.save_ranking(teams, day) == 3
+    assert store.save_ranking(teams[:2], day) == 2  # same day replaced, not appended
+    store.save_ranking(teams, date(2026, 12, 2))
+    r = store.frame("SELECT ranked_on, count(*) AS n FROM rankings GROUP BY 1 ORDER BY 1")
+    assert list(r.n) == [2, 3]
+    assert set(store.frame("SELECT team_id FROM teams")["team_id"]) == {9247, 5992}
+
+
+def test_save_event_team_and_state(store):
+    ev = EventPage(6000, "DreamLeague Season 30", "dreamleague-season-30", tier=1,
+                   start_date=date(2026, 12, 2), end_date=date(2026, 12, 13), prize_pool_usd=1000000,
+                   teams=(Team(5992, "Team A", "team-a"), Team(None, "TBD")), series_ids=(429164, 429165))
+    store.save_event(ev)
+    store.save_event(ev)
+    row = store.frame("SELECT * FROM events").iloc[0]
+    assert row.event_id == 6000 and row.series_ids == [429164, 429165] and row.team_ids == [5992]
+
+    store.save_series(make_series())  # event ref merges into the same row
+    assert len(store.frame("SELECT * FROM events")) == 1
+
+    page = TeamPage(Team(None, "Team A", "team-a", country="eu"),
+                    roster=(Player(555, "newguy", "newguy", role=3),), recent_series_ids=(429135,))
+    store.save_team(page)
+    p = store.frame("SELECT team_id, role FROM players WHERE player_id = 555").iloc[0]
+    assert p.team_id == 5992 and p.role == 3
+    assert store.frame("SELECT recent_series_ids FROM teams WHERE team_id = 5992")["recent_series_ids"][0] == [429135]
+
+    assert store.get_state("ranking_at") is None
+    store.set_state("ranking_at", "2026-12-01T00:00:00+00:00")
+    store.set_state("ranking_at", "2026-12-02T00:00:00+00:00")
+    assert store.get_state("ranking_at") == "2026-12-02T00:00:00+00:00"
+
+
+def test_connect_config(monkeypatch, tmp_path):
+    from dota.store import ConfigError, connect_config
+
+    for var in ("DOTA_DB_DSN", "HLTV_DB_DSN", "DB_HOST", "DB_NAME"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DOTA_DB_DSN", "host=x dbname=y")
+    assert connect_config() == {"dsn": "host=x dbname=y"}
+    ini = tmp_path / "dota.ini"
+    ini.write_text("[postgresql]\nhost = h\ndbname = dota\n")
+    assert connect_config(str(ini)) == {"dsn": "host=x dbname=y"}  # DOTA_DB_DSN wins
+    monkeypatch.delenv("DOTA_DB_DSN")
+    assert connect_config(str(ini)) == {"host": "h", "dbname": "dota"}
+    with pytest.raises(FileNotFoundError):
+        connect_config(str(tmp_path / "missing.ini"))
+    (tmp_path / "other.ini").write_text("[mysql]\nhost = h\n")
+    with pytest.raises(ValueError, match=r"\[postgresql\]"):
+        connect_config(str(tmp_path / "other.ini"))
+    # the HLTV scraper's settings are never a fallback: Dota keeps its own database
+    monkeypatch.setenv("HLTV_DB_DSN", "host=z")
+    monkeypatch.setenv("DB_HOST", "hltv-host")
+    monkeypatch.setenv("DB_NAME", "hltv")
+    with pytest.raises(ConfigError, match="DOTA_DB_DSN") as e:
+        connect_config()
+    assert isinstance(e.value, RuntimeError)
+    assert "never uses the HLTV database settings" in str(e.value)
+
+
+def test_given_up_series_are_retried_once_a_day_while_recent(store):
+    store.save_listing([listed(1, "finished", NOW, (2, 0))])
+    for _ in range(5):
+        store.mark_failure(1, "KeyError: page")
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+    with store.con, store.con.cursor() as cur:  # the last try was more than a day ago
+        cur.execute("UPDATE scrape_status SET last_attempt_at = now() - interval '25 hours'")
+    assert 1 in [d[0] for d in store.due_series(max_attempts=5)]
+    store.mark_failure(1, "KeyError: page")  # the daily try failed again: wait another day
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+    with store.con, store.con.cursor() as cur:  # too old: no longer retried at all
+        cur.execute("UPDATE scrape_status SET last_attempt_at = now() - interval '25 hours'")
+        cur.execute("UPDATE listed_matches SET ended_at = now() - interval '15 days',"
+                    " last_seen = now() - interval '15 days'")
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+
+
+def test_prune_raw_pages_keeps_recent_pages_only(store):
+    store.save_series(make_series(1), html="<html>one</html>")
+    store.save_series(make_series(2), html="<html>two</html>")
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE raw_pages SET fetched_at = now() - interval '31 days' WHERE series_id = 1")
+    assert store.prune_raw_pages() == 1
+    assert store.frame("SELECT series_id FROM raw_pages")["series_id"].tolist() == [2]
+    assert store.frame("SELECT count(*) AS n FROM series")["n"][0] == 2  # parsed data stays

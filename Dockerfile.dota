@@ -1,0 +1,24 @@
+# Image for the Dota 2 collector (dota-collector, see dota/COLLECTOR.md). Separate from the
+# HLTV image (Dockerfile): it adds the dota package and a browser of its own, Scrapling, which
+# gets through DLTV's bot check without a FlareSolverr container.
+#   docker build -f Dockerfile.dota -t dota-collector .
+# Usually started through docker-compose.dota.yml.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY hltv_scraper ./hltv_scraper
+COPY dota ./dota
+RUN pip install .
+
+# Scrapling's browsers plus their system libraries (apt, as root here). patchright may pin
+# another Chromium build than playwright, so install both.
+RUN pip install "scrapling[fetchers]" \
+    && scrapling install \
+    && python -m patchright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+ENTRYPOINT ["dota-collector"]
+CMD ["watch", "--interval", "5"]
