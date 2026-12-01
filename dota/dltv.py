@@ -97,7 +97,7 @@ def _last_path_part(href: str | None) -> str | None:
 
 
 def _soup(html: str) -> BeautifulSoup:
-    return BeautifulSoup(html, "lxml")
+    return BeautifulSoup(html, "html.parser")
 
 
 def is_gate(html: str) -> bool:

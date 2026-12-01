@@ -303,7 +303,7 @@ def test_game_players_match_html_stats_tables(name):
     """The JSON-built lines equal the page's own stats tables (K/D/A, NW, LH/DN, GPM/XPM, hero)."""
     html = load(name)
     series = dltv.parse_series(html)
-    soup = BeautifulSoup(html, "lxml")
+    soup = BeautifulSoup(html, "html.parser")
     blocks = soup.select("div.map__finished-v2")
     assert len(blocks) == len(series.games) == 3
     for block, game in zip(blocks, series.games):
@@ -344,7 +344,7 @@ def test_finished_draft(finished):
 
 
 def test_draft_matches_html_ban_blocks(finished2):
-    soup = BeautifulSoup(load("dota/match_finished2.html"), "lxml")
+    soup = BeautifulSoup(load("dota/match_finished2.html"), "html.parser")
     for block, game in zip(soup.select("div.map__finished-v2"), finished2.games):
         groups = block.select(".map__finished-v2__bans > .heroes")
         first_side = "radiant" if game.radiant_team_id == finished2.team1.team_id else "dire"
@@ -397,7 +397,7 @@ def test_finished2_aborted_maps_excluded(finished2):
 
 def test_series_html_fallback_without_json():
     """With the match-page JSON gone the header still parses from the HTML."""
-    soup = BeautifulSoup(load("dota/match_finished.html"), "lxml")
+    soup = BeautifulSoup(load("dota/match_finished.html"), "html.parser")
     soup.select_one('script[data-js-module="match-page"]').decompose()
     s = dltv.parse_series(str(soup))
     assert s.series_id == 429156
