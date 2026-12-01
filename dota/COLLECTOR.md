@@ -9,9 +9,14 @@ It sits next to the HLTV scraper but stays separate from it:
 - The code lives in its own package, `dota/`. It imports the HLTV page fetchers
   (`hltv_scraper.browser`) read-only, through `dota/hltv_bridge.py`. Nothing in `hltv_scraper/`
   was changed.
-- The tables live in their own Postgres schema, `dota` by default. It is the same database as
-  HLTV, so the same settings work. The collector never creates, changes or drops anything in
-  `public` or in the HLTV tables, and it never runs HLTV's `init-db`.
+- It has its own database, named by `DOTA_DB_DSN` (or `--config FILE`). It never reads the HLTV
+  scraper's database settings (`HLTV_DB_DSN`, `DB_HOST`, ...), so HLTV's archive size limit,
+  backups and health checks never see a Dota row (see "Why a separate database" below).
+- Inside that database the tables live in their own Postgres schema, `dota` by default. Even
+  when pointed at a shared server, the collector never creates, changes or drops anything in
+  `public`, and it never runs HLTV's `init-db`.
+- It runs unattended through its own GitHub workflows (`dota-*.yml`), alert kinds, data branch
+  and backups, none of which touch the HLTV ones (see "Running unattended").
 
 ## Install
 
@@ -52,11 +57,12 @@ Every command that fetches pages accepts the same browser flags as hltv-scraper:
 
 ### Database settings
 
-These are the same as hltv-scraper, with one extra option:
-
 - `DOTA_DB_DSN="host=... dbname=... user=... password=..."`. If it is set, it wins.
-- Otherwise the collector uses hltv-scraper's settings: `--config database.ini`, `HLTV_DB_DSN`,
-  or `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD`.
+- Otherwise `--config FILE`: an ini file with a `[postgresql]` section (same format as
+  `database.ini.example`, but pointing at the Dota database).
+- Nothing else. Without either, every database command stops with "set DOTA_DB_DSN (or pass
+  --config) ..." (exit code 2). There is deliberately **no** fallback to `HLTV_DB_DSN`,
+  `DB_HOST` / `DB_*` or HLTV's `database.ini`.
 - `--schema NAME` picks the schema. The default is `dota`. It must match `^[a-z_][a-z0-9_]*$`, and `public`, `information_schema` and `pg_*` are refused, so Dota tables never land next to HLTV's.
 
 `--config`, `--schema` and `-v` can go before or after the command.
@@ -92,9 +98,13 @@ dota-collector update --pages 5 --workers 2 --limit 100 --ranking-every 12
 dota-collector watch                            # update every 5 minutes until Ctrl+C / SIGTERM
 dota-collector watch --interval 10 --duration 600
 dota-collector watch --once
+
+dota-collector check                            # health report (exit 1 if an error-level check fails)
+dota-collector check --markdown health.md --stale-hours 6 --max-attempts 5
+dota-collector export --out csv/                # the stored data as CSV files
 ```
 
-Exit codes: 0 means OK. 1 means some pages failed. 2 means blocked, a configuration error, or a
+Exit codes: 0 means OK. 1 means some pages failed (for `check`: an error-level check failed). 2 means blocked, a configuration error, or a
 database error. The error message says what to do next.
 
 ### What `update` does
@@ -116,12 +126,49 @@ database error. The error message says what to do next.
 4. **Retries and errors.**
    - Each page is retried `--retries` times (default 2), with a growing pause.
    - A failure is counted in `scrape_status`. After `--max-attempts` failures (default 5),
-     the series is skipped. A success resets the count.
+     the series is skipped, except for one more try a day while it is less than 14 days old
+     (so a parser fix, or a page DLTV repairs later, is picked up without manual SQL). A
+     success resets the count.
    - Being blocked by the bot check does not count as a failure. The cycle stops and the
      series stays due for the next run.
 
 Saving a series replaces its games, player lines, draft and odds, so you can scrape it again
 safely.
+
+At the end of every cycle (also each cycle of `watch`) the collector writes to `scraper_state`:
+`update_finished_at`, `update_summary` (JSON) and, when the cycle went well, `update_succeeded_at`.
+A cycle went well unless the bot check stopped it or every series page it tried failed. A bot
+check on the listings themselves aborts the cycle before anything is recorded.
+`listing_saved_at` is written as soon as the listings are stored.
+
+### `check`: health report
+
+`dota-collector check` reads the database only (no browser) and prints one line per check.
+
+| Check | Severity | Fails when |
+|---|---|---|
+| `stale_update` | error | no successful cycle recorded, or the last one is older than `--stale-hours` (default 6) |
+| `stale_listing` | error | /matches + /results not stored for `--stale-hours` |
+| `failed_series` | error | listed finished series that reached `--max-attempts` failures (default 5) in the last 24 h; it clears by itself after a day, so one dead page raises one alert that closes again |
+| `given_up_series` | warning | listed finished series that failed `--max-attempts` times or more (retried once a day) and are still not stored |
+| `game_player_count` | error | games stored without exactly 10 player lines |
+| `due_backlog` | warning | more than `--backlog` (default 50) series pages due |
+| `zero_game_series` | warning | finished series with no game that ended more than 2 days ago |
+| `draft_null_hero` | warning | draft actions whose hero could not be named |
+| `stale_ranking` | warning | no ranking, or the latest is more than 8 days old |
+| `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
+
+The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
+also writes the report (`# Dota collector health`, the table, a summary line and the latest
+series past `--max-attempts`), which the workflow posts as the alert issue body. The same checks
+are available from Python: `dota.health.health_check(store, stale_hours=6, max_attempts=5)`.
+
+### `export`: CSV files
+
+`dota-collector export --out DIR` writes `upcoming.csv` (live and upcoming listed series, live
+first), `results.csv` (finished listed series, newest first), `series.csv`, `games.csv`,
+`game_players.csv` (items and backpack as `a|b|c`), `draft.csv` and `ranking.csv` (the latest
+ranking only). Times are UTC.
 
 ### Scheduling
 
@@ -129,6 +176,99 @@ safely.
   or a container). The first SIGINT/SIGTERM starts no new series page and exits after the current cycle; a fetch that fails after it (Ctrl+C also kills the browser) is not counted as a failed attempt. A second signal exits at once.
 - Cron: `*/10 * * * * cd /path/to/hltv-scraper && dota-collector update --pages 2 >> dota.log 2>&1`
 - A failed or blocked cycle in `watch` is logged, and the loop keeps going.
+
+## Running unattended
+
+The Dota side runs on its own, like the HLTV scraper, through four GitHub workflows. They share
+nothing with the HLTV ones: their own concurrency group (`dota-watch`), data branch
+(`dota-data`), release tags (`dota-backup-*`), alert label and kinds, and database secret. They never read
+`HLTV_DB_DSN`, never push to `data` or `status`, and never list or delete HLTV's `backup-*`
+releases.
+
+| Workflow | When | What |
+|---|---|---|
+| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 100` cycle (tried twice; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to backfill older result days first. |
+| `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
+| `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
+| `dota-restore.yml` | manual | Puts a `dota-backup-*` release (default: the newest) back into the `DOTA_DB_DSN` database: drops the `dota` schema and restores it in one transaction (a failed restore leaves the old schema); the next scan's `init-db` adds tables newer than the backup. Waits for a running scan (same concurrency group). |
+
+The scan schedule never overlaps HLTV's watch (`7 */2 * * *`, even hours). The jobs are kept
+lean because private repositories have limited Actions minutes: no FlareSolverr service
+container (DLTV is not behind Cloudflare; `--browser auto` tries Scrapling, then Camoufox) and
+step timeouts (scan 35 min, backfill 20, save 10). The job timeout (60 min, 80 with a backfill)
+is above their sum, so a slow run fails a step and alerts rather than being cancelled.
+
+**Schedules only run from the default branch.** GitHub starts `schedule:` triggers from the
+workflow files on the default branch only, so the Dota workflows run on their own only once
+they are merged there. A push-triggered run (a change to `dota-watch.yml`, or to `dota/` for the
+live check) runs on whatever branch was pushed, so a fix can be tried before merging.
+
+### Where the data lives
+
+- **`DOTA_DB_DSN` repository secret set** (optional): that PostgreSQL holds the `dota` schema.
+  Use a database of its own, not the HLTV one. `dota-backup.yml` makes the daily backups.
+- **No secret (repo mode)**: each scan starts the runner's own PostgreSQL
+  (`bash scripts/local-postgres.sh dota`, `host=localhost dbname=dota user=postgres`), restores
+  `dota.dump` from the `dota-data` branch (`pg_restore --no-owner --clean --if-exists`), runs the
+  scan, and saves the result back as a fresh single commit force-pushed to `dota-data`:
+  `dota.dump` (`pg_dump -Fc --no-owner -n dota`, without the `raw_pages` HTML), a README,
+  `health.md`, `last_success.txt` (end of the last successful scan, read by `dota-backup`) and
+  `csv/` (from `dota-collector export`). The run starts empty only when `git ls-remote` says the
+  branch does not exist; if GitHub cannot be reached (after retries) the restore step fails, the
+  scan and the save are skipped and `dotascan` is opened, so a network error never overwrites the
+  branch with an empty database. The branch has no history, so it does not
+  grow. To use the data locally: `git fetch origin dota-data && git show FETCH_HEAD:dota.dump >
+  dota.dump && pg_restore --no-owner -d <your db> dota.dump`, or just read the CSVs.
+
+### Alerts
+
+Problems open a GitHub issue labelled `dota-alert` through `dota/alert.sh`, comment on it while
+they last, and close it automatically once the same step succeeds again (each kind on its own:
+a health error does not keep a scan alert open). `dota/alert.sh` is a Dota-only copy of
+`scripts/alert.sh` with its own label: HLTV's `status` workflow lists every open
+`scraper-alert` issue into `status/alerts.md` for its auto-repair routine, and a Dota problem
+must never show up there.
+
+| Kind | Opened by | When |
+|---|---|---|
+| `dotascan` | `dota-watch`, `dota-backup` | the scan failed twice (bot check on every backend, every series page failing after a layout change), ran out of time or could not start (including the `dota-data` branch being unreachable); or `dota-backup` found no successful scan for 8 hours |
+| `dotahealth` | `dota-watch` | `dota-collector check` found an error-level problem; the issue body is `health.md` |
+| `dotalive` | `dota-live-check` | a scheduled or manual live check failed (a push only fails the run) |
+| `dotabackup` | `dota-backup`, `dota-watch` | the daily backup could not be made or saved; in repo mode, the scan's database could not be saved to `dota-data` |
+
+The label and the kinds never match HLTV's (`scraper-alert`; `scan`, `health`, `live`, ...), so a
+Dota alert never closes or comments on an HLTV one, and the other way round. Turn on notifications for issues in
+the repository to get them by e-mail.
+
+### Always-on server
+
+Instead of (or next to) the workflows, `docker-compose.dota.yml` runs the collector on a server
+of your own: its own Postgres (`dota-db`, port 5433 on 127.0.0.1) and `dota-watcher`, which runs
+`watch --interval 5`. It is a separate compose project (own name, volume and network) built from
+`Dockerfile.dota`, so starting or removing it never touches the HLTV stack in
+`docker-compose.yml`.
+
+```bash
+docker compose -f docker-compose.dota.yml up -d
+docker compose -f docker-compose.dota.yml logs -f dota-watcher
+docker compose -f docker-compose.dota.yml run --rm dota-check          # health report
+docker compose -f docker-compose.dota.yml run --rm dota-check export --out /app/data/dota
+```
+
+Do not run the server and the repo-mode workflow against two different databases at once
+unless you mean to: each keeps its own copy. To have both, point the `DOTA_DB_DSN` secret at the
+server's database (reachable from GitHub) and let the workflows only check and back it up, or
+disable `dota-watch.yml`.
+
+### Why a separate database
+
+The HLTV scraper's database is measured and copied as a whole: HLTV stops archiving raw pages
+once `pg_database_size()` of the whole database passes `HLTV_ARCHIVE_LIMIT_GB` (its health check
+alerts on the same number), and HLTV's watch, backup and restore workflows `pg_dump` /
+`pg_restore` the whole database. Dota rows in it would eat into HLTV's size budget, make HLTV's
+dumps bigger and slower, and be rolled back by an HLTV restore. With its
+own database (and its own dumps of only the `dota` schema), Dota can grow, break or be restored
+without HLTV noticing.
 
 ## Database layout (schema `dota`)
 
@@ -145,7 +285,7 @@ safely.
 | `rankings` | ranked_on, rank | Weekly DLTV ranking. |
 | `scrape_status` | series_id | Attempts, last error, last success. |
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
-| `scraper_state` | key | Collector state (`ranking_scraped_at`). |
+| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`. |
 
 All times are `timestamptz` in UTC.
 
@@ -184,7 +324,7 @@ SELECT series_id, attempts, last_error, last_attempt_at FROM scrape_status
 WHERE attempts > 0 ORDER BY attempts DESC;
 ```
 
-From Python:
+From Python (with `DOTA_DB_DSN` set, or `DotaStore.from_config("dota.ini")`):
 
 ```python
 from dota.store import DotaStore

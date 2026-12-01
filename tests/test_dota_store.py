@@ -268,11 +268,45 @@ def test_save_event_team_and_state(store):
     assert store.get_state("ranking_at") == "2026-12-02T00:00:00+00:00"
 
 
-def test_connect_config(monkeypatch):
-    from dota.store import connect_config
+def test_connect_config(monkeypatch, tmp_path):
+    from dota.store import ConfigError, connect_config
 
+    for var in ("DOTA_DB_DSN", "HLTV_DB_DSN", "DB_HOST", "DB_NAME"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DOTA_DB_DSN", "host=x dbname=y")
     assert connect_config() == {"dsn": "host=x dbname=y"}
+    ini = tmp_path / "dota.ini"
+    ini.write_text("[postgresql]\nhost = h\ndbname = dota\n")
+    assert connect_config(str(ini)) == {"dsn": "host=x dbname=y"}  # DOTA_DB_DSN wins
     monkeypatch.delenv("DOTA_DB_DSN")
+    assert connect_config(str(ini)) == {"host": "h", "dbname": "dota"}
+    with pytest.raises(FileNotFoundError):
+        connect_config(str(tmp_path / "missing.ini"))
+    (tmp_path / "other.ini").write_text("[mysql]\nhost = h\n")
+    with pytest.raises(ValueError, match=r"\[postgresql\]"):
+        connect_config(str(tmp_path / "other.ini"))
+    # the HLTV scraper's settings are never a fallback: Dota keeps its own database
     monkeypatch.setenv("HLTV_DB_DSN", "host=z")
-    assert connect_config() == {"dsn": "host=z"}
+    monkeypatch.setenv("DB_HOST", "hltv-host")
+    monkeypatch.setenv("DB_NAME", "hltv")
+    with pytest.raises(ConfigError, match="DOTA_DB_DSN") as e:
+        connect_config()
+    assert isinstance(e.value, RuntimeError)
+    assert "never uses the HLTV database settings" in str(e.value)
+
+
+def test_given_up_series_are_retried_once_a_day_while_recent(store):
+    store.save_listing([listed(1, "finished", NOW, (2, 0))])
+    for _ in range(5):
+        store.mark_failure(1, "KeyError: page")
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+    with store.con, store.con.cursor() as cur:  # the last try was more than a day ago
+        cur.execute("UPDATE scrape_status SET last_attempt_at = now() - interval '25 hours'")
+    assert 1 in [d[0] for d in store.due_series(max_attempts=5)]
+    store.mark_failure(1, "KeyError: page")  # the daily try failed again: wait another day
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+    with store.con, store.con.cursor() as cur:  # too old: no longer retried at all
+        cur.execute("UPDATE scrape_status SET last_attempt_at = now() - interval '25 hours'")
+        cur.execute("UPDATE listed_matches SET ended_at = now() - interval '15 days',"
+                    " last_seen = now() - interval '15 days'")
+    assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]

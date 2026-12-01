@@ -234,6 +234,40 @@ def test_second_update_skips_stored_series_and_fresh_ranking():
     assert summary["ranking"] == 50
 
 
+def test_update_records_cycle_state_for_the_health_check():
+    from dota.store import (LISTING_STATE_KEY, UPDATE_OK_STATE_KEY, UPDATE_STATE_KEY,
+                            UPDATE_SUMMARY_STATE_KEY)
+
+    store = ListingStore({S1, S2})
+    before = datetime.now(UTC)
+    collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0)
+    ok = datetime.fromisoformat(store.state[UPDATE_OK_STATE_KEY])
+    assert before <= ok <= datetime.now(UTC)
+    assert store.state[UPDATE_STATE_KEY] == store.state[UPDATE_OK_STATE_KEY]
+    assert datetime.fromisoformat(store.state[LISTING_STATE_KEY]) >= before
+    summary = json.loads(store.state[UPDATE_SUMMARY_STATE_KEY])
+    assert summary["scraped"] == 2 and summary["failed"] == 0
+
+
+def test_blocked_or_all_failed_cycle_is_not_a_success():
+    from dota.store import UPDATE_OK_STATE_KEY, UPDATE_STATE_KEY
+
+    store = ListingStore({S1, S2})
+    collector.update(store, lambda: BlockingFetcher(site()), ranking_every_hours=0, retries=0, retry_wait=0)
+    assert UPDATE_STATE_KEY in store.state and UPDATE_OK_STATE_KEY not in store.state
+    store = ListingStore({429149})  # the live series' page is missing: every page fails
+    summary = collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0)
+    assert summary["failed"] and not summary["scraped"]
+    assert UPDATE_OK_STATE_KEY not in store.state
+    assert not collector.cycle_ok(summary)
+    assert collector.cycle_ok({"blocked": None, "failed": {1: "x"}, "scraped": 1})
+    # a bot check on the listing itself raises before anything is recorded
+    store = FakeStore()
+    with pytest.raises(BlockedError):
+        collector.update(store, lambda: GateEverywhere({}), retries=0)
+    assert store.state == {}
+
+
 def test_update_limit_and_ranking_disabled():
     store = ListingStore({S1, S2})
     summary = collector.update(store, factory_for(site()), limit=1, ranking_every_hours=0,
@@ -336,6 +370,15 @@ def test_watch_runs_cycles_and_survives_failures():
     assert (ran, failed) == (1, 1)
 
 
+def test_watch_counts_a_cycle_whose_every_series_page_failed_as_failed():
+    """A layout change that breaks every series page must make `watch --once` exit 1."""
+    pages = {k: v for k, v in site().items() if "/matches/" not in k or k == MATCHES}
+    store = ListingStore({S1})
+    ran, failed = collector.watch(store, factory_for(pages), interval=0, cycles=1,
+                                  ranking_every_hours=0, retries=0, retry_wait=0)
+    assert (ran, failed) == (1, 1)
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -350,7 +393,10 @@ COMMANDS = {
     "fetch": [MATCHES, "--out", "pages"],
     "update": ["--pages", "3", "--workers", "2", "--limit", "10", "--ranking-every", "12"],
     "watch": ["--interval", "5", "--once", "--duration", "60"],
+    "check": ["--markdown", "health.md", "--stale-hours", "6", "--max-attempts", "5"],
+    "export": ["--out", "csv"],
 }
+NO_BROWSER = {"init-db", "check", "export"}
 
 
 @pytest.mark.parametrize("command", sorted(COMMANDS))
@@ -359,7 +405,7 @@ def test_every_subcommand_parses(command):
     args = parser.parse_args([command, *COMMANDS[command]])
     assert args.func.__name__ == "cmd_" + command.replace("-", "_")
     assert args.schema == "dota" and args.config is None
-    if command != "init-db":
+    if command not in NO_BROWSER:
         assert args.browser == "auto" and args.delay == (1.0, 2.5) and args.timeout == 45
     with pytest.raises(SystemExit) as e:
         parser.parse_args([command, "--help"])
@@ -376,6 +422,12 @@ def test_global_options_before_or_after_the_command():
     assert (a.pages, a.workers, a.limit, a.ranking_every) == (3, 1, None, 24)
     a = parser.parse_args(["watch"])
     assert (a.interval, a.once, a.duration) == (5, False, None)
+    a = parser.parse_args(["check"])
+    assert (a.markdown, a.stale_hours, a.max_attempts, a.backlog) == (None, 6, 5, 50)
+    a = parser.parse_args(["--config", "dota.ini", "export", "-d", "out"])
+    assert (a.config, a.out) == ("dota.ini", "out")
+    with pytest.raises(SystemExit):
+        parser.parse_args(["export"])  # --out is required
     with pytest.raises(SystemExit):
         collector.main(["--help"])
 
@@ -452,6 +504,16 @@ def test_cli_blocked_gives_hint(monkeypatch, caplog):
     monkeypatch.setattr(collector, "_store", lambda args: FakeStore())
     assert collector.main(["series", "429156"]) == 2
     assert "--cookies" in caplog.text
+
+
+def test_cli_without_dota_database_never_falls_back_to_hltv(monkeypatch, caplog):
+    for var in ("DOTA_DB_DSN", "DB_HOST"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HLTV_DB_DSN", "host=hltv-db dbname=hltv")
+    for command in (["init-db"], ["check"], ["export", "--out", "x"]):
+        caplog.clear()
+        assert collector.main(command) == 2
+        assert "set DOTA_DB_DSN" in caplog.text
 
 
 def test_cli_parse_error_on_gate_page(monkeypatch, caplog):

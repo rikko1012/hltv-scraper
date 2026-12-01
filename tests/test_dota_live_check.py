@@ -1,0 +1,66 @@
+"""dota.live_check against fixture pages (no browser, no network)."""
+
+import json
+
+from conftest import FakeFetcher, load
+from dota import live_check
+from dota.hltv_bridge import BlockedError
+
+MATCHES = "https://dltv.org/matches"
+RESULTS = "https://dltv.org/results"
+RANKING = "https://dltv.org/ranking"
+S1_URL = "https://dltv.org/matches/429156/old-blood-vs-troll-division-esports-pro-circuit-season-4"
+
+
+def site():
+    return {
+        MATCHES: load("dota/matches.html"),
+        RESULTS: load("dota/results.html"),
+        RANKING: load("dota/ranking.html"),
+        S1_URL: load("dota/match_finished.html"),
+    }
+
+
+def test_live_check_passes_on_the_fixture_pages(tmp_path, capsys):
+    fetcher = FakeFetcher(site())
+    assert live_check.main(["--out", str(tmp_path)], fetcher=fetcher) == 0
+    assert "passed" in capsys.readouterr().out
+    assert fetcher.requested == [MATCHES, RESULTS, RANKING, S1_URL]
+    for name in ("matches", "results", "ranking", "series"):
+        assert (tmp_path / f"{name}.html").exists()
+        json.loads((tmp_path / f"{name}.json").read_text(encoding="utf-8"))
+    series = json.loads((tmp_path / "series.json").read_text(encoding="utf-8"))
+    assert series["series_id"] == 429156 and len(series["games"][0]["players"]) == 10
+
+
+def test_live_check_tries_the_next_series_when_one_has_no_games():
+    pages = site()
+    pages[S1_URL] = "<html><title>x</title><body>nothing</body></html>"  # not a match page
+    # parses, but has no finished games
+    pages["https://dltv.org/matches/429152/red-john-vs-troll-division-esports-pro-circuit-season-4"] = \
+        load("dota/match_upcoming.html")
+    fetcher = FakeFetcher(pages)
+    problems = live_check.run(fetcher, series_tries=2)
+    assert len(problems) == 1 and "10 players" in problems[0]
+    assert len([u for u in fetcher.requested if "/matches/" in u]) == 2
+
+
+def test_live_check_reports_a_layout_change(capsys):
+    pages = site()
+    pages[RANKING] = "<html><head><title>Ranking</title></head><body><p>redesigned</p></body></html>"
+    assert live_check.main([], fetcher=FakeFetcher(pages)) == 1
+    assert "ranking" in capsys.readouterr().out
+
+
+def test_live_check_reports_too_few_rows(monkeypatch):
+    monkeypatch.setattr(live_check, "MIN_RANKING", 60)
+    problems = live_check.run(FakeFetcher(site()))
+    assert problems == ["ranking: only 50 teams (expected >= 60)"]
+
+
+def test_live_check_blocked_exits_2():
+    class Blocked(FakeFetcher):
+        def get(self, url, wait_for=None):
+            raise BlockedError("gate")
+
+    assert live_check.main([], fetcher=Blocked({})) == 2

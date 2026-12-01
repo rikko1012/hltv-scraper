@@ -1,8 +1,8 @@
 """Dota 2 collector for dltv.org: ``dota-collector <command>`` (or ``python -m dota``).
 
 Mirrors the hltv-scraper CLI: the same browser flags (through dota.hltv_bridge, which reuses the
-HLTV fetchers unchanged) and the same database settings, but every table lives in its own
-Postgres schema (default ``dota``) so nothing set up for HLTV is touched.
+HLTV fetchers unchanged), but its own database (``DOTA_DB_DSN``) and its own Postgres schema
+(default ``dota``), so nothing set up for HLTV is touched.
 """
 
 from __future__ import annotations
@@ -25,6 +25,13 @@ from . import dltv
 from .hltv_bridge import BlockedError, add_browser_args, options_from_args
 from .hltv_bridge import fetcher_factory as _bridge_factory
 from .models import BASE_URL, Heroes, ListedMatch, RankedTeam, Series
+from .store import (
+    LISTING_STATE_KEY,
+    UPDATE_OK_STATE_KEY,
+    UPDATE_STATE_KEY,
+    UPDATE_SUMMARY_STATE_KEY,
+    ConfigError,
+)
 
 log = logging.getLogger("dota")
 
@@ -318,6 +325,7 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
         listed = collect_listings(fetcher, pages, known=known)
         summary["listed"] = len(listed)
         summary["saved_listing"] = store.save_listing(listed)
+        _set_state(store, LISTING_STATE_KEY, _utcnow().isoformat())
         if _ranking_due(store, ranking_every_hours, now):
             try:
                 teams, on = scrape_ranking(fetcher)
@@ -336,7 +344,33 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
         summary["stopped"] = True
     elif due:
         _scrape_due(store, fetcher_factory, due, summary, heroes, workers, retries, retry_wait, sleep, stop)
+    _record_cycle(store, summary)
     return summary
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _set_state(store, key: str, value: str) -> None:
+    set_state = getattr(store, "set_state", None)
+    if set_state:
+        set_state(key, value)
+
+
+def cycle_ok(summary: dict) -> bool:
+    """Not blocked, and not a cycle whose every series page failed."""
+    return not summary.get("blocked") and not (summary.get("failed") and not summary.get("scraped"))
+
+
+def _record_cycle(store, summary: dict) -> None:
+    """Remember when a cycle ended (and when one last went well) for ``dota-collector check``."""
+    at = _utcnow().isoformat()
+    _set_state(store, UPDATE_STATE_KEY, at)
+    _set_state(store, UPDATE_SUMMARY_STATE_KEY, json.dumps(
+        {**summary, "failed": len(summary["failed"]), "at": at}, default=str))
+    if cycle_ok(summary):
+        _set_state(store, UPDATE_OK_STATE_KEY, at)
 
 
 def watch(store, fetcher_factory, interval: float = 300, cycles: int | None = None,
@@ -355,6 +389,9 @@ def watch(store, fetcher_factory, interval: float = 300, cycles: int | None = No
             if summary.get("blocked"):
                 failed += 1
                 log.error("cycle %d: %s (%s)", ran, BLOCKED_HINT, summary["blocked"])
+            elif not cycle_ok(summary):  # every series page failed: a layout change, most likely
+                failed += 1
+                log.error("cycle %d: every series page failed - %s", ran, _summary_line(summary))
             else:
                 log.info("cycle %d: %s", ran, _summary_line(summary))
         except BlockedError as e:
@@ -654,12 +691,89 @@ def cmd_watch(args) -> int:
     return 1 if ran and failed == ran else 0
 
 
+def cmd_check(args) -> int:
+    from . import health
+
+    with _store(args) as store:
+        store.init_schema()
+        report = health.health_check(store, stale_hours=args.stale_hours,
+                                     max_attempts=args.max_attempts, backlog_limit=args.backlog)
+        failures = health.recent_failures(store, args.max_attempts) if args.markdown else None
+    print(health.text_table(report))
+    print(health.summary_line(report))
+    if args.markdown:
+        Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.markdown).write_text(health.markdown(report, failures), encoding="utf-8")
+        log.info("wrote %s", args.markdown)
+    return 1 if health.failed(report, health.ERROR) else 0
+
+
+# Exported tables: file name -> query. Arrays become "a|b|c" so the CSVs stay flat.
+EXPORTS = {
+    "upcoming.csv": """
+        SELECT series_id, status, scheduled_at, team1, team2, score1, score2, live_map, format,
+               stage, event, event_slug, url
+        FROM {s}.listed_matches WHERE status IN ('live', 'upcoming')
+        ORDER BY status = 'live' DESC, scheduled_at NULLS LAST, series_id""",
+    "results.csv": """
+        SELECT series_id, ended_at, team1, team2, score1, score2, format, stage, event,
+               event_slug, url
+        FROM {s}.listed_matches WHERE status = 'finished'
+        ORDER BY ended_at DESC NULLS LAST, series_id DESC""",
+    "series.csv": """
+        SELECT series_id, status, best_of, team1_id, team1_name, team2_id, team2_name, score1,
+               score2, event_id, event_slug, event_name, tier, stage, group_name, started_at,
+               ended_at, scraped_at, url
+        FROM {s}.series ORDER BY started_at DESC NULLS LAST, series_id DESC""",
+    "games.csv": """
+        SELECT series_id, map_id, number, steam_match_id, radiant_team_id, dire_team_id,
+               winner_team_id, radiant_kills, dire_kills, duration_seconds, started_at,
+               first_blood_team_id, mvp_player_id
+        FROM {s}.games ORDER BY series_id DESC, number""",
+    "game_players.csv": """
+        SELECT series_id, map_id, slot, player_id, nickname, slug, team_id, hero, hero_id, role,
+               level, kills, deaths, assists, net_worth, last_hits, denies, gpm, xpm, damage,
+               heal, kill_participation, array_to_string(items, '|') AS items,
+               array_to_string(backpack, '|') AS backpack, neutral_item, scepter, shard
+        FROM {s}.game_players ORDER BY series_id DESC, map_id, slot""",
+    "draft.csv": """
+        SELECT series_id, map_id, pick_order, team_id, side, action, hero, hero_id
+        FROM {s}.draft ORDER BY series_id DESC, map_id, pick_order""",
+    "ranking.csv": """
+        SELECT ranked_on, rank, name, slug, points, team_id, country
+        FROM {s}.rankings WHERE ranked_on = (SELECT max(ranked_on) FROM {s}.rankings)
+        ORDER BY rank""",
+}
+
+
+def export(store, out) -> dict[str, int]:
+    """Write every EXPORTS file to ``out``; returns rows per file."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for name, sql in EXPORTS.items():
+        df = store.frame(store._q(sql))
+        df.to_csv(out / name, index=False)
+        counts[name] = len(df)
+    return counts
+
+
+def cmd_export(args) -> int:
+    with _store(args) as store:
+        store.init_schema()
+        counts = export(store, args.out)
+    for name, n in counts.items():
+        log.info("%s: %d rows", name, n)
+    print(", ".join(f"{name} {n}" for name, n in counts.items()))
+    return 0
+
+
 # --------------------------------------------------------------------------- parser
 
 
 def _common(p: argparse.ArgumentParser, browser: bool = True) -> None:
     """--config/--schema/-v also after the command; SUPPRESS keeps the global value otherwise."""
-    p.add_argument("--config", default=argparse.SUPPRESS, help="database.ini path (default: as hltv-scraper)")
+    p.add_argument("--config", default=argparse.SUPPRESS, help="ini file with a [postgresql] section (DOTA_DB_DSN wins)")
     p.add_argument("--schema", default=argparse.SUPPRESS, type=_schema_arg, help="Postgres schema for the Dota tables")
     p.add_argument("-v", "--verbose", action="store_true", default=argparse.SUPPRESS)
     if browser:
@@ -681,8 +795,8 @@ def _update_args(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dota-collector", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", default=None, help="database.ini path (default: as hltv-scraper; "
-                                                       "DOTA_DB_DSN overrides)")
+    parser.add_argument("--config", default=None, help="ini file with a [postgresql] section for the Dota "
+                                                       "database (DOTA_DB_DSN wins; HLTV's settings are never used)")
     parser.add_argument("--schema", default="dota", type=_schema_arg, help="Postgres schema for the Dota tables (default dota)")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -754,6 +868,22 @@ def build_parser() -> argparse.ArgumentParser:
     _update_args(p)
     _common(p)
     p.set_defaults(func=cmd_watch)
+
+    p = sub.add_parser("check", help="health report of the stored data (exit 1 on any error)")
+    p.add_argument("--markdown", metavar="FILE", help="also write the report as Markdown")
+    p.add_argument("--stale-hours", type=float, default=6,
+                   help="the last successful cycle / listing may be this old (default 6)")
+    p.add_argument("--max-attempts", type=int, default=5,
+                   help="as for update: series failing this often count as given up (default 5)")
+    p.add_argument("--backlog", type=int, default=50,
+                   help="warn when more series pages than this are due (default 50)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("export", help="write the stored data as CSV files")
+    p.add_argument("--out", "--dir", "-d", dest="out", required=True, help="folder for the CSVs")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_export)
     return parser
 
 
@@ -779,6 +909,8 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except BlockedError as e:
         log.error("%s - %s", e, BLOCKED_HINT)
+    except ConfigError as e:
+        log.error("%s", e)
     except dltv.ParseError as e:
         log.error("unexpected page: %s", e)
     except ImportError as e:

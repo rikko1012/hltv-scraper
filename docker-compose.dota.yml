@@ -1,0 +1,70 @@
+# Dota 2 collector (dltv.org): its own Postgres + an always-on watcher. Independent of the HLTV
+# stack in docker-compose.yml: its own project name, database, volume and network, so starting,
+# stopping or removing one never touches the other.
+#   docker compose -f docker-compose.dota.yml up -d                  # dota-db + dota-watcher (every 5 minutes)
+#   docker compose -f docker-compose.dota.yml logs -f dota-watcher
+#   docker compose -f docker-compose.dota.yml run --rm dota-check    # health report (exit 1 on errors)
+#   docker compose -f docker-compose.dota.yml run --rm dota-check update --pages 10 --limit 300   # backfill
+#   docker compose -f docker-compose.dota.yml run --rm dota-check export --out /app/data/dota
+# Optional in .env: DOTA_DB_PASSWORD (default "dota"; the port is bound to 127.0.0.1 only) and
+# DOTA_DB_PORT (default 5433, so it never collides with the HLTV database on 5432).
+name: dota-collector
+
+services:
+  dota-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dota
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: ${DOTA_DB_PASSWORD:-dota}
+    volumes:
+      - dota-db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DOTA_DB_PORT:-5433}:5432"
+    networks: [dota-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d dota"]
+      interval: 5s
+      retries: 10
+
+  dota-watcher:
+    build:
+      context: .
+      dockerfile: Dockerfile.dota
+    image: dota-collector:local
+    restart: unless-stopped
+    # init-db first (idempotent), then the loop; `docker stop` lets the current cycle finish
+    entrypoint: ["sh", "-c", "dota-collector init-db && exec dota-collector watch --interval 5 --browser auto --workers 1"]
+    stop_grace_period: 2m
+    shm_size: 1gb  # Chromium
+    depends_on:
+      dota-db:
+        condition: service_healthy
+    environment:
+      DOTA_DB_DSN: host=dota-db port=5432 dbname=dota user=dota password=${DOTA_DB_PASSWORD:-dota}
+    networks: [dota-net]
+
+  dota-check:
+    # one-off commands: `run --rm dota-check` is the health report, any other command replaces it
+    image: dota-collector:local
+    build:
+      context: .
+      dockerfile: Dockerfile.dota
+    command: ["check"]
+    shm_size: 1gb
+    depends_on:
+      dota-db:
+        condition: service_healthy
+    environment:
+      DOTA_DB_DSN: host=dota-db port=5432 dbname=dota user=dota password=${DOTA_DB_PASSWORD:-dota}
+    volumes:
+      - ./data:/app/data
+    networks: [dota-net]
+    profiles: ["dota-check"]
+
+networks:
+  dota-net:
+
+volumes:
+  dota-db-data:

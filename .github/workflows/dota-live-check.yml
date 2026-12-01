@@ -1,0 +1,76 @@
+# Daily check of the real dltv.org pages (no database): fetches /matches, /results, /ranking and
+# a finished series through the collector's `auto` backend, parses them with dota/dltv.py and
+# checks the numbers look sane (dota/live_check.py). Catches a DLTV layout change or a new bot
+# check early. Pages and parsed JSON are uploaded as an artifact.
+#
+# A scheduled or manual run that fails opens a "dota-alert" issue (dota/alert.sh, kind dotalive) and a
+# passing one closes it. A push that changes dota/ only fails the run (no alert), so a broken
+# parser shows up on the commit. Scheduled runs only start from the default branch; pushes
+# run on any branch.
+name: dota-live-check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "53 8 * * *"  # daily
+  push:
+    paths: ["dota/**", ".github/workflows/dota-live-check.yml"]
+
+concurrency:
+  group: dota-live-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Browser (Camoufox, fallback)
+        # a failed download only leaves `auto` without its fallback
+        continue-on-error: true
+        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
+      - name: Browser (Scrapling)
+        # `scrapling install` pulls browser libraries with apt; the runner's apt mirror sometimes
+        # fails to resolve for a few minutes, so retry it. patchright may pin another Chromium
+        # build than playwright, so install both.
+        run: |
+          pip install -q "scrapling[fetchers]"
+          for i in 1 2 3; do
+            scrapling install && python -m patchright install chromium && exit 0
+            echo "scrapling install failed (attempt $i), retrying in 60 s"
+            sleep 60
+          done
+          exit 1
+
+      - name: Fetch and parse dltv.org
+        run: python -m dota.live_check --out out --browser auto --timeout 90
+
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dota-live
+          path: out/
+          if-no-files-found: ignore
+
+      - name: Get the alert script (the run stopped before checkout)
+        if: failure() && hashFiles('dota/alert.sh') == ''
+        uses: actions/checkout@v7
+      - name: Alert
+        if: failure() && github.event_name != 'push'
+        run: |
+          printf 'The daily Dota live check failed: dltv.org may have changed its layout, or its bot check is blocking every browser backend. See the run log and the uploaded dota-live artifact (pages + parsed JSON).\n' > body.md
+          bash dota/alert.sh open dotalive "Dota collector: live check failing" body.md
+      - name: Close alert
+        if: success() && github.event_name != 'push'
+        run: bash dota/alert.sh close dotalive

@@ -1,9 +1,9 @@
 """PostgreSQL storage for the DLTV (Dota 2) collector.
 
-Everything lives in its own schema (default ``dota``) of the same database the HLTV scraper
-uses. The connection's search_path is set to that schema only, and every statement names the
-schema explicitly, so nothing here can create or change a table in ``public``. HLTV's
-``Database.init_schema`` is never called.
+Everything lives in its own schema (default ``dota``) of the Dota database (``DOTA_DB_DSN``;
+never the HLTV scraper's settings). The connection's search_path is set to that schema only, and
+every statement names the schema explicitly, so nothing here can create or change a table in
+``public`` even when pointed at a shared server. HLTV's ``Database.init_schema`` is never called.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import gzip
 import logging
 import os
 import re
+from configparser import ConfigParser
 from datetime import date
 from pathlib import Path
 
@@ -40,15 +41,39 @@ _STATUS_RANK = "CASE {col} WHEN 'finished' THEN 2 WHEN 'live' THEN 1 ELSE 0 END"
 # A finished series stored without any game (forfeit, every map aborted) is re-fetched for this
 # long after it ended, in case DLTV fills the maps in later; after that it counts as done.
 ZERO_GAME_RECHECK = "2 days"
+GIVEN_UP_RETRY = "1 day"       # a series past --max-attempts is still tried this often ...
+GIVEN_UP_RETRY_FOR = "14 days"  # ... while it is younger than this (by end / last listing time)
+
+# scraper_state keys written by collector.update() and read by dota.health.
+UPDATE_OK_STATE_KEY = "update_succeeded_at"   # end of the last cycle that was not blocked/broken
+UPDATE_STATE_KEY = "update_finished_at"       # end of the last cycle, whatever happened
+UPDATE_SUMMARY_STATE_KEY = "update_summary"   # that cycle's summary, as JSON
+LISTING_STATE_KEY = "listing_saved_at"        # last time /matches + /results were stored
 
 
-def connect_config(path: str | None = None) -> dict:
-    """DOTA_DB_DSN, or else the HLTV scraper's own settings (same database, separate schema)."""
+class ConfigError(RuntimeError):
+    """No Dota database configured."""
+
+
+def connect_config(path: str | None = None, section: str = "postgresql") -> dict:
+    """``DOTA_DB_DSN``, or else the ``[postgresql]`` section of the ini file ``path``.
+
+    Deliberately no fallback to HLTV_DB_DSN or DB_HOST / DB_* (the HLTV scraper's settings):
+    the Dota collector keeps its own database, so the HLTV archive's size limit, its backups
+    and its health checks never see Dota rows."""
     if os.environ.get("DOTA_DB_DSN"):
         return {"dsn": os.environ["DOTA_DB_DSN"]}
-    from hltv_scraper.db import load_db_config
-
-    return load_db_config(path)
+    if path:
+        if not Path(path).exists():
+            raise FileNotFoundError(path)
+        parser = ConfigParser()
+        parser.read(path)
+        if not parser.has_section(section):
+            raise ValueError(f"section [{section}] not found in {path}")
+        return dict(parser.items(section))
+    raise ConfigError(
+        "set DOTA_DB_DSN (or pass --config database.ini) to say where the Dota tables live - "
+        "the Dota collector never uses the HLTV database settings (HLTV_DB_DSN, DB_HOST, ...)")
 
 
 def _list(values) -> list:
@@ -352,7 +377,9 @@ class DotaStore:
 
         Due: listed finished but not stored finished with a game; listed live; stored live
         (or started and not finished). A finished series stored without games is rechecked for
-        ZERO_GAME_RECHECK after it ended. Series that failed ``max_attempts`` times are skipped."""
+        ZERO_GAME_RECHECK after it ended. Series that failed ``max_attempts`` times are skipped,
+        except for one more try every GIVEN_UP_RETRY while they are less than GIVEN_UP_RETRY_FOR
+        old - so a parser fix or a page DLTV repaired later is picked up without manual SQL."""
         sql = self._q(f"""
             WITH cand AS (
                 SELECT l.series_id, l.url, 0 AS prio, COALESCE(l.ended_at, l.last_seen) AS t
@@ -383,6 +410,8 @@ class DotaStore:
             SELECT b.series_id, b.url FROM best b
             LEFT JOIN {{s}}.scrape_status st USING (series_id)
             WHERE COALESCE(st.attempts, 0) < %s
+               OR (st.last_attempt_at < now() - interval '{GIVEN_UP_RETRY}'
+                   AND b.t > now() - interval '{GIVEN_UP_RETRY_FOR}')
             ORDER BY b.prio, b.t DESC NULLS LAST, b.series_id DESC
             {"LIMIT %s" if limit is not None else ""}
         """)
