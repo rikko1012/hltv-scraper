@@ -41,6 +41,10 @@ _STATUS_RANK = "CASE {col} WHEN 'finished' THEN 2 WHEN 'live' THEN 1 ELSE 0 END"
 # A finished series stored without any game (forfeit, every map aborted) is re-fetched for this
 # long after it ended, in case DLTV fills the maps in later; after that it counts as done.
 ZERO_GAME_RECHECK = "2 days"
+RAW_PAGES_KEEP_DAYS = 30   # the page archive is pruned to this age each cycle: in a database shared
+                           # with HLTV it counts toward HLTV's archive size limit (pg_database_size)
+MISSING_STATS_RECHECK = "3 days"   # DLTV sometimes stores a game's player lines later (or never) ...
+MISSING_STATS_EVERY = "6 hours"    # ... so such a series is fetched again this often, for that long
 GIVEN_UP_RETRY = "1 day"       # a series past --max-attempts is still tried this often ...
 GIVEN_UP_RETRY_FOR = "14 days"  # ... while it is younger than this (by end / last listing time)
 
@@ -116,6 +120,12 @@ class DotaStore:
     def init_schema(self) -> None:
         sql = SCHEMA_FILE.read_text().replace("{schema}", self.schema)
         with self.con, self.con.cursor() as cur:
+            # CREATE SCHEMA IF NOT EXISTS needs the CREATE right on the database even when the
+            # schema exists, and a Dota login in a database shared with HLTV has only its own
+            # schema (python -m dota.db_setup creates it), so skip the statement then.
+            cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (self.schema,))
+            if cur.fetchone():
+                sql = sql.replace(f"CREATE SCHEMA IF NOT EXISTS {self.schema};", "", 1)
             cur.execute(sql)
 
     # --- listings -----------------------------------------------------------------------
@@ -305,6 +315,13 @@ class DotaStore:
                         html_gz = EXCLUDED.html_gz, fetched_at = now()
                 """), (s.url, s.series_id, psycopg2.Binary(gzip.compress(html.encode("utf-8")))))
 
+    def prune_raw_pages(self, keep_days: int = RAW_PAGES_KEEP_DAYS) -> int:
+        """Delete archived pages older than ``keep_days`` (the parsed data stays). Returns rows deleted."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(self._q("DELETE FROM {s}.raw_pages WHERE fetched_at < now() - %s * interval '1 day'"),
+                        (keep_days,))
+            return cur.rowcount
+
     # --- ranking / event / team ---------------------------------------------------------
 
     def save_ranking(self, teams: list[RankedTeam], on: date) -> int:
@@ -377,7 +394,8 @@ class DotaStore:
 
         Due: listed finished but not stored finished with a game; listed live; stored live
         (or started and not finished). A finished series stored without games is rechecked for
-        ZERO_GAME_RECHECK after it ended. Series that failed ``max_attempts`` times are skipped,
+        ZERO_GAME_RECHECK after it ended, and one with a game that has no player lines (DLTV had not
+        parsed it yet) every MISSING_STATS_EVERY for MISSING_STATS_RECHECK. Series that failed ``max_attempts`` times are skipped,
         except for one more try every GIVEN_UP_RETRY while they are less than GIVEN_UP_RETRY_FOR
         old - so a parser fix or a page DLTV repaired later is picked up without manual SQL."""
         sql = self._q(f"""
@@ -389,7 +407,13 @@ class DotaStore:
                   AND (s.series_id IS NULL OR s.status <> 'finished'
                        OR (NOT EXISTS (SELECT 1 FROM {{s}}.games g WHERE g.series_id = s.series_id)
                            AND COALESCE(s.ended_at, l.ended_at, s.scraped_at)
-                               > now() - interval '{ZERO_GAME_RECHECK}'))
+                               > now() - interval '{ZERO_GAME_RECHECK}')
+                       OR (EXISTS (SELECT 1 FROM {{s}}.games g WHERE g.series_id = s.series_id
+                                     AND NOT EXISTS (SELECT 1 FROM {{s}}.game_players p
+                                                     WHERE p.map_id = g.map_id))
+                           AND COALESCE(s.ended_at, l.ended_at, s.scraped_at)
+                               > now() - interval '{MISSING_STATS_RECHECK}'
+                           AND s.scraped_at < now() - interval '{MISSING_STATS_EVERY}'))
                 UNION ALL
                 SELECT l.series_id, l.url, 1, l.last_seen
                 FROM {{s}}.listed_matches l

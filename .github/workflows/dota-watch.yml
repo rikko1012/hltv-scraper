@@ -116,7 +116,19 @@ jobs:
         run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
 
       - name: Create or update the tables
-        run: dota-collector init-db
+        # Shared database (DOTA_DB_DSN points into the HLTV database with its own login): when the
+        # Dota login cannot open its schema - the first run, before the login exists, or after an
+        # HLTV restore recreated the schema as the HLTV user - dota.db_setup creates or repairs the
+        # login and schema through the HLTV connection, then the tables are made. The HLTV
+        # connection is used for that only, in this one step; Dota never writes through it.
+        env:
+          ADMIN_DSN: ${{ secrets.HLTV_DB_DSN }}
+        run: |
+          dota-collector init-db && exit 0
+          if [ "$MODE" != external ] || [ -z "$ADMIN_DSN" ]; then exit 1; fi
+          echo "::warning::The Dota login cannot open its schema - creating or repairing it (python -m dota.db_setup)"
+          python -m dota.db_setup
+          dota-collector init-db
 
       - name: Backfill
         if: inputs.pages != '' && inputs.pages != '0'

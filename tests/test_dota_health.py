@@ -53,7 +53,7 @@ def healthy(store, now):
 
 
 EXPECTED_CHECKS = {"stale_update", "stale_listing", "failed_series", "given_up_series", "due_backlog",
-                   "game_player_count", "zero_game_series", "draft_null_hero", "stale_ranking",
+                   "game_player_count", "games_without_stats", "zero_game_series", "draft_null_hero", "stale_ranking",
                    "stuck_upcoming"}
 
 
@@ -213,3 +213,20 @@ def test_a_series_given_up_long_ago_is_no_longer_an_error(store):
     # the daily retry failed again (attempts past the limit): still only a warning
     store.mark_failure(10, "KeyError: page")
     assert bad(health.health_check(store, now=datetime.now(UTC))) == {"given_up_series": 1}
+
+
+def test_game_without_player_lines_is_a_late_warning_not_an_error(store):
+    """DLTV sometimes never parses a game's scoreboard (series 429159 game 2, 2026-12-01): its
+    map_results are empty, so the game is stored without player lines. That is the source, not
+    a fault: no error, and a warning only once the recheck window has passed."""
+    now = datetime.now(UTC)
+    healthy(store, now)
+    s = make_series(40, games=2)
+    g1, g2 = s.games
+    store.save_series(replace(s, games=(g1, replace(g2, players=()))))
+    report = by_check(health.health_check(store, now=now))
+    assert report["game_player_count"]["ok"] and report["games_without_stats"]["ok"]
+    assert report["games_without_stats"]["severity"] == "warning"
+    later = by_check(health.health_check(store, now=now + timedelta(days=4)))
+    assert later["game_player_count"]["ok"]
+    assert not later["games_without_stats"]["ok"] and later["games_without_stats"]["count"] == 1

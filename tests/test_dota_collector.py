@@ -27,6 +27,12 @@ def dota(name):
     return load(f"dota/{name}.html")
 
 
+@pytest.fixture(autouse=True)
+def no_block_cooldown(monkeypatch):
+    """The 90 s pause before a fresh browser after DLTV's bot check is not waited in tests."""
+    monkeypatch.setattr(collector, "BLOCK_COOLDOWN", 0.0)
+
+
 def site():
     return {
         MATCHES: dota("matches"),
@@ -289,6 +295,53 @@ def test_update_stops_on_bot_check_without_using_up_attempts():
     summary = collector.update(store, lambda: BlockingFetcher(site()), retries=2, retry_wait=0)
     assert summary["blocked"] and summary["scraped"] == 0
     assert store.failures == {}  # not the page's fault
+
+
+class TiredSessionFetcher(FakeFetcher):
+    """DLTV flags a browser after many pages; a fresh browser goes through (runner, 2026-12-01)."""
+
+    def __init__(self, pages, blocked):
+        super().__init__(pages)
+        self.blocked = blocked
+
+    def get(self, url, wait_for=None):
+        if self.blocked:
+            self.requested.append(url)
+            raise BlockedError("DLTV bot check on " + url)
+        return super().get(url, wait_for)
+
+
+def test_bot_check_mid_cycle_cools_down_and_goes_on_with_a_fresh_browser():
+    store = ListingStore({S1, S2})
+    made = []
+
+    def factory():
+        # the listing browser and the first series browser are fine until the first series page
+        f = TiredSessionFetcher(site(), blocked=len(made) == 1)
+        made.append(f)
+        return f
+
+    slept = []
+    summary = collector.update(store, factory, retries=0, retry_wait=0, sleep=slept.append)
+    assert summary["scraped"] == 2 and not summary.get("blocked")
+    assert slept.count(collector.BLOCK_COOLDOWN) == 1  # one pause, then a new browser
+    assert store.failures == {}
+
+
+def test_bot_check_on_every_fresh_browser_ends_the_cycle_as_blocked():
+    store = ListingStore({S1, S2})
+    made = []
+
+    def factory():
+        f = TiredSessionFetcher(site(), blocked=len(made) >= 1)
+        made.append(f)
+        return f
+
+    slept = []
+    summary = collector.update(store, factory, retries=0, retry_wait=0, sleep=slept.append)
+    assert summary["blocked"] and summary["scraped"] == 0
+    assert slept.count(collector.BLOCK_COOLDOWN) == collector.BLOCK_COOLDOWNS
+    assert store.failures == {}
 
 
 class DyingBrowserFetcher(FakeFetcher):

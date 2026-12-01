@@ -218,6 +218,10 @@ def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock
 _DONE = object()
 
 
+BLOCK_COOLDOWN = 90.0   # seconds before a fresh browser after DLTV's bot check (see _scrape_due)
+BLOCK_COOLDOWNS = 2     # fresh browsers tried per worker and cycle before the cycle counts as blocked
+
+
 def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, workers: int,
                 retries: int, retry_wait: float, sleep: Callable[[float], None],
                 stop: threading.Event | None = None) -> None:
@@ -229,24 +233,46 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
     lock = threading.Lock()
 
     def work(chunk):
+        # DLTV flags a browser session after a long run of pages (GitHub runner, 2026-12-01: about
+        # 60 series pages in 8 minutes, then every backend got the bot check) while a fresh browser
+        # a minute later goes straight through. So a block closes the browser, waits
+        # BLOCK_COOLDOWN and goes on with a new one; only BLOCK_COOLDOWNS blocks in a row end the
+        # cycle as blocked.
+        pending = list(chunk)
+        cooldowns = 0
         try:
-            with fetcher_factory() as fetcher:
-                for sid, url in chunk:
-                    if blocked.is_set() or (stop is not None and stop.is_set()):
-                        break
-                    try:
-                        series, html = _scrape_with_retries(fetcher, url, heroes, lock, retries,
-                                                            retry_wait, sleep, stop)
-                        results.put((sid, url, series, html, None))
-                    except _Stopped as e:
-                        results.put((sid, url, None, None, e))
-                        break
-                    except BlockedError as e:
-                        blocked.set()
-                        results.put((sid, url, None, None, e))
-                        break
-                    except Exception as e:
-                        results.put((sid, url, None, None, e))
+            while pending:
+                if blocked.is_set() or (stop is not None and stop.is_set()):
+                    return
+                cool_down = False
+                with fetcher_factory() as fetcher:
+                    while pending:
+                        if blocked.is_set() or (stop is not None and stop.is_set()):
+                            return
+                        sid, url = pending[0]
+                        try:
+                            series, html = _scrape_with_retries(fetcher, url, heroes, lock, retries,
+                                                                retry_wait, sleep, stop)
+                            results.put((sid, url, series, html, None))
+                            cooldowns = 0
+                        except _Stopped as e:
+                            results.put((sid, url, None, None, e))
+                            return
+                        except BlockedError as e:
+                            if cooldowns >= BLOCK_COOLDOWNS:
+                                blocked.set()
+                                results.put((sid, url, None, None, e))
+                                return
+                            cooldowns += 1
+                            log.warning("DLTV bot check on %s - closing the browser, trying a fresh one "
+                                        "in %.0f s (%d/%d)", url, BLOCK_COOLDOWN, cooldowns, BLOCK_COOLDOWNS)
+                            cool_down = True
+                            break
+                        except Exception as e:
+                            results.put((sid, url, None, None, e))
+                        pending.pop(0)
+                if cool_down:
+                    sleep(BLOCK_COOLDOWN)
         except Exception as e:  # the fetcher itself could not start (missing package, ...)
             results.put((None, None, None, None, e))
         finally:
@@ -344,6 +370,17 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
         summary["stopped"] = True
     elif due:
         _scrape_due(store, fetcher_factory, due, summary, heroes, workers, retries, retry_wait, sleep, stop)
+    prune = getattr(store, "prune_raw_pages", None)
+    if prune is not None:  # bounded archive: the database may be shared with HLTV
+        try:
+            pruned = prune()
+            if pruned:
+                log.info("pruned %d archived pages older than the keep window", pruned)
+        except Exception as e:  # housekeeping only; never fails the cycle
+            log.warning("could not prune archived pages: %s", e)
+            rollback = getattr(getattr(store, "con", None), "rollback", None)
+            if rollback:
+                rollback()
     _record_cycle(store, summary)
     return summary
 

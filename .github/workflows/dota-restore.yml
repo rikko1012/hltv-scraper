@@ -55,10 +55,27 @@ jobs:
           case "$tag" in dota-backup-*) ;; *) echo "::error::$tag is not a Dota backup (dota-backup-*)"; exit 1;; esac
           echo "Restoring $tag"
           gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'dota.dump'
-          # Drop the whole schema and restore in one transaction: `pg_restore --clean` cannot drop
-          # a schema holding objects the backup lacks (a table a newer init-db added), and a
-          # restore that fails part-way must leave the old schema untouched. The next dota-watch
-          # run's init-db adds anything newer than the backup.
-          { echo 'DROP SCHEMA IF EXISTS dota CASCADE;'; pg_restore --no-owner --no-acl -f - dota.dump; } \
-            | psql "$DOTA_DB_DSN" -q -v ON_ERROR_STOP=1 --single-transaction -f -
+          # Empty the schema and restore everything but the schema itself, in one transaction:
+          # `pg_restore --clean` cannot drop objects the backup lacks (a table a newer init-db
+          # added), a restore that fails part-way must leave the old data untouched, and in the
+          # database shared with HLTV the Dota login owns the `dota` schema but may not create one
+          # (dota.db_setup made it). The next dota-watch run's init-db adds anything newer.
+          pg_restore -l dota.dump | grep -v ' SCHEMA - dota ' > restore.list
+          {
+            echo "DO \$\$ DECLARE r record; BEGIN
+              FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                       WHERE n.nspname = 'dota' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+                         AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i'))
+              LOOP
+                EXECUTE format(CASE r.relkind WHEN 'v' THEN 'DROP VIEW IF EXISTS dota.%I CASCADE'
+                                              WHEN 'm' THEN 'DROP MATERIALIZED VIEW IF EXISTS dota.%I CASCADE'
+                                              WHEN 'S' THEN 'DROP SEQUENCE IF EXISTS dota.%I CASCADE'
+                                              ELSE 'DROP TABLE IF EXISTS dota.%I CASCADE' END, r.relname);
+              END LOOP; END \$\$;"
+            # only when it is missing (own database): CREATE SCHEMA IF NOT EXISTS needs a right the
+            # Dota login lacks in the shared database even when the schema exists
+            echo "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'dota')
+              THEN CREATE SCHEMA dota; END IF; END \$\$;"
+            pg_restore --no-owner --no-acl -L restore.list -f - dota.dump
+          } | psql "$DOTA_DB_DSN" -q -v ON_ERROR_STOP=1 --single-transaction -f -
           psql "$DOTA_DB_DSN" -c "SELECT count(*) AS series FROM dota.series" -c "SELECT count(*) AS games FROM dota.games"

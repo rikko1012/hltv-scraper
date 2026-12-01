@@ -1,5 +1,6 @@
 """dota.store: own schema, idempotent saves, listing transitions, due-series bookkeeping."""
 
+from dataclasses import replace
 import gzip
 import os
 import uuid
@@ -215,6 +216,18 @@ def test_due_series(store):
         cur.execute("UPDATE series SET ended_at = now() - interval '3 days' WHERE series_id = 1")
     assert 1 not in [d[0] for d in store.due_series()]
 
+    # a game DLTV has no player lines for: fetched again every 6 hours for 3 days
+    s5 = make_series(series_id=5)
+    store.save_listing([listed(5, "finished", NOW - timedelta(hours=1), (2, 0))])
+    store.save_series(replace(s5, games=(s5.games[0], replace(s5.games[1], players=()))))
+    assert 5 not in [d[0] for d in store.due_series()]  # just fetched
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE series SET scraped_at = now() - interval '7 hours' WHERE series_id = 5")
+    assert 5 in [d[0] for d in store.due_series()]
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE series SET ended_at = now() - interval '4 days' WHERE series_id = 5")
+    assert 5 not in [d[0] for d in store.due_series()]
+
 
 def test_failures_and_max_attempts(store):
     store.save_listing([listed(1, "finished", NOW, (2, 0)), listed(2, "finished", NOW, (2, 0))])
@@ -310,3 +323,13 @@ def test_given_up_series_are_retried_once_a_day_while_recent(store):
         cur.execute("UPDATE listed_matches SET ended_at = now() - interval '15 days',"
                     " last_seen = now() - interval '15 days'")
     assert 1 not in [d[0] for d in store.due_series(max_attempts=5)]
+
+
+def test_prune_raw_pages_keeps_recent_pages_only(store):
+    store.save_series(make_series(1), html="<html>one</html>")
+    store.save_series(make_series(2), html="<html>two</html>")
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE raw_pages SET fetched_at = now() - interval '31 days' WHERE series_id = 1")
+    assert store.prune_raw_pages() == 1
+    assert store.frame("SELECT series_id FROM raw_pages")["series_id"].tolist() == [2]
+    assert store.frame("SELECT count(*) AS n FROM series")["n"][0] == 2  # parsed data stays

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .store import LISTING_STATE_KEY, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
+from .store import LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
 
 ERROR = "error"
 WARNING = "warning"
@@ -37,9 +37,15 @@ SQL_CHECKS = [
         WHERE l.status = 'finished' AND st.attempts >= %(max_attempts)s
           AND (s.series_id IS NULL OR s.status <> 'finished')"""),
     (ERROR, "game_player_count",
-     "games stored without exactly 10 player lines",
+     "games stored with some player lines but not exactly 10 (a parser or storage fault)",
      """SELECT count(*) FROM {s}.games g
-        WHERE (SELECT count(*) FROM {s}.game_players p WHERE p.map_id = g.map_id) <> 10"""),
+        WHERE (SELECT count(*) FROM {s}.game_players p WHERE p.map_id = g.map_id) NOT IN (0, 10)"""),
+    (WARNING, "games_without_stats",
+     f"games still without player lines {MISSING_STATS_RECHECK} after the series ended "
+     "(DLTV never published that game's stats; rechecked until then)",
+     f"""SELECT count(*) FROM {{s}}.games g JOIN {{s}}.series s USING (series_id)
+        WHERE NOT EXISTS (SELECT 1 FROM {{s}}.game_players p WHERE p.map_id = g.map_id)
+          AND COALESCE(s.ended_at, s.scraped_at) < %(now)s - interval '{MISSING_STATS_RECHECK}'"""),
     (WARNING, "zero_game_series",
      f"finished series stored without any game, ended more than {ZERO_GAME_RECHECK} ago "
      "(forfeit, or DLTV never filled the maps in)",

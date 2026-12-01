@@ -9,9 +9,10 @@ It sits next to the HLTV scraper but stays separate from it:
 - The code lives in its own package, `dota/`. It imports the HLTV page fetchers
   (`hltv_scraper.browser`) read-only, through `dota/hltv_bridge.py`. Nothing in `hltv_scraper/`
   was changed.
-- It has its own database, named by `DOTA_DB_DSN` (or `--config FILE`). It never reads the HLTV
-  scraper's database settings (`HLTV_DB_DSN`, `DB_HOST`, ...), so HLTV's archive size limit,
-  backups and health checks never see a Dota row (see "Why a separate database" below).
+- It connects with its own login, named by `DOTA_DB_DSN` (or `--config FILE`), and never with the
+  HLTV scraper's database settings (`HLTV_DB_DSN`, `DB_HOST`, ...). The recommended setup is the
+  HLTV database on Render with a separate `dota_writer` login that owns the `dota` schema and has
+  no rights on any HLTV table (see "Sharing the HLTV database" below).
 - Inside that database the tables live in their own Postgres schema, `dota` by default. Even
   when pointed at a shared server, the collector never creates, changes or drops anything in
   `public`, and it never runs HLTV's `init-db`.
@@ -205,8 +206,9 @@ live check) runs on whatever branch was pushed, so a fix can be tried before mer
 
 ### Where the data lives
 
-- **`DOTA_DB_DSN` repository secret set** (optional): that PostgreSQL holds the `dota` schema.
-  Use a database of its own, not the HLTV one. `dota-backup.yml` makes the daily backups.
+- **`DOTA_DB_DSN` repository secret set** (recommended): that PostgreSQL holds the `dota` schema,
+  normally the HLTV database on Render with its own `dota_writer` login (see "Sharing the HLTV
+  database"). `dota-backup.yml` makes the daily backups of the `dota` schema.
 - **No secret (repo mode)**: each scan starts the runner's own PostgreSQL
   (`bash scripts/local-postgres.sh dota`, `host=localhost dbname=dota user=postgres`), restores
   `dota.dump` from the `dota-data` branch (`pg_restore --no-owner --clean --if-exists`), runs the
@@ -260,15 +262,56 @@ unless you mean to: each keeps its own copy. To have both, point the `DOTA_DB_DS
 server's database (reachable from GitHub) and let the workflows only check and back it up, or
 disable `dota-watch.yml`.
 
-### Why a separate database
+### Sharing the HLTV database
 
-The HLTV scraper's database is measured and copied as a whole: HLTV stops archiving raw pages
-once `pg_database_size()` of the whole database passes `HLTV_ARCHIVE_LIMIT_GB` (its health check
-alerts on the same number), and HLTV's watch, backup and restore workflows `pg_dump` /
-`pg_restore` the whole database. Dota rows in it would eat into HLTV's size budget, make HLTV's
-dumps bigger and slower, and be rolled back by an HLTV restore. With its
-own database (and its own dumps of only the `dota` schema), Dota can grow, break or be restored
-without HLTV noticing.
+Dota lives in the same Render PostgreSQL as the HLTV data, in its own `dota` schema, under its
+own login. To turn it on, add one repository secret:
+
+```
+DOTA_DB_DSN = postgresql://dota_writer:<a new password>@<the HLTV Render host>:5432/<the HLTV database name>
+```
+
+Use the host, port and database name of the existing `HLTV_DB_DSN`, a new user name (such as
+`dota_writer`) and a new password. Nothing has to be created by hand: the next `dota-watch` run
+finds that the login cannot open its schema, runs `python -m dota.db_setup` once through the HLTV
+connection (in that one step only) and goes on. The setup:
+
+- creates the login, or resets its password to the one in the secret;
+- makes it the owner of the `dota` schema, and of nothing else. It has no rights on any HLTV
+  table and cannot create anything in `public`. The setup warns if `PUBLIC` grants would still
+  let it reach a table outside `dota`;
+- caps it at 4 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
+  timeout, so a stuck Dota run can never hold locks or connections the HLTV scraper needs;
+- makes the HLTV user a member of the Dota role. That is what keeps HLTV's workflows working
+  unchanged: its daily backup `pg_dump`s the whole database and its restore `pg_restore`s the
+  whole database, both as the HLTV user, and both need to read and replace the `dota` schema.
+
+What sharing means for HLTV, all checked against a rehearsal with non-superuser roles:
+
+- **Backups.** HLTV's daily backup now also contains the `dota` schema. Its
+  `--exclude-table-data=raw_pages` only matches HLTV's own table, so Dota's page archive is in
+  the dump too. That is why Dota keeps only the last 30 days of pages (`RAW_PAGES_KEEP_DAYS`,
+  pruned every cycle): around 100 MB at most.
+- **Archive limit.** HLTV stops archiving its own pages once `pg_database_size()` of the whole
+  database passes `HLTV_ARCHIVE_LIMIT_GB` (12 GB by default). Dota's data counts toward that, but
+  at its size (a few MB per day of parsed data plus the bounded page archive) it moves the
+  database from 3.8 GB toward the limit only slowly; `dota-collector check` and the Render
+  dashboard show the growth.
+- **An HLTV restore** puts the `dota` schema back as it was in that HLTV backup, owned by the
+  HLTV user. The next `dota-watch` run notices the login lost access, runs the setup again
+  (which hands the schema back) and carries on; series scraped since that backup are fetched
+  again as they come up.
+- **Load.** One connection, one series page at a time, at most 100 series pages per run, every
+  2 hours.
+
+`dota-backup.yml` and `dota-restore.yml` dump and restore only the `dota` schema, as the Dota
+login, so they never touch HLTV data.
+
+To run the setup by hand (for example from your own computer):
+
+```
+ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m dota.db_setup
+```
 
 ## Database layout (schema `dota`)
 

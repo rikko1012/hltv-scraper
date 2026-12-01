@@ -45,7 +45,19 @@ def test_all_dota_workflows_exist():
 
 @pytest.mark.parametrize("path", DOTA, ids=ids)
 def test_never_uses_the_hltv_database(path):
+    """The HLTV connection appears in one place only: the dota-watch step that creates or repairs
+    the Dota login in a shared database (dota.db_setup), as ADMIN_DSN of that step alone."""
     text = path.read_text(encoding="utf-8")
+    if path.name == "dota-watch.yml":
+        assert text.count("HLTV_DB_DSN") == 1
+        doc = load(path)
+        job = doc["jobs"]["scan"]
+        assert "HLTV_DB_DSN" not in str(doc.get("env")) and "HLTV_DB_DSN" not in str(job.get("env"))
+        users = [st for st in job["steps"] if "HLTV_DB_DSN" in str(st)]
+        assert len(users) == 1 and users[0]["env"] == {"ADMIN_DSN": "${{ secrets.HLTV_DB_DSN }}"}
+        assert "python -m dota.db_setup" in users[0]["run"]
+        assert "$MODE\" != external" in users[0]["run"] or 'MODE" != external' in users[0]["run"]
+        text = text.replace("HLTV_DB_DSN", "")
     assert "HLTV_DB_DSN" not in text
     assert not re.search(r"\bDB_(HOST|PORT|NAME|USER|PASSWORD)\b", text)
     assert "hltv-scraper " not in text  # no HLTV commands (init-db, export, ...)
@@ -206,7 +218,12 @@ def test_backup_and_restore_need_the_dota_secret():
     assert "--latest=false" in text  # never takes "Latest release" from HLTV's backups
     assert "bash dota/alert.sh open dotascan" in text  # independent freshness check
     restore = (WORKFLOWS / "dota-restore.yml").read_text(encoding="utf-8")
-    assert "DROP SCHEMA IF EXISTS dota CASCADE" in restore and "--single-transaction" in restore
+    # in the database shared with HLTV the Dota login owns the schema but may not create one:
+    # the restore empties it and restores everything but the schema entry, in one transaction
+    code = "\n".join(line for line in restore.splitlines() if not line.lstrip().startswith("#"))
+    assert "DROP SCHEMA" not in code and "CREATE SCHEMA IF NOT EXISTS" not in code
+    assert "grep -v ' SCHEMA - dota '" in restore and "-L restore.list" in restore
+    assert "--single-transaction" in restore and "ON_ERROR_STOP=1" in restore
 
 
 def test_compose_names_are_all_dota_prefixed():
