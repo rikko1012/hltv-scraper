@@ -23,12 +23,14 @@ dev = ["pytest>=7", "pyyaml>=6"]
 
 [project.scripts]
 hltv-scraper = "hltv_scraper.cli:main"
+dota-collector = "dota.collector:main"
 
 [tool.setuptools.packages.find]
-include = ["hltv_scraper*"]
+include = ["hltv_scraper*", "dota*"]
 
 [tool.setuptools.package-data]
 hltv_scraper = ["queries/*.sql", "schema.sql"]
+dota = ["schema.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

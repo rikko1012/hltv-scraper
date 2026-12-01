@@ -1,0 +1,797 @@
+"""Dota 2 collector for dltv.org: ``dota-collector <command>`` (or ``python -m dota``).
+
+Mirrors the hltv-scraper CLI: the same browser flags (through dota.hltv_bridge, which reuses the
+HLTV fetchers unchanged) and the same database settings, but every table lives in its own
+Postgres schema (default ``dota``) so nothing set up for HLTV is touched.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import queue
+import re
+import sys
+import threading
+import time
+from dataclasses import asdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+from urllib.parse import urljoin, urlparse
+
+from . import dltv
+from .hltv_bridge import BlockedError, add_browser_args, options_from_args
+from .hltv_bridge import fetcher_factory as _bridge_factory
+from .models import BASE_URL, Heroes, ListedMatch, RankedTeam, Series
+
+log = logging.getLogger("dota")
+
+RANKING_URL = f"{BASE_URL}/ranking"
+RANKING_STATE_KEY = "ranking_scraped_at"
+
+BLOCKED_HINT = (
+    "DLTV's bot check ('Checking your browser...') was not passed. The collector never solves it: "
+    "try --browser scrapling, --cookies FILE with dltv.org cookies exported from your own browser "
+    "after passing the check, a proxy (--proxies FILE), --headful, or another --browser backend"
+)
+
+
+# --------------------------------------------------------------------------- urls
+
+
+def event_url(slug_or_url: str) -> str:
+    return _page_url(slug_or_url, "events")
+
+
+def team_url(slug_or_url: str) -> str:
+    return _page_url(slug_or_url, "teams")
+
+
+def _page_url(value: str, kind: str) -> str:
+    """A slug ("aurora") or a full/relative URL, as an absolute dltv.org URL."""
+    value = value.strip()
+    if value.startswith(("http://", "https://")):
+        return value
+    if value.startswith("/"):
+        return urljoin(BASE_URL + "/", value)
+    return f"{BASE_URL}/{kind}/{value.strip('/')}"
+
+
+def series_page_url(value) -> str:
+    """A series id (int or "429156") or a match URL, as an absolute series page URL."""
+    text = str(value).strip()
+    if text.isdigit():
+        return dltv.series_url(int(text))
+    if text.startswith(("http://", "https://")):
+        return text
+    if text.startswith("/"):
+        return urljoin(BASE_URL + "/", text)
+    sid = dltv.series_id_from_url(text)
+    if sid is None:
+        raise ValueError(f"not a DLTV series id or match URL: {value!r}")
+    return dltv.series_url(sid)
+
+
+# --------------------------------------------------------------------------- scraping
+
+
+def _next_results_url(html: str, page: int) -> str | None:
+    """DLTV ignores ?page=N and pages results by date ("Go to <day>" -> /results/YYYY-MM-DD),
+    so follow that link; ?page=N is only a fallback should the link helper be missing."""
+    next_page = getattr(dltv, "next_page_url", None)
+    if next_page is not None:
+        return next_page(html)
+    return dltv.results_url(page + 1) if dltv.has_next_page(html) else None
+
+
+def collect_results(fetcher, pages: int = 1, known: set[int] | None = None) -> list[ListedMatch]:
+    """Finished series from up to ``pages`` result pages, newest first.
+
+    Stops early when a page adds nothing new: nothing not seen on an earlier page (DLTV can
+    serve the same page twice) and nothing outside ``known`` (series already stored)."""
+    known = known or set()
+    out: dict[int, ListedMatch] = {}
+    url: str | None = dltv.results_url(1)
+    for page in range(1, max(pages, 0) + 1):
+        if url is None:
+            break
+        html = fetcher.get(url)
+        rows = dltv.parse_listing(html)
+        new = [m for m in rows if m.series_id not in out and m.series_id not in known]
+        for m in rows:
+            out.setdefault(m.series_id, m)
+        log.info("results page %d: %d rows, %d new", page, len(rows), len(new))
+        if not new:
+            break
+        url = _next_results_url(html, page)
+    return list(out.values())
+
+
+def collect_listings(fetcher, pages: int = 3, known: set[int] | None = None) -> list[ListedMatch]:
+    """Live + upcoming (/matches) and finished (/results, up to ``pages`` pages) series.
+
+    One row per series; a finished row wins over a live one (the series just ended)."""
+    rows: dict[int, ListedMatch] = {}
+    upcoming = dltv.parse_listing(fetcher.get(dltv.matches_url()))
+    for m in upcoming:
+        rows[m.series_id] = m
+    log.info("matches: %d live/upcoming", len(upcoming))
+    if pages > 0:
+        for m in collect_results(fetcher, pages, known):
+            rows[m.series_id] = m
+    return list(rows.values())
+
+
+def scrape_series(fetcher, url, heroes: Heroes | None = None) -> tuple[Series, str]:
+    """Fetch and parse one series page; returns the series and the raw HTML (for archiving)."""
+    url = series_page_url(url)
+    html = fetcher.get(url)
+    return dltv.parse_series(html, url=url, heroes=heroes), html
+
+
+def scrape_ranking(fetcher) -> tuple[list[RankedTeam], date]:
+    """The DLTV world ranking and the week it is for (today, UTC, if the page does not say)."""
+    html = fetcher.get(RANKING_URL)
+    return dltv.parse_ranking(html), _ranking_date(html) or datetime.now(timezone.utc).date()
+
+
+def _ranking_date(html: str) -> date | None:
+    m = re.search(r'calendar__head-date.{0,400}?data-datetime-source="(\d{4}-\d{2}-\d{2})', html, re.S)
+    try:
+        return date.fromisoformat(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+# --------------------------------------------------------------------------- update
+
+
+def _merge_heroes(target: Heroes, html: str) -> None:
+    """Grow the run's hero table from any page; best effort (names only help draft output)."""
+    try:
+        found = dltv.parse_heroes(html)
+    except Exception as e:
+        log.debug("no hero table: %s", e)
+        return
+    for k, v in found.by_dltv_id.items():
+        target.by_dltv_id.setdefault(k, v)
+    for k, v in found.by_steam_id.items():
+        target.by_steam_id.setdefault(k, v)
+
+
+def _ranking_due(store, every_hours: float, now: datetime) -> bool:
+    if not every_hours or every_hours <= 0:
+        return False
+    get_state = getattr(store, "get_state", None)
+    last = get_state(RANKING_STATE_KEY) if get_state else None
+    if not last:
+        return True
+    try:
+        then = datetime.fromisoformat(last)
+    except ValueError:
+        return True
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return now - then >= timedelta(hours=every_hours)
+
+
+class _Stopped(Exception):
+    """A fetch failed after a stop was requested. A terminal Ctrl+C also kills the browser
+    (same process group), so such errors say nothing about the page: no retry, no attempt used."""
+
+
+def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock,
+                         retries: int, retry_wait: float, sleep: Callable[[float], None],
+                         stop: threading.Event | None = None):
+    """A bot-check block is not retried here (the backend has already given up on it)."""
+    for attempt in range(retries + 1):
+        with lock:  # parse_series copies the table; never while another thread grows it
+            snapshot = Heroes(dict(heroes.by_dltv_id), dict(heroes.by_steam_id))
+        try:
+            series, html = scrape_series(fetcher, url, snapshot)
+            with lock:
+                _merge_heroes(heroes, html)
+            return series, html
+        except BlockedError:
+            raise
+        except Exception as e:
+            if stop is not None and stop.is_set():
+                raise _Stopped(f"{type(e).__name__}: {e}") from e
+            if attempt >= retries:
+                raise
+            wait = retry_wait * (attempt + 1)
+            log.warning("%s: %s - retrying in %.0fs (%d/%d)", url, e, wait, attempt + 1, retries)
+            sleep(wait)
+            if stop is not None and stop.is_set():
+                raise _Stopped(f"stopped while waiting to retry after {type(e).__name__}: {e}") from e
+
+
+_DONE = object()
+
+
+def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, workers: int,
+                retries: int, retry_wait: float, sleep: Callable[[float], None],
+                stop: threading.Event | None = None) -> None:
+    """Fetch/parse in ``workers`` threads (one fetcher each); every database write stays on
+    this thread, because the store's single connection is not meant to be shared."""
+    workers = max(1, min(workers, len(due)))
+    results: queue.Queue = queue.Queue()
+    blocked = threading.Event()
+    lock = threading.Lock()
+
+    def work(chunk):
+        try:
+            with fetcher_factory() as fetcher:
+                for sid, url in chunk:
+                    if blocked.is_set() or (stop is not None and stop.is_set()):
+                        break
+                    try:
+                        series, html = _scrape_with_retries(fetcher, url, heroes, lock, retries,
+                                                            retry_wait, sleep, stop)
+                        results.put((sid, url, series, html, None))
+                    except _Stopped as e:
+                        results.put((sid, url, None, None, e))
+                        break
+                    except BlockedError as e:
+                        blocked.set()
+                        results.put((sid, url, None, None, e))
+                        break
+                    except Exception as e:
+                        results.put((sid, url, None, None, e))
+        except Exception as e:  # the fetcher itself could not start (missing package, ...)
+            results.put((None, None, None, None, e))
+        finally:
+            results.put(_DONE)
+
+    threads = [threading.Thread(target=work, args=(due[i::workers],), daemon=True) for i in range(workers)]
+    for t in threads:
+        t.start()
+    fatal: Exception | None = None
+    done = 0
+    while done < len(threads):
+        item = results.get()
+        if item is _DONE:
+            done += 1
+            continue
+        sid, url, series, html, error = item
+        if sid is None:
+            fatal = fatal or error
+            continue
+        if isinstance(error, BlockedError):
+            summary["blocked"] = str(error)  # not the page's fault: attempts are not used up
+            continue
+        if isinstance(error, _Stopped):
+            summary["stopped"] = True
+            log.info("series %s not finished: stop requested (%s)", sid, error)
+            continue
+        if error is None:
+            try:
+                store.save_series(series, html)
+                store.mark_success(sid)
+                summary["scraped"] += 1
+                summary["finished"] += int(series.finished)
+                log.info("series %s: %s %s-%s %s [%s, %d games]", sid, series.team1.name,
+                         series.score1, series.score2, series.team2.name, series.status, len(series.games))
+                continue
+            except Exception as e:
+                error = e
+                rollback = getattr(getattr(store, "con", None), "rollback", None)
+                if rollback:
+                    rollback()
+        message = f"{type(error).__name__}: {error}"
+        log.error("series %s (%s) failed: %s", sid, url, message)
+        summary["failed"][sid] = message
+        store.mark_failure(sid, message)
+    for t in threads:
+        t.join()
+    if fatal is not None and not summary["scraped"]:
+        raise fatal
+
+
+def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
+           ranking_every_hours: float = 24, *, workers: int = 1, retries: int = 2,
+           retry_wait: float = 10.0, max_attempts: int = 5, now: datetime | None = None,
+           sleep: Callable[[float], None] | None = None,
+           stop: threading.Event | None = None) -> dict:
+    """One collection cycle.
+
+    1. /matches and /results (until a results page has nothing new) -> listed_matches;
+    2. the ranking, when the last one is older than ``ranking_every_hours`` (0 = never);
+    3. every due series page (finished but not stored finished, or live) -> series tables,
+       retried ``retries`` times with backoff; failures count towards ``max_attempts``.
+
+    Setting ``stop`` (watch's Ctrl+C) starts no further series and does not count errors raised
+    after it as failures.
+
+    Returns a summary dict; ``blocked`` is set when DLTV's bot check stopped the run, ``stopped``
+    when ``stop`` cut the series phase short."""
+    now = now or datetime.now(timezone.utc)
+    sleep = sleep or time.sleep
+    summary: dict = {"listed": 0, "saved_listing": 0, "due": 0, "scraped": 0, "finished": 0,
+                     "failed": {}, "ranking": None, "blocked": None,
+                     "stopped": False}
+    heroes = Heroes()
+    with fetcher_factory() as fetcher:
+        known = store.stored_finished_ids()
+        listed = collect_listings(fetcher, pages, known=known)
+        summary["listed"] = len(listed)
+        summary["saved_listing"] = store.save_listing(listed)
+        if _ranking_due(store, ranking_every_hours, now):
+            try:
+                teams, on = scrape_ranking(fetcher)
+                summary["ranking"] = store.save_ranking(teams, on)
+                if hasattr(store, "set_state"):
+                    store.set_state(RANKING_STATE_KEY, now.isoformat())
+            except BlockedError:
+                raise
+            except Exception as e:  # the ranking is a side dish: never lose the cycle over it
+                log.error("ranking failed: %s", e)
+
+    due = store.due_series(limit=limit, max_attempts=max_attempts)
+    summary["due"] = len(due)
+    log.info("%d listed, %d series due", summary["listed"], len(due))
+    if due and stop is not None and stop.is_set():
+        summary["stopped"] = True
+    elif due:
+        _scrape_due(store, fetcher_factory, due, summary, heroes, workers, retries, retry_wait, sleep, stop)
+    return summary
+
+
+def watch(store, fetcher_factory, interval: float = 300, cycles: int | None = None,
+          duration: float | None = None, stop: threading.Event | None = None,
+          **update_kwargs) -> tuple[int, int]:
+    """Run ``update`` every ``interval`` seconds until ``stop`` is set, ``cycles`` ran or
+    ``duration`` seconds passed. A failing cycle is logged and the loop goes on.
+    Returns (cycles run, cycles failed)."""
+    stop = stop or threading.Event()
+    started = time.monotonic()
+    ran = failed = 0
+    while not stop.is_set():
+        ran += 1
+        try:
+            summary = update(store, fetcher_factory, stop=stop, **update_kwargs)
+            if summary.get("blocked"):
+                failed += 1
+                log.error("cycle %d: %s (%s)", ran, BLOCKED_HINT, summary["blocked"])
+            else:
+                log.info("cycle %d: %s", ran, _summary_line(summary))
+        except BlockedError as e:
+            failed += 1
+            log.error("cycle %d: %s (%s)", ran, BLOCKED_HINT, e)
+        except Exception as e:
+            failed += 1
+            log.exception("cycle %d failed: %s", ran, e)
+        if cycles is not None and ran >= cycles:
+            break
+        if duration is not None and time.monotonic() - started + interval > duration:
+            break
+        stop.wait(interval)
+    return ran, failed
+
+
+def _summary_line(s: dict) -> str:
+    return (f"listed {s['listed']}, due {s['due']}, scraped {s['scraped']} "
+            f"({s['finished']} finished), failed {len(s['failed'])}"
+            + (f", ranking {s['ranking']} teams" if s.get("ranking") else ""))
+
+
+# --------------------------------------------------------------------------- CLI helpers
+
+
+def _factory(args) -> Callable[[], object]:
+    return _bridge_factory(options_from_args(args))
+
+
+def _store(args):
+    from .store import DotaStore
+
+    return DotaStore.from_config(args.config, schema=args.schema)
+
+
+def _write(df, output: str | None) -> None:
+    import pandas as pd
+
+    if output:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(output, index=False)
+        log.info("wrote %d rows to %s", len(df), output)
+    else:
+        with pd.option_context("display.max_rows", 500, "display.width", 200):
+            print(df.to_string(index=False) if len(df) else "(nothing)")
+
+
+def _fmt_time(t: datetime | None, tz) -> str:
+    return t.astimezone(tz).strftime("%Y-%m-%d %H:%M") if t else ""
+
+
+def _tz(args):
+    if getattr(args, "tz", None):
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(args.tz)
+    return timezone.utc
+
+
+def _listing_frame(matches: list[ListedMatch], tz, finished: bool):
+    import pandas as pd
+
+    rows = []
+    for m in matches:
+        score = f"{m.score1}-{m.score2}" if m.score1 is not None and m.score2 is not None else ""
+        rows.append({
+            "ended" if finished else "time": "LIVE" if m.status == "live" else _fmt_time(m.time, tz),
+            "match": f"{m.team1} vs {m.team2}",
+            "score": score + (f" (map {m.live_map})" if m.status == "live" and m.live_map else ""),
+            "format": m.format,
+            "stage": m.stage,
+            "event": m.event,
+            "series_id": m.series_id,
+            "url": m.url,
+        })
+    cols = ["ended" if finished else "time", "match", "score", "format", "stage", "event", "series_id", "url"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def _json(obj) -> str:
+    return json.dumps(obj, default=str, indent=2, ensure_ascii=False)
+
+
+def _series_text(s: Series) -> str:
+    lines = [
+        f"{s.series_id}  {s.team1.name} {s.score1 if s.score1 is not None else '-'}"
+        f"-{s.score2 if s.score2 is not None else '-'} {s.team2.name}  [{s.status}"
+        + (f", bo{s.best_of}" if s.best_of else "") + "]",
+        f"  event: {s.event.name}" + (f" - {s.event.stage}" if s.event.stage else ""),
+        f"  start: {_fmt_time(s.started_at, timezone.utc)} UTC" + (
+            f"   end: {_fmt_time(s.ended_at, timezone.utc)} UTC" if s.ended_at else ""),
+        f"  url:   {s.url}",
+    ]
+    names = {s.team1.team_id: s.team1.name, s.team2.team_id: s.team2.name}
+    for g in s.games:
+        mins = f"{g.duration_seconds // 60}:{g.duration_seconds % 60:02d}" if g.duration_seconds else "?"
+        lines.append(
+            f"  game {g.number}: {names.get(g.radiant_team_id, g.radiant_team_id)} (radiant) "
+            f"{g.radiant_kills}-{g.dire_kills} {names.get(g.dire_team_id, g.dire_team_id)} (dire), "
+            f"winner {names.get(g.winner_team_id, g.winner_team_id)}, {mins}"
+            + (f", match {g.steam_match_id}" if g.steam_match_id else ""))
+    if s.odds:
+        lines.append(f"  odds:  {len(s.odds)} lines")
+    return "\n".join(lines)
+
+
+def _save(args, fn) -> None:
+    """Open the store, make sure the dota schema exists, run ``fn(store)``."""
+    with _store(args) as store:
+        store.init_schema()
+        fn(store)
+
+
+# --------------------------------------------------------------------------- commands
+
+
+def cmd_init_db(args) -> int:
+    with _store(args) as store:
+        store.init_schema()
+    log.info("schema %r ready (HLTV tables untouched)", args.schema)
+    return 0
+
+
+def cmd_upcoming(args) -> int:
+    with _factory(args)() as fetcher:
+        matches = dltv.parse_listing(fetcher.get(dltv.matches_url()))
+    tz = _tz(args)
+    if args.event:
+        matches = [m for m in matches if args.event.lower() in (m.event.lower(), m.event_slug.lower())]
+    if args.no_tbd:
+        matches = [m for m in matches if not m.tbd]
+    df = _listing_frame(matches, tz, finished=False)
+    if not args.output:
+        df = df.drop(columns=["url"])
+    log.info("%d live/upcoming series (times in %s)", len(matches), tz)
+    _write(df, args.output)
+    if args.save:
+        _save(args, lambda st: log.info("stored %d listing rows", st.save_listing(matches)))
+    return 0
+
+
+def cmd_results(args) -> int:
+    with _factory(args)() as fetcher:
+        matches = collect_results(fetcher, args.pages)
+    df = _listing_frame(matches, _tz(args), finished=True)
+    if not args.output:
+        df = df.drop(columns=["url"])
+    _write(df, args.output)
+    if args.save:
+        _save(args, lambda st: log.info("stored %d listing rows", st.save_listing(matches)))
+    return 0
+
+
+def cmd_series(args) -> int:
+    scraped: list[tuple[Series, str]] = []
+    failed = 0
+    with _factory(args)() as fetcher:
+        for target in args.series:
+            try:
+                scraped.append(scrape_series(fetcher, target))
+            except BlockedError:
+                raise
+            except Exception as e:
+                log.error("%s: %s", target, e)
+                failed += 1
+    if args.json:
+        data = [asdict(s) for s, _ in scraped]
+        print(_json(data[0] if len(data) == 1 else data))
+    else:
+        for s, _ in scraped:
+            print(_series_text(s))
+    if args.save and scraped:
+        def save(store):
+            for s, html in scraped:
+                store.save_series(s, html if args.archive else None)
+                store.mark_success(s.series_id)
+            log.info("stored %d series", len(scraped))
+        _save(args, save)
+    return 1 if failed else 0
+
+
+def cmd_ranking(args) -> int:
+    import pandas as pd
+
+    with _factory(args)() as fetcher:
+        teams, on = scrape_ranking(fetcher)
+    log.info("DLTV ranking of %s: %d teams", on, len(teams))
+    _write(pd.DataFrame([asdict(t) for t in teams]), args.output)
+    if args.save:
+        _save(args, lambda st: st.save_ranking(teams, on))
+    return 0
+
+
+def cmd_event(args) -> int:
+    with _factory(args)() as fetcher:
+        event = dltv.parse_event(fetcher.get(event_url(args.slug)))
+    if args.json:
+        print(_json(asdict(event)))
+    else:
+        print(f"{event.name} ({event.slug}, id {event.event_id}, tier {event.tier})")
+        print(f"  dates: {event.start_date} - {event.end_date}   prize pool: {event.prize_pool_usd}"
+              f"   location: {event.location}")
+        print(f"  teams ({len(event.teams)}): " + ", ".join(t.name for t in event.teams))
+        print(f"  series: {len(event.series_ids)}")
+    if args.save:
+        _save(args, lambda st: st.save_event(event))
+    return 0
+
+
+def cmd_team(args) -> int:
+    with _factory(args)() as fetcher:
+        page = dltv.parse_team(fetcher.get(team_url(args.slug)))
+    if args.json:
+        print(_json(asdict(page)))
+    else:
+        t = page.team
+        print(f"{t.name} ({t.slug}, id {t.team_id}, {t.country or '?'})")
+        for p in page.roster:
+            print(f"  pos {p.role or '?'}  {p.nickname}" + (f" ({p.full_name})" if p.full_name else "")
+                  + (" [stand-in]" if p.stand_in else ""))
+        print(f"  recent series: {len(page.recent_series_ids)}")
+    if args.save:
+        _save(args, lambda st: st.save_team(page))
+    return 0
+
+
+def _file_name(url: str) -> str:
+    """dltv.org/matches/429156/foo?page=2 -> matches_429156_foo_page-2.html"""
+    u = urlparse(url)
+    name = "_".join(p for p in u.path.split("/") if p) or "index"
+    if u.query:
+        name += "_" + u.query.replace("=", "-").replace("&", "_")
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name)[:150] + ".html"
+
+
+def cmd_fetch(args) -> int:
+    """Save raw pages (parser fixtures / debugging what DLTV really serves)."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    with _factory(args)() as fetcher:
+        for url in args.urls:
+            url = _page_url(url, "matches") if not url.startswith("http") else url
+            try:
+                html = fetcher.get(url)
+            except BlockedError:
+                raise
+            except Exception as e:
+                log.error("%s: %s", url, e)
+                failed += 1
+                continue
+            path = out / _file_name(url)
+            path.write_text(html, encoding="utf-8")
+            log.info("saved %s (%d bytes) -> %s", url, len(html), path)
+    return 1 if failed else 0
+
+
+def _update_kwargs(args) -> dict:
+    return dict(pages=args.pages, limit=args.limit, ranking_every_hours=args.ranking_every,
+                workers=args.workers, retries=args.retries, max_attempts=args.max_attempts)
+
+
+def cmd_update(args) -> int:
+    with _store(args) as store:
+        store.init_schema()
+        summary = update(store, _factory(args), **_update_kwargs(args))
+    print(_summary_line(summary))
+    if summary["blocked"]:
+        log.error("%s (%s)", BLOCKED_HINT, summary["blocked"])
+        return 2
+    return 1 if summary["failed"] and not summary["scraped"] else 0
+
+
+def cmd_watch(args) -> int:
+    import signal
+
+    stop = threading.Event()
+    def on_signal(signum, frame):
+        # First Ctrl+C / docker stop: start no new series and stop after this cycle (the browser
+        # may already be dead, see _Stopped). A second one restores the default and exits now.
+        if stop.is_set():
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            raise KeyboardInterrupt
+        log.info("stopping: no new series, exiting after this cycle (signal again to force)")
+        stop.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, on_signal)
+    with _store(args) as store:
+        store.init_schema()
+        ran, failed = watch(
+            store, _factory(args), interval=args.interval * 60, cycles=1 if args.once else None,
+            duration=args.duration * 60 if args.duration else None, stop=stop, **_update_kwargs(args),
+        )
+    log.info("%d cycles, %d failed", ran, failed)
+    return 1 if ran and failed == ran else 0
+
+
+# --------------------------------------------------------------------------- parser
+
+
+def _common(p: argparse.ArgumentParser, browser: bool = True) -> None:
+    """--config/--schema/-v also after the command; SUPPRESS keeps the global value otherwise."""
+    p.add_argument("--config", default=argparse.SUPPRESS, help="database.ini path (default: as hltv-scraper)")
+    p.add_argument("--schema", default=argparse.SUPPRESS, type=_schema_arg, help="Postgres schema for the Dota tables")
+    p.add_argument("-v", "--verbose", action="store_true", default=argparse.SUPPRESS)
+    if browser:
+        add_browser_args(p)
+
+
+def _update_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--pages", type=int, default=3, help="max result pages per cycle (default 3; stops early "
+                                                        "when a page has nothing new)")
+    p.add_argument("--workers", type=int, default=1, help="parallel browsers for series pages (default 1)")
+    p.add_argument("--limit", type=int, default=None, help="at most N series pages per cycle")
+    p.add_argument("--ranking-every", type=float, default=24, metavar="HOURS",
+                   help="scrape the ranking when the last one is older (default 24; 0 = never)")
+    p.add_argument("--retries", type=int, default=2, help="retries per series page (default 2)")
+    p.add_argument("--max-attempts", type=int, default=5,
+                   help="skip a series after this many failed cycles (default 5)")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dota-collector", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", default=None, help="database.ini path (default: as hltv-scraper; "
+                                                       "DOTA_DB_DSN overrides)")
+    parser.add_argument("--schema", default="dota", type=_schema_arg, help="Postgres schema for the Dota tables (default dota)")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("init-db", help="create the dota schema and its tables")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_init_db)
+
+    p = sub.add_parser("upcoming", help="live and upcoming series from dltv.org/matches")
+    p.add_argument("--output", "-o", help="CSV file to write (default: print)")
+    p.add_argument("--save", action="store_true", help="also store the listing")
+    p.add_argument("--tz", help="time zone for display, e.g. Europe/Berlin (default UTC)")
+    p.add_argument("--event", help="only this event (name or slug)")
+    p.add_argument("--no-tbd", action="store_true", help="hide series whose teams are not decided")
+    _common(p)
+    p.set_defaults(func=cmd_upcoming)
+
+    p = sub.add_parser("results", help="finished series from dltv.org/results")
+    p.add_argument("--pages", type=int, default=1, help="result pages (days) to read (default 1)")
+    p.add_argument("--output", "-o")
+    p.add_argument("--save", action="store_true", help="also store the listing")
+    p.add_argument("--tz")
+    _common(p)
+    p.set_defaults(func=cmd_results)
+
+    p = sub.add_parser("series", help="scrape series pages (ids or dltv.org/matches/... URLs)")
+    p.add_argument("series", nargs="+", metavar="ID_OR_URL")
+    p.add_argument("--save", action="store_true", help="store them")
+    p.add_argument("--archive", action="store_true", help="with --save: also keep the gzipped HTML")
+    p.add_argument("--json", action="store_true", help="print everything parsed as JSON")
+    _common(p)
+    p.set_defaults(func=cmd_series)
+
+    p = sub.add_parser("ranking", help="DLTV world ranking")
+    p.add_argument("--output", "-o")
+    p.add_argument("--save", action="store_true")
+    _common(p)
+    p.set_defaults(func=cmd_ranking)
+
+    p = sub.add_parser("event", help="an event page (slug or URL)")
+    p.add_argument("slug")
+    p.add_argument("--save", action="store_true")
+    p.add_argument("--json", action="store_true")
+    _common(p)
+    p.set_defaults(func=cmd_event)
+
+    p = sub.add_parser("team", help="a team page (slug or URL)")
+    p.add_argument("slug")
+    p.add_argument("--save", action="store_true")
+    p.add_argument("--json", action="store_true")
+    _common(p)
+    p.set_defaults(func=cmd_team)
+
+    p = sub.add_parser("fetch", help="save raw pages to a folder (parser fixtures)")
+    p.add_argument("urls", nargs="+")
+    p.add_argument("--out", "--dir", "-d", dest="out", default="pages")
+    _common(p)
+    p.set_defaults(func=cmd_fetch)
+
+    p = sub.add_parser("update", help="one cycle: listings, due series pages, ranking when due")
+    _update_args(p)
+    _common(p)
+    p.set_defaults(func=cmd_update)
+
+    p = sub.add_parser("watch", help="run update in a loop (Ctrl+C / SIGTERM finish the cycle)")
+    p.add_argument("--interval", type=float, default=5, help="minutes between cycles (default 5)")
+    p.add_argument("--once", action="store_true", help="run one cycle and exit")
+    p.add_argument("--duration", type=float, default=None, help="stop after this many minutes")
+    _update_args(p)
+    _common(p)
+    p.set_defaults(func=cmd_watch)
+    return parser
+
+
+def _schema_arg(value: str) -> str:
+    """Reject public / pg_* / malformed names as a usage error, before any connection."""
+    from .store import _check_schema
+
+    try:
+        _check_schema(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    try:
+        return args.func(args)
+    except BlockedError as e:
+        log.error("%s - %s", e, BLOCKED_HINT)
+    except dltv.ParseError as e:
+        log.error("unexpected page: %s", e)
+    except ImportError as e:
+        log.error("%s - install the backend's package (see dota/COLLECTOR.md, 'Browser')", e)
+    except OSError as e:  # connection refused, DNS, missing files
+        log.error("%s", e)
+    except Exception as e:
+        if type(e).__module__.startswith("psycopg2"):
+            log.error("database error: %s", str(e).strip())
+        else:
+            raise
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
