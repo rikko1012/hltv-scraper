@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from dota import history
+from conftest import load
+from dota import dltv, history
 
 NOW = datetime(2026, 12, 1, 18, tzinfo=timezone.utc)
 
@@ -115,3 +116,28 @@ def test_repeated_page_retains_last_saved_cursor(monkeypatch):
     with pytest.raises(ValueError, match="repeated"):
         history.history_step(st, f, NOW)
     assert st.state == saved
+
+
+def test_unknown_date_group_is_skipped_not_a_stall():
+    """Old DLTV date pages end with an "Unknown Date" group (series 426682 on /results/2026-06-05
+    and /results/2026-06-08). Rejecting the page kept the cursor there for good."""
+    html = load("dota/results_unknown_date.html")
+    assert any(m.time is None for m in dltv.parse_listing(html))
+    st = Store()
+    st.state = json.dumps({"start": "2026-06-02", "cursor": "https://dltv.org/results/2026-06-08",
+                           "pages": 60, "index_complete": False})
+    f = SimpleNamespace(get=lambda url: html)
+    state = history.history_step(st, f, datetime(2026, 12, 2, 16, tzinfo=timezone.utc), max_pages=1)
+    assert set(st.rows) == {426757, 426762}
+    assert state["cursor"] == "https://dltv.org/results/2026-06-05" and state["pages"] == 61
+    assert not state["index_complete"]
+
+
+def test_non_final_rows_still_retain_cursor(monkeypatch):
+    st = Store()
+    live = SimpleNamespace(series_id=3, status="live", time=None)
+    f = source(monkeypatch, {"https://dltv.org/results": (
+        [row(1, "2026-12-01"), live], "https://dltv.org/results/2026-11-30")})
+    with pytest.raises(ValueError, match="non-final"):
+        history.history_step(st, f, NOW)
+    assert st.state is None and not st.rows

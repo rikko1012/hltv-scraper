@@ -54,7 +54,22 @@ def healthy(store, now):
 
 EXPECTED_CHECKS = {"stale_update", "stale_listing", "failed_series", "given_up_series", "due_backlog",
                    "game_player_count", "games_without_stats", "zero_game_series", "draft_null_hero", "stale_ranking",
-                   "stuck_upcoming"}
+                   "stuck_upcoming", "history_stalled", "opendota_stalled"}
+
+
+def test_history_stalled_after_a_day_of_failures(store):
+    from dota.history import ERROR_SINCE_KEY
+
+    now = datetime.now(UTC)
+    healthy(store, now)
+    store.set_state(ERROR_SINCE_KEY, (now - timedelta(hours=3)).isoformat())
+    assert bad(health.health_check(store, now=now)) == {}
+    store.set_state(ERROR_SINCE_KEY, (now - timedelta(hours=25)).isoformat())
+    report = health.health_check(store, now=now)
+    assert bad(report) == {"history_stalled": 1}
+    assert by_check(report)["history_stalled"]["severity"] == "warning"
+    store.set_state(ERROR_SINCE_KEY, "")  # cleared by the next clean history step
+    assert bad(health.health_check(store, now=now)) == {}
 
 
 def test_empty_store_reports_no_successful_update(store):

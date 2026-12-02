@@ -1,0 +1,104 @@
+# Plain-file status report for the Dota collector, on its own `dota-status` branch (HLTV's
+# status.yml writes the `status` branch; neither touches the other). After every run of a Dota
+# workflow, and hourly, it writes:
+#   status/<workflow>.md    last run: result, time, trigger, link, failed-step log tail
+#   status/alerts.md        open "dota-alert" issues, and Auto-repair pull requests waiting
+#   status/last-scan.txt    start time (UTC, epoch seconds) of the newest dota-watch run
+#   status/last-success.txt start time of the newest successful dota-watch run
+# The auto-repair routine (git only, no GitHub API) reads these, as it reads `status` for HLTV.
+name: dota-status
+
+on:
+  workflow_run:
+    workflows: [dota-watch, dota-live-check, dota-backup, dota-restore, dota-catch-up, dota-props, tests]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run to report on (empty: only refresh alerts and scan times)"
+        default: ""
+      workflow:
+        description: "Its workflow name"
+        default: ""
+  schedule:
+    - cron: "17 * * * *"
+
+concurrency:
+  group: dota-status
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+      WORKFLOW: ${{ github.event.workflow_run.name || inputs.workflow }}
+    steps:
+      - name: Build report
+        run: |
+          set -euo pipefail
+          # GitHub's API has brief outages (HTTP 502/503/504): retry before giving up.
+          gh_retry() {
+            local out i
+            for i in 1 2 3 4; do
+              if out=$(gh "$@"); then
+                [ -n "$out" ] && printf '%s\n' "$out"
+                return 0
+              fi
+              [ "$i" -lt 4 ] && sleep $((i * 15))
+            done
+            return 1
+          }
+          R="$GITHUB_REPOSITORY"
+          mkdir -p out/status && cd out
+          if git clone -q --depth 1 --branch dota-status "https://x-access-token:${GH_TOKEN}@github.com/${R}.git" prev 2>/dev/null; then
+            cp -r prev/status/. status/ 2>/dev/null || true
+          fi
+          if [ -n "${RUN_ID:-}" ] && [ -n "${WORKFLOW:-}" ]; then
+            case "$WORKFLOW" in *[!A-Za-z0-9._-]*) echo "::error::unexpected workflow name"; exit 1;; esac
+            gh_retry run view "$RUN_ID" -R "$R" --json conclusion,createdAt,url,headSha,event,jobs \
+              --jq '"# \(env.WORKFLOW)\n\n- result: \(.conclusion)\n- started: \(.createdAt)\n- trigger: \(.event)\n- commit: \(.headSha)\n- run: \(.url)\n\n## Jobs\n" + ([.jobs[] | "- \(.name): \(.conclusion)" + ([.steps[] | select(.conclusion == "failure") | " (failed step: \(.name))"] | join(""))] | join("\n"))' \
+              > "status/${WORKFLOW}.md"
+            if [ "$(gh_retry run view "$RUN_ID" -R "$R" --json conclusion --jq .conclusion)" = failure ]; then
+              {
+                printf '\n## Failed step log (last 250 lines)\n\n```\n'
+                gh_retry run view "$RUN_ID" -R "$R" --log-failed 2>&1 | tail -n 250 | sed -E 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]+ //'
+                printf '```\n'
+              } >> "status/${WORKFLOW}.md"
+            fi
+          fi
+          main="${{ github.event.repository.default_branch }}"
+          gh_retry run list -R "$R" --workflow dota-watch.yml --branch "$main" --limit 1 --json createdAt --jq '.[0].createdAt // ""' \
+            | xargs -r -I{} date -u -d {} +%s > status/last-scan.txt || true
+          gh_retry run list -R "$R" --workflow dota-watch.yml --branch "$main" --status success --limit 1 --json createdAt --jq '.[0].createdAt // ""' \
+            | xargs -r -I{} date -u -d {} +%s > status/last-success.txt || true
+          {
+            echo "# Open Dota alerts"
+            echo
+            gh_retry issue list -R "$R" --label dota-alert --state open --json number,title,url \
+              --jq '.[] | "- #\(.number) \(.title) (\(.url))"'
+            echo
+            echo "# Auto-repair fixes waiting to be merged"
+            echo
+            gh_retry pr list -R "$R" --state open --json number,title,headRefName \
+              --jq '.[] | select(.title | test("auto-repair"; "i")) | "- #\(.number) \(.title) (branch \(.headRefName))"'
+          } > status/alerts.md
+          printf 'Updated %s by the dota-status workflow.\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > status/README.md
+
+      - name: Publish to the dota-status branch
+        run: |
+          set -euo pipefail
+          cd out/status
+          git init -q -b dota-status
+          mkdir -p status && find . -maxdepth 1 -type f -exec mv {} status/ \;
+          git add -A
+          git -c user.name="dota-collector" -c user.email="actions@users.noreply.github.com" commit -qm "Dota status $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" dota-status

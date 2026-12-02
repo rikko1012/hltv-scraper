@@ -70,6 +70,9 @@ class EventRef:
     stage: str | None = None         # "Group Stage (Round-Robin)"
     group: str | None = None         # "Group B"
     league_id: int | None = None     # Valve league id (event.steam_ids[0])
+    # Every Valve league id DLTV lists (event.steam_ids). The games are not always played in the
+    # first one: EPL Season 41 lists (18866, 20276) and its games are in league 20276.
+    league_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

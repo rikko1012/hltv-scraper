@@ -56,7 +56,8 @@ def test_never_uses_the_hltv_database(path):
         users = [st for st in job["steps"] if "HLTV_DB_DSN" in str(st)]
         assert len(users) == 1 and users[0]["env"] == {"ADMIN_DSN": "${{ secrets.HLTV_DB_DSN }}"}
         assert "python -m dota.db_setup" in users[0]["run"]
-        assert "$MODE\" != external" in users[0]["run"] or 'MODE" != external' in users[0]["run"]
+        assert '[ "$MODE" = external ]' in users[0]["run"]  # never in repo mode
+        assert users[0]["run"].rstrip().endswith("dota-collector init-db")
         text = text.replace("HLTV_DB_DSN", "")
     assert "HLTV_DB_DSN" not in text
     assert not re.search(r"\bDB_(HOST|PORT|NAME|USER|PASSWORD)\b", text)
@@ -83,7 +84,8 @@ def test_alerts_use_dota_kinds_only(path):
     for _, kind in calls:
         assert kind in DOTA_ALERT_KINDS, kind
         assert kind not in HLTV_ALERT_KINDS and not kind.startswith("props")
-    assert calls or path.name == "dota-restore.yml"
+    # restore is manual; status and catch-up only report or restart other runs
+    assert calls or path.name in ("dota-restore.yml", "dota-status.yml", "dota-catch-up.yml")
 
 
 def test_dota_alert_script_uses_its_own_label():
@@ -115,12 +117,14 @@ def test_dota_alert_kinds_never_match_an_hltv_search():
 
 @pytest.mark.parametrize("path", DOTA, ids=ids)
 def test_pushes_only_to_the_dota_data_branch(path):
+    # dota-status.yml publishes its report to its own dota-status branch (HLTV's is `status`)
+    branch = "dota-status" if path.name == "dota-status.yml" else "dota-data"
     for run in runs(load(path)):
         for line in run.splitlines():
             if re.search(r"\bgit\b.*\bpush\b", line):
-                assert line.rstrip().endswith(" dota-data"), line
+                assert line.rstrip().endswith(" " + branch), line
             if "git init" in line:
-                assert "-b dota-data" in line, line
+                assert "-b " + branch in line, line
     text = path.read_text(encoding="utf-8")
     assert not re.search(r"origin\s+(data|status)\b", text)
 
@@ -177,6 +181,10 @@ def test_dota_watch_shape():
     assert "bash scripts/local-postgres.sh dota" in text
     assert "dota-collector init-db" in text
     assert "dota-collector watch --once --browser auto --workers 1" in text
+    # OpenDota enrichment: in the first scan try only; never in the backfill or the retry
+    scan = steps["scan"]["run"].split("\n")
+    assert "--enrich 40" in scan[0] and "--enrich 0" in [l for l in scan if "watch" in l][-1]
+    assert steps["Backfill"]["run"].rstrip().endswith("--enrich 0")
     assert "dota-collector check --markdown health.md" in text
     assert "dota-collector export --out" in text
     assert "pg_dump -Fc --no-owner -n dota --exclude-table-data='dota.raw_pages'" in text
@@ -250,3 +258,47 @@ def test_dota_dockerfile():
     assert "COPY dota ./dota" in text
     assert "scrapling install" in text and "patchright install" in text
     assert 'ENTRYPOINT ["dota-collector"]' in text
+
+
+def test_dota_catch_up_shape():
+    """GitHub drops most cron runs here: dota-catch-up restarts overdue Dota workflows, riding on
+    workflows that do run. Dota-only, minimal permissions, and no loop."""
+    path = WORKFLOWS / "dota-catch-up.yml"
+    doc = load(path)
+    on = triggers(doc)
+    names = {load(p)["name"] for p in WORKFLOWS.glob("*.yml")}
+    watched = on["workflow_run"]["workflows"]
+    assert on["workflow_run"]["types"] == ["completed"]
+    assert set(watched) <= names and {"dota-watch", "watch", "status"} <= set(watched)
+    # dota-status runs after dota-catch-up: watching it back would chain the two forever
+    assert "dota-status" not in watched and "dota-catch-up" not in watched
+    assert "dota-catch-up" in triggers(load(WORKFLOWS / "dota-status.yml"))["workflow_run"]["workflows"]
+    assert crons(doc) == ["47 * * * *"] and "workflow_dispatch" in on
+    assert doc["concurrency"] == {"group": "dota-catch-up", "cancel-in-progress": True}
+    assert doc["permissions"] == {"actions": "write", "contents": "read"}
+    (job,) = doc["jobs"].values()
+    assert job["timeout-minutes"] <= 5 and "concurrency" not in job
+    text = path.read_text(encoding="utf-8")
+    assert "HLTV_DB_DSN" not in text and "DOTA_DB_DSN" not in text and "secrets." not in text
+    code = "\n".join(runs(doc))
+    assert "pip install" not in code and "scripts/" not in code
+    assert code.strip() == ('python3 dota/catch_up.py --repo "$GITHUB_REPOSITORY" '
+                            '--branch "${{ github.event.repository.default_branch }}"')
+    # it dispatches only Dota workflows, never HLTV's
+    from dota import catch_up
+
+    dispatched = [wf for wf, _ in catch_up.WORKFLOWS]
+    assert dispatched == ["dota-watch.yml", "dota-backup.yml", "dota-props.yml"]
+    assert all((WORKFLOWS / wf).exists() and Path(wf) in {Path(p.name) for p in DOTA} for wf in dispatched)
+    for wf in dispatched:
+        assert "workflow_dispatch" in triggers(load(WORKFLOWS / wf))
+    # no string in its code (docstrings aside) names an HLTV workflow file
+    import ast
+
+    tree = ast.parse((ROOT / "dota/catch_up.py").read_text(encoding="utf-8"))
+    docs = {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.FunctionDef)) and ast.get_docstring(n)}
+    strings = {n.value for n in ast.walk(tree)
+               if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs}
+    assert {"dota-watch.yml", "dota-backup.yml"} <= strings
+    assert not strings & {p.name for p in HLTV}

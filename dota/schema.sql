@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS {schema}.events (
     event_id    bigint,
     name        text NOT NULL,
     tier        smallint,
-    league_id   bigint,
+    league_id   bigint,          -- DLTV's first listed Valve league id (may be an umbrella league)
+    league_ids  bigint[],        -- every Valve league id DLTV lists for the event, in its order
     start_date  date,
     end_date    date,
     prize_pool_usd bigint,
@@ -59,6 +60,13 @@ CREATE TABLE IF NOT EXISTS {schema}.events (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS events_event_id_idx ON {schema}.events (event_id);
+-- Added after the first release: checked first, so a schema that has it takes no table lock.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                   AND table_name = 'events' AND column_name = 'league_ids') THEN
+        ALTER TABLE {schema}.events ADD COLUMN league_ids bigint[];
+    END IF;
+END $$;
 
 -- Rows of /matches and /results. scheduled_at is the planned start (matches page), ended_at
 -- the series end (results page times are END times).
@@ -229,4 +237,112 @@ CREATE TABLE IF NOT EXISTS {schema}.scraper_state (
     key         text PRIMARY KEY,
     value       text,
     updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------------------------------
+-- Model data (see COLLECTOR.md, "Model data: OpenDota lanes, first-seen times, snapshots").
+
+-- When a row was first stored: set on the first insert, never changed afterwards (save_series
+-- carries it over when it replaces games and player lines). Rows stored before the column
+-- existed keep NULL (unknown): the column is added without a default, so nothing is back-filled,
+-- and only then gets its default for new rows.
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['series', 'games', 'game_players'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                       AND table_name = t AND column_name = 'first_seen_at') THEN
+            EXECUTE format('ALTER TABLE {schema}.%I ADD COLUMN first_seen_at timestamptz', t);
+            EXECUTE format('ALTER TABLE {schema}.%I ALTER COLUMN first_seen_at SET DEFAULT now()', t);
+        END IF;
+    END LOOP;
+END $$;
+
+-- OpenDota match data per DLTV game (by games.map_id; not a foreign key, so re-saving a series,
+-- which replaces its games, never drops it). Written by `dota-collector enrich`.
+CREATE TABLE IF NOT EXISTS {schema}.game_meta (
+    map_id          bigint PRIMARY KEY,
+    steam_match_id  bigint,
+    patch           int,           -- OpenDota patch id
+    patch_name      text,          -- e.g. '7.42' (OpenDota /constants/patch)
+    od_start_time   timestamptz,
+    radiant_win     boolean,
+    od_parsed       boolean,       -- OpenDota had parsed the replay: lane fields are filled
+    fetched_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS game_meta_steam_idx ON {schema}.game_meta (steam_match_id);
+
+-- One row per player of an OpenDota match. Lane fields and the 10-minute numbers are NULL
+-- until OpenDota parsed the replay (game_meta.od_parsed).
+CREATE TABLE IF NOT EXISTS {schema}.game_player_lanes (
+    map_id          bigint NOT NULL,
+    account_id      bigint NOT NULL,   -- Steam 32-bit account id
+    player_id       bigint,            -- DLTV player id (NULL when it could not be matched)
+    steam_match_id  bigint,
+    is_radiant      boolean,
+    lane            smallint,          -- OpenDota lane: 1 bot, 2 mid, 3 top, 4/5 jungle
+    lane_role       smallint,          -- 1 safe, 2 mid, 3 off, 4 jungle
+    is_roaming      boolean,
+    lane_efficiency_pct real,          -- 0-100
+    gold_10         int,
+    xp_10           int,
+    lh_10           int,
+    dn_10           int,
+    kills_10        int,
+    deaths_10       int,
+    assists_10      int,
+    hero_id_valve   int,
+    fetched_at      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (map_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS game_player_lanes_player_idx ON {schema}.game_player_lanes (player_id);
+
+-- OpenDota fetch bookkeeping per Valve match id: state parsed | unparsed | missing | error.
+CREATE TABLE IF NOT EXISTS {schema}.opendota_status (
+    steam_match_id  bigint PRIMARY KEY,
+    state           text NOT NULL,
+    attempts        integer NOT NULL DEFAULT 0,
+    first_attempt_at timestamptz NOT NULL DEFAULT now(),
+    last_attempt_at timestamptz NOT NULL DEFAULT now(),
+    last_error      text
+);
+
+-- Every distinct lineup a series page showed (players, roles, stand-ins), first time seen.
+CREATE TABLE IF NOT EXISTS {schema}.series_lineup_snapshots (
+    series_id       bigint NOT NULL,
+    observed_at     timestamptz NOT NULL DEFAULT now(),
+    lineup          jsonb NOT NULL,
+    lineup_hash     text NOT NULL,
+    PRIMARY KEY (series_id, lineup_hash)
+);
+
+-- PrizePicks Dota lines over time (dota/props.py): a row when a projection first appears and
+-- whenever its line, odds type, status or start time changes.
+CREATE TABLE IF NOT EXISTS {schema}.prop_line_snapshots (
+    projection_id   text NOT NULL,
+    observed_at     timestamptz NOT NULL,
+    pp_player_id    text,
+    player_name     text,
+    stat_type       text,
+    period          text,
+    line            numeric,
+    odds_type       text,
+    start_time      timestamptz,
+    game_id         text,
+    status          text,
+    raw             jsonb,
+    PRIMARY KEY (projection_id, observed_at)
+);
+
+-- Series odds over time: a row per market when it first appears and whenever it changes.
+CREATE TABLE IF NOT EXISTS {schema}.odds_snapshots (
+    series_id       bigint NOT NULL,
+    observed_at     timestamptz NOT NULL,
+    platform_id     int NOT NULL,
+    market_code     int NOT NULL,
+    market          text,
+    odds1           numeric,
+    odds2           numeric,
+    draw            numeric,
+    PRIMARY KEY (series_id, platform_id, market_code, observed_at)
 );

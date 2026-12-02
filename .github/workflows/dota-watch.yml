@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       pages:
-        description: "Backfill: also read this many result pages (one day each) first - e.g. for the first run"
+        description: "Backfill: also read this many result pages first (a DLTV date page shows 6 days and steps back 3). Rarely needed: every scan already walks the six-month history by itself"
         default: "0"
   push:
     paths: [".github/workflows/dota-watch.yml"]
@@ -116,18 +116,19 @@ jobs:
         run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
 
       - name: Create or update the tables
-        # Shared database (DOTA_DB_DSN points into the HLTV database with its own login): when the
-        # Dota login cannot open its schema - the first run, before the login exists, or after an
-        # HLTV restore recreated the schema as the HLTV user - dota.db_setup creates or repairs the
-        # login and schema through the HLTV connection, then the tables are made. The HLTV
-        # connection is used for that only, in this one step; Dota never writes through it.
+        # Shared database (DOTA_DB_DSN points into the HLTV database with its own login): every run
+        # first runs dota.db_setup through the HLTV connection. It is idempotent and takes a second:
+        # it creates the Dota login on the first run, hands the schema back after an HLTV restore
+        # recreated it, and gives every login that reads the HLTV tables (the grader's) read-only
+        # access to the Dota tables. The HLTV connection is used for that only, in this one step;
+        # Dota never writes through it. A failed setup is only a warning when the Dota login can
+        # still open its tables.
         env:
           ADMIN_DSN: ${{ secrets.HLTV_DB_DSN }}
         run: |
-          dota-collector init-db && exit 0
-          if [ "$MODE" != external ] || [ -z "$ADMIN_DSN" ]; then exit 1; fi
-          echo "::warning::The Dota login cannot open its schema - creating or repairing it (python -m dota.db_setup)"
-          python -m dota.db_setup
+          if [ "$MODE" = external ] && [ -n "$ADMIN_DSN" ]; then
+            python -m dota.db_setup || echo "::warning::dota.db_setup failed - see the log above"
+          fi
           dota-collector init-db
 
       - name: Backfill
@@ -135,18 +136,22 @@ jobs:
         # series pages it does not get to stay due and are scraped by the next scans
         continue-on-error: true
         timeout-minutes: 20
-        run: dota-collector update --pages "${{ inputs.pages }}" --browser auto --workers 1 --limit 100
+        # --enrich 0: the OpenDota step runs in the scan below, never slows the backfill down
+        run: dota-collector update --pages "${{ inputs.pages }}" --browser auto --workers 1 --limit 100 --enrich 0
 
       - name: Scan DLTV
         id: scan
-        # one series page takes ~6-8 s, so 100 pages fit twice (first try + retry) in the budget;
-        # pages left over stay due for the next scan
+        # one series page takes ~8.3 s (measured 2026-12), plus ~0.5 min of listings and up to
+        # 1.5 min of history: 90 pages are ~15 min, so two tries and the minute between them fit
+        # the budget with room for a bot-check cooldown; pages left over stay due for the next scan.
+        # The first try ends with OpenDota enrichment (40 requests, capped at 3 min); the second
+        # skips it (--enrich 0) so both tries still fit: 15 + 3 + 1 + 15 = 34 min.
         timeout-minutes: 35
         run: |
-          dota-collector watch --once --browser auto --workers 1 --limit 100 && exit 0
+          dota-collector watch --once --browser auto --workers 1 --limit 90 --enrich 40 && exit 0
           echo "::warning::First scan attempt failed - trying once more in a minute"
           sleep 60
-          dota-collector watch --once --browser auto --workers 1 --limit 100
+          dota-collector watch --once --browser auto --workers 1 --limit 90 --enrich 0
 
       - name: Health check
         id: check
