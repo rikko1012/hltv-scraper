@@ -102,3 +102,16 @@ def test_empty_page_does_not_claim_complete(monkeypatch):
     with pytest.raises(ValueError):
         history.history_step(st, f, NOW)
     assert st.state is None
+
+
+def test_repeated_page_retains_last_saved_cursor(monkeypatch):
+    st = Store()
+    f = source(monkeypatch, {
+        "https://dltv.org/results": ([row(1, "2026-12-01")], "https://dltv.org/results/2026-11-30"),
+        "https://dltv.org/results/2026-11-30": ([row(1, "2026-12-01")], "https://dltv.org/results/2026-11-29"),
+    })
+    history.history_step(st, f, NOW, max_pages=1)
+    saved = st.state
+    with pytest.raises(ValueError, match="repeated"):
+        history.history_step(st, f, NOW)
+    assert st.state == saved
