@@ -1,0 +1,30 @@
+name: dota-projections
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 0-23/2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: dota-projections
+  cancel-in-progress: false
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: rikko1012/grader
+          ref: 65a46bf7a53deb9e6bc07eded52185f8eb96dded
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Build frozen Dota candidates and review settled stats
+        env:
+          DOTA_READ_DSN: ${{ secrets.DOTA_DB_DSN }}
+          DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
+          OPENBLAS_NUM_THREADS: '1'
+        run: python -m dota_projection_job

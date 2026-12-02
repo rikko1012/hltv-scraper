@@ -447,8 +447,8 @@ class DotaStore:
                 SELECT s.series_id, s.url, 1, s.scraped_at
                 FROM {{s}}.series s
                 LEFT JOIN {{s}}.listed_matches l USING (series_id)
-                WHERE (s.status = 'live' OR (s.status = 'upcoming' AND s.started_at <= now()
-                                             AND s.started_at > now() - interval '1 day'))
+                WHERE (s.status = 'live' OR (s.status = 'upcoming' AND COALESCE(l.scheduled_at,s.started_at) <= now()
+                                             AND COALESCE(l.scheduled_at,s.started_at) > now() - interval '1 day'))
                   AND (l.status IS NULL OR l.status <> 'finished')
             ),
             best AS (
