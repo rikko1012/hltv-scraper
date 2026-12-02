@@ -1,7 +1,15 @@
 name: dota-props
 on:
+  # GitHub runs scheduled jobs in this repository late or not at all (none of these cron slots ran
+  # on 2026-12-02), and the grader shows the snapshot as current for 30 minutes only. So the
+  # snapshot is also taken whenever HLTV's props or status workflow finishes - like the CS2 lines,
+  # which refresh with them. Neither of those listens to Dota workflows, so this cannot loop;
+  # dota-catch-up.yml still dispatches it when it is over 20 minutes old.
   schedule:
     - cron: '7,27,47 * * * *'
+  workflow_run:
+    workflows: [props, status]
+    types: [completed]
   workflow_dispatch:
 concurrency:
   group: dota-props
