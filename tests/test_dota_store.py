@@ -197,8 +197,8 @@ def test_due_series(store):
         listed(429135, "finished", NOW - timedelta(hours=2), (2, 0)),
     ])
     due = store.due_series()
-    assert [d[0] for d in due] == [1, 2, 3]  # finished newest first, then live; stored one skipped
-    assert due[0][1] == "https://dltv.org/matches/1/a-vs-b"
+    assert [d[0] for d in due] == [4, 1, 2, 3]  # upcoming roster first, recent results, live
+    assert due[0][1] == "https://dltv.org/matches/4/a-vs-b"
     assert store.due_series(limit=1) == [due[0]]
 
     store.save_series(make_series(series_id=2, status="live"))  # stored live but listed finished
@@ -342,3 +342,19 @@ def test_prune_raw_pages_keeps_recent_pages_only(store):
     assert store.prune_raw_pages() == 1
     assert store.frame("SELECT series_id FROM raw_pages")["series_id"].tolist() == [2]
     assert store.frame("SELECT count(*) AS n FROM series")["n"][0] == 2  # parsed data stays
+
+
+def test_upcoming_rosters_are_due_and_snapshots_are_append_only(store):
+    store.save_listing([listed(800, 'upcoming', NOW + timedelta(hours=4)),
+                        listed(801, 'upcoming', NOW + timedelta(days=3))])
+    assert [sid for sid, _ in store.due_series()] == [800]
+    original = make_series(series_id=800, status='upcoming', games=0)
+    store.save_series(original)
+    store.save_series(original)
+    assert store.frame('SELECT count(*) AS n FROM prematch_snapshots').iloc[0]['n'] == 1
+    assert 800 not in [sid for sid, _ in store.due_series()]
+    changed = replace(original, players=tuple([replace(original.players[0], nickname='new-name'), *original.players[1:]]))
+    store.save_series(changed)
+    assert store.frame('SELECT count(*) AS n FROM prematch_snapshots').iloc[0]['n'] == 2
+    store.save_series(make_series(series_id=800, status='finished'))
+    assert store.frame('SELECT count(*) AS n FROM prematch_snapshots').iloc[0]['n'] == 2

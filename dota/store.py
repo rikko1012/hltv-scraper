@@ -244,6 +244,17 @@ class DotaStore:
             self._upsert_teams(cur, [s.team1, s.team2])
             self._upsert_players(cur, s.players)
             self._upsert_event_ref(cur, ev)
+            if s.status == 'upcoming':
+                import hashlib
+                import json
+                from dataclasses import asdict
+                payload = json.dumps({'series_id':s.series_id,
+                    'players':[asdict(p) for p in s.players],
+                    'odds':[asdict(o) for o in s.odds]},sort_keys=True,default=str)
+                cur.execute(self._q('''INSERT INTO {s}.prematch_snapshots
+                    (series_id,content_hash,payload) VALUES (%s,%s,%s::jsonb)
+                    ON CONFLICT (series_id,content_hash) DO NOTHING'''),
+                    (s.series_id,hashlib.sha256(payload.encode()).hexdigest(),payload))
             cur.execute(self._q("""
                 INSERT INTO {s}.series (series_id, url, slug, status, best_of, team1_id,
                     team1_name, team2_id, team2_name, score1, score2, event_id, event_slug,
@@ -419,6 +430,14 @@ class DotaStore:
                            AND COALESCE(s.ended_at, l.ended_at, s.scraped_at)
                                > now() - interval '{MISSING_STATS_RECHECK}'
                            AND s.scraped_at < now() - interval '{MISSING_STATS_EVERY}'))
+                UNION ALL
+                SELECT l.series_id, l.url, 0, l.scheduled_at
+                FROM {{s}}.listed_matches l
+                LEFT JOIN {{s}}.series s USING (series_id)
+                WHERE l.status = 'upcoming'
+                  AND l.scheduled_at > now() AND l.scheduled_at < now() + interval '24 hours'
+                  AND (s.series_id IS NULL OR (s.status = 'upcoming'
+                       AND s.scraped_at < now() - interval '2 hours'))
                 UNION ALL
                 SELECT l.series_id, l.url, 1, l.last_seen
                 FROM {{s}}.listed_matches l

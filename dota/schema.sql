@@ -4,6 +4,17 @@
 
 CREATE SCHEMA IF NOT EXISTS {schema};
 
+-- Append-only observations: a later roster/price correction preserves old evidence.
+CREATE TABLE IF NOT EXISTS {schema}.prematch_snapshots (
+    series_id bigint NOT NULL,
+    content_hash text NOT NULL,
+    observed_at timestamptz NOT NULL DEFAULT now(),
+    payload jsonb NOT NULL,
+    PRIMARY KEY (series_id, content_hash)
+);
+CREATE INDEX IF NOT EXISTS prematch_snapshots_time_idx
+    ON {schema}.prematch_snapshots(series_id, observed_at);
+
 -- Teams and players are keyed by DLTV's own ids (from the match page JSON). Rows without an id
 -- (a ranking row, a listing name) are kept on the row that mentions them instead.
 CREATE TABLE IF NOT EXISTS {schema}.teams (
