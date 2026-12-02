@@ -11,7 +11,7 @@
 set -euo pipefail
 action=$1 kind=$2
 case "$kind" in
-  dotascan|dotahealth|dotalive|dotabackup|dotaprops) ;;
+  dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel) ;;
   *) echo "::error::unknown Dota alert kind: $kind" >&2; exit 2 ;;
 esac
 label="dota-alert"

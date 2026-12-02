@@ -12,7 +12,7 @@ ROOT = Path(__file__).parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DOTA = sorted(WORKFLOWS.glob("dota-*.yml"))
 HLTV = sorted(set(WORKFLOWS.glob("*.yml")) - set(DOTA))
-DOTA_ALERT_KINDS = {"dotascan", "dotahealth", "dotalive", "dotabackup", "dotaprops"}
+DOTA_ALERT_KINDS = {"dotascan", "dotahealth", "dotalive", "dotabackup", "dotaprops", "dotamodel"}
 HLTV_ALERT_KINDS = {"scan", "health", "live", "failsafe", "fixready", "fixfailed", "propsdb", "grade",
                     "prizepicks", "underdog"}
 
@@ -91,7 +91,7 @@ def test_dota_alert_script_uses_its_own_label():
     Dota alerts carry their own label and accept Dota kinds only."""
     text = (ROOT / "dota/alert.sh").read_text(encoding="utf-8")
     assert 'label="dota-alert"' in text and "scraper-alert" not in text.split("set -euo")[1]
-    assert "dotascan|dotahealth|dotalive|dotabackup|dotaprops)" in text
+    assert "dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel)" in text
     assert "--label \"$label\"" in text
 
 

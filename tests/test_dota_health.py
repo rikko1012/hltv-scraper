@@ -115,10 +115,10 @@ def test_every_problem_is_counted(store):
     with store.con, store.con.cursor() as cur:
         cur.execute(store._q("UPDATE {s}.rankings SET ranked_on = %s"), (now.date() - timedelta(days=9),))
     report = health.health_check(store, now=now, backlog_limit=0)
-    # due: only 11 (failed once, still retried); 10 is past max attempts
+    # Due: 11 plus the upcoming roster in healthy(); 10 is past max attempts.
     assert bad(report) == {"failed_series": 1, "given_up_series": 1, "game_player_count": 1,
                            "draft_null_hero": 1, "zero_game_series": 1, "stale_ranking": 1,
-                           "stuck_upcoming": 1, "due_backlog": 1}
+                           "stuck_upcoming": 1, "due_backlog": 2}
     assert by_check(report)["due_backlog"]["severity"] == "warning"
     assert by_check(report)["failed_series"]["severity"] == "error"
     assert by_check(health.health_check(store, now=now))["due_backlog"]["ok"]  # default limit 50
