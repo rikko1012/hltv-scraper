@@ -137,7 +137,7 @@ def test_tables_live_only_in_own_schema(dsn):
             cur.execute(f"DROP SCHEMA {schema} CASCADE")
     assert tables == {"teams", "players", "events", "listed_matches", "series", "series_players",
                       "games", "game_players", "draft", "odds", "rankings", "scrape_status",
-                      "raw_pages", "scraper_state"}
+                      "raw_pages", "scraper_state", "prematch_snapshots"}
     assert _public_tables(dsn) == before
 
 
