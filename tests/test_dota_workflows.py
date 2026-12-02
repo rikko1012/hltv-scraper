@@ -302,3 +302,18 @@ def test_dota_catch_up_shape():
                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs}
     assert {"dota-watch.yml", "dota-backup.yml"} <= strings
     assert not strings & {p.name for p in HLTV}
+
+
+def test_props_snapshot_follows_the_cs2_line_workflows_without_a_loop():
+    """dota-props also runs when HLTV's props or status workflow finishes (GitHub drops its cron
+    slots); none of the workflows it listens to listens to a Dota workflow, so it cannot loop."""
+    doc = load(WORKFLOWS / "dota-props.yml")
+    on = doc.get("on") or doc.get(True)
+    assert set(on["workflow_run"]["workflows"]) == {"props", "status"}
+    names = {}
+    for path in WORKFLOWS.glob("*.yml"):
+        d = load(path)
+        names[d.get("name")] = d.get("on") or d.get(True)
+    for upstream in on["workflow_run"]["workflows"]:
+        listens = ((names[upstream] or {}).get("workflow_run") or {}).get("workflows") or []
+        assert not [w for w in listens if str(w).startswith("dota")], upstream
