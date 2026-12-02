@@ -181,6 +181,10 @@ def test_dota_watch_shape():
     assert "bash scripts/local-postgres.sh dota" in text
     assert "dota-collector init-db" in text
     assert "dota-collector watch --once --browser auto --workers 1" in text
+    # OpenDota enrichment: in the first scan try only; never in the backfill or the retry
+    scan = steps["scan"]["run"].split("\n")
+    assert "--enrich 40" in scan[0] and "--enrich 0" in [l for l in scan if "watch" in l][-1]
+    assert steps["Backfill"]["run"].rstrip().endswith("--enrich 0")
     assert "dota-collector check --markdown health.md" in text
     assert "dota-collector export --out" in text
     assert "pg_dump -Fc --no-owner -n dota --exclude-table-data='dota.raw_pages'" in text

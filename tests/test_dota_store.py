@@ -137,7 +137,9 @@ def test_tables_live_only_in_own_schema(dsn):
             cur.execute(f"DROP SCHEMA {schema} CASCADE")
     assert tables == {"teams", "players", "events", "listed_matches", "series", "series_players",
                       "games", "game_players", "draft", "odds", "rankings", "scrape_status",
-                      "raw_pages", "scraper_state"}
+                      "raw_pages", "scraper_state", "game_meta", "game_player_lanes",
+                      "opendota_status", "series_lineup_snapshots", "prop_line_snapshots",
+                      "odds_snapshots"}
     assert _public_tables(dsn) == before
 
 
@@ -357,3 +359,108 @@ def test_prune_raw_pages_keeps_recent_pages_only(store):
     assert store.prune_raw_pages() == 1
     assert store.frame("SELECT series_id FROM raw_pages")["series_id"].tolist() == [2]
     assert store.frame("SELECT count(*) AS n FROM series")["n"][0] == 2  # parsed data stays
+
+
+# --- model data: first-seen times and snapshots ---------------------------------------------
+
+
+def _seen(store, table, key):
+    return dict(store.frame(f"SELECT {key}, first_seen_at FROM {table}").itertuples(index=False, name=None))
+
+
+def test_first_seen_at_survives_resaves(store):
+    s = make_series(games=2)
+    store.save_series(replace(s, status="live", games=s.games[:1]))
+    with store.con, store.con.cursor() as cur:  # pretend that was a while ago
+        for t in ("series", "games", "game_players"):
+            cur.execute(f"UPDATE {t} SET first_seen_at = first_seen_at - interval '2 hours'")
+    series_seen = _seen(store, "series", "series_id")
+    game_seen = _seen(store, "games", "map_id")
+    player_seen = _seen(store, "game_players", "map_id * 1000 + slot")
+    assert all(t is not None for t in [*series_seen.values(), *game_seen.values(), *player_seen.values()])
+
+    store.save_series(s)  # finished now, with map 2: children replaced
+    assert _seen(store, "series", "series_id") == series_seen
+    games = _seen(store, "games", "map_id")
+    g1, g2 = (g.map_id for g in s.games)
+    assert games[g1] == game_seen[g1] and games[g2] > game_seen[g1] + timedelta(hours=1)
+    players = _seen(store, "game_players", "map_id * 1000 + slot")
+    assert all(players[k] == v for k, v in player_seen.items())
+    assert all(players[g2 * 1000 + slot] > game_seen[g1] + timedelta(hours=1) for slot in range(1, 11))
+
+    # a player line is the same line when DLTV moved it to another slot (keyed by player id)
+    g = s.games[0]
+    swapped = replace(g, players=(g.players[1], g.players[0], *g.players[2:]))
+    store.save_series(replace(s, games=(swapped, s.games[1])))
+    by_player = dict(store.frame("SELECT player_id, first_seen_at FROM game_players WHERE map_id = %s",
+                                 (g1,)).itertuples(index=False, name=None))
+    assert by_player[100] == player_seen[g1 * 1000 + 1] and by_player[101] == player_seen[g1 * 1000 + 2]
+
+    # rows stored before the column existed stay unknown (NULL), also across re-saves
+    with store.con, store.con.cursor() as cur:
+        for t in ("series", "games", "game_players"):
+            cur.execute(f"UPDATE {t} SET first_seen_at = NULL")
+    store.save_series(s)
+    for t in ("series", "games", "game_players"):
+        assert store.frame(f"SELECT count(first_seen_at) AS n FROM {t}")["n"][0] == 0, t
+
+
+def test_lineup_snapshots_only_for_new_lineups(store):
+    s = make_series()
+    store.save_series(s)
+    store.save_series(s)
+    snaps = store.frame("SELECT lineup, lineup_hash FROM series_lineup_snapshots")
+    assert len(snaps) == 1
+    assert snaps["lineup"][0][0] == {"player_id": 100, "nickname": "p0", "team_id": 5992, "role": 1,
+                                     "stand_in": False}
+    stand_in = replace(s.players[4], player_id=999, nickname="sub", stand_in=True)
+    store.save_series(replace(s, players=(*s.players[:4], stand_in, *s.players[5:])))
+    store.save_series(s)  # back to the first lineup: already known
+    lineups = store.frame("SELECT lineup FROM series_lineup_snapshots ORDER BY observed_at")["lineup"]
+    assert len(lineups) == 2 and {"player_id": 999, "nickname": "sub", "team_id": 5992, "role": 5,
+                                  "stand_in": True} in lineups[1]
+    # the same lineup listed in another order is not a new lineup
+    store.save_series(replace(s, players=tuple(reversed(s.players))))
+    assert len(store.frame("SELECT 1 FROM series_lineup_snapshots WHERE series_id = %s", (s.series_id,))) == 2
+    store.save_series(replace(make_series(2), players=()))  # no lineup on the page: nothing stored
+    assert store.frame("SELECT count(*) AS n FROM series_lineup_snapshots WHERE series_id = 2")["n"][0] == 0
+
+
+def test_odds_snapshots_append_on_change_only(store):
+    s = make_series()
+    store.save_series(s)
+    store.save_series(s)
+    snaps = lambda: store.frame("SELECT platform_id, market_code, odds1, odds2, draw "  # noqa: E731
+                                "FROM odds_snapshots ORDER BY observed_at, platform_id")
+    assert len(snaps()) == 2
+    assert [float(x) for x in snaps().iloc[0][["odds1", "odds2"]]] == [1.54, 2.222]
+    moved = (Odds(9, 0, "Match Winner", 1.6, 2.1), s.odds[1], Odds(3, 0, "Match Winner", None, None))
+    store.save_series(replace(s, odds=moved))
+    store.save_series(replace(s, odds=moved))
+    rows = snaps()
+    assert len(rows) == 4  # the moved price and the new market (no prices yet), once each
+    assert [float(x) for x in rows[rows.platform_id == 9].odds1] == [1.54, 1.6]
+    assert rows[rows.platform_id == 3].odds1.isna().all()
+    store.save_series(s)  # back to the first price: a change again
+    assert len(snaps()) == 5
+    assert len(store.frame("SELECT * FROM odds")) == 2  # the current table is still replaced
+
+
+def test_model_tables_added_to_an_older_schema(store):
+    store.save_series(make_series())
+    # a database from before these columns and tables
+    with store.con, store.con.cursor() as cur:
+        for t in ("series", "games", "game_players"):
+            cur.execute(store._q(f"ALTER TABLE {{s}}.{t} DROP COLUMN first_seen_at"))
+        for t in ("game_meta", "game_player_lanes", "opendota_status", "series_lineup_snapshots",
+                  "prop_line_snapshots", "odds_snapshots"):
+            cur.execute(store._q(f"DROP TABLE {{s}}.{t}"))
+    store.init_schema()
+    store.init_schema()
+    for t in ("series", "games", "game_players"):  # old rows: unknown, never back-filled
+        assert store.frame(f"SELECT count(*) AS n, count(first_seen_at) AS seen FROM {t}").iloc[0].tolist()[1] == 0
+    store.save_series(make_series(2))
+    assert store.frame("SELECT count(first_seen_at) AS n FROM series")["n"][0] == 1  # new rows get it
+    assert store.frame("SELECT count(first_seen_at) AS n FROM game_players")["n"][0] == 20
+    assert len(store.frame("SELECT * FROM series_lineup_snapshots")) == 1
+    assert store.opendota_due() and len(store.frame("SELECT * FROM game_meta")) == 0

@@ -9,6 +9,8 @@ every statement names the schema explicitly, so nothing here can create or chang
 from __future__ import annotations
 
 import gzip
+import hashlib
+import json
 import logging
 import os
 import re
@@ -48,6 +50,16 @@ MISSING_STATS_EVERY = "6 hours"    # ... so such a series is fetched again this 
 GIVEN_UP_RETRY = "1 day"       # a series past --max-attempts is still tried this often ...
 GIVEN_UP_RETRY_FOR = "14 days"  # ... while it is younger than this (by end / last listing time)
 
+# OpenDota enrichment (dota.opendota): when a match is fetched again. A match OpenDota has not
+# parsed yet is retried every OD_UNPARSED_EVERY for OD_RETRY_FOR after the first try; one it does
+# not know (404) every OD_MISSING_EVERY, OD_MISSING_TRIES times; any other error every
+# OD_ERROR_EVERY for OD_RETRY_FOR.
+OD_UNPARSED_EVERY = "12 hours"
+OD_MISSING_EVERY = "24 hours"
+OD_MISSING_TRIES = 3
+OD_ERROR_EVERY = "1 hour"
+OD_RETRY_FOR = "7 days"
+
 # scraper_state keys written by collector.update() and read by dota.health.
 UPDATE_OK_STATE_KEY = "update_succeeded_at"   # end of the last cycle that was not blocked/broken
 UPDATE_STATE_KEY = "update_finished_at"       # end of the last cycle, whatever happened
@@ -78,6 +90,11 @@ def connect_config(path: str | None = None, section: str = "postgresql") -> dict
     raise ConfigError(
         "set DOTA_DB_DSN (or pass --config database.ini) to say where the Dota tables live - "
         "the Dota collector never uses the HLTV database settings (HLTV_DB_DSN, DB_HOST, ...)")
+
+
+def _player_key(player_id, slot) -> tuple:
+    """A player line's identity across re-scrapes: DLTV player id, else its slot."""
+    return ("player", player_id) if player_id is not None else ("slot", slot)
 
 
 def _list(values) -> list:
@@ -249,8 +266,9 @@ class DotaStore:
             cur.execute(self._q("""
                 INSERT INTO {s}.series (series_id, url, slug, status, best_of, team1_id,
                     team1_name, team2_id, team2_name, score1, score2, event_id, event_slug,
-                    event_name, tier, stage, group_name, started_at, ended_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    event_name, tier, stage, group_name, started_at, ended_at, first_seen_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        now())
                 ON CONFLICT (series_id) DO UPDATE SET
                     url = EXCLUDED.url, slug = EXCLUDED.slug, status = EXCLUDED.status,
                     best_of = EXCLUDED.best_of, team1_id = EXCLUDED.team1_id,
@@ -260,10 +278,25 @@ class DotaStore:
                     event_slug = EXCLUDED.event_slug, event_name = EXCLUDED.event_name,
                     tier = EXCLUDED.tier, stage = EXCLUDED.stage, group_name = EXCLUDED.group_name,
                     started_at = EXCLUDED.started_at, ended_at = EXCLUDED.ended_at,
-                    scraped_at = now()
+                    scraped_at = now()  -- first_seen_at: never updated
             """), (s.series_id, s.url, s.slug, s.status, s.best_of, s.team1.team_id, s.team1.name,
                    s.team2.team_id, s.team2.name, s.score1, s.score2, ev.event_id, ev.slug, ev.name,
                    ev.tier, ev.stage, ev.group, s.started_at, s.ended_at))
+
+            # first_seen_at of the rows about to be replaced: carried over, so it is the time a
+            # game / player line was FIRST stored (NULL stays NULL: stored before the column).
+            cur.execute("SELECT now()")
+            now = cur.fetchone()[0]
+            map_ids = [g.map_id for g in s.games]
+            cur.execute(self._q("""
+                SELECT map_id, first_seen_at FROM {s}.games WHERE series_id = %s OR map_id = ANY(%s)
+            """), (s.series_id, map_ids))
+            game_seen = dict(cur.fetchall())
+            cur.execute(self._q("""
+                SELECT map_id, player_id, slot, first_seen_at FROM {s}.game_players
+                WHERE map_id = ANY(%s)
+            """), (map_ids,))
+            player_seen = {(m, _player_key(pid, slot)): t for m, pid, slot, t in cur.fetchall()}
 
             # Replace children (games cascade to game_players and draft).
             for table in ("series_players", "games", "odds"):
@@ -280,23 +313,28 @@ class DotaStore:
                 cur.execute(self._q("""
                     INSERT INTO {s}.games (map_id, series_id, number, steam_match_id,
                         radiant_team_id, dire_team_id, winner_team_id, radiant_kills, dire_kills,
-                        duration_seconds, started_at, first_blood_team_id, mvp_player_id)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        duration_seconds, started_at, first_blood_team_id, mvp_player_id,
+                        first_seen_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """), (g.map_id, s.series_id, g.number, g.steam_match_id, g.radiant_team_id,
                        g.dire_team_id, g.winner_team_id, g.radiant_kills, g.dire_kills,
-                       g.duration_seconds, g.started_at, g.first_blood_team_id, g.mvp_player_id))
+                       g.duration_seconds, g.started_at, g.first_blood_team_id, g.mvp_player_id,
+                       game_seen[g.map_id] if g.map_id in game_seen else now))
                 if g.players:
                     execute_values(cur, self._q("""
                         INSERT INTO {s}.game_players (map_id, slot, series_id, player_id, nickname,
                             slug, team_id, hero, hero_id, role, level, kills, deaths, assists,
                             net_worth, last_hits, denies, gpm, xpm, damage, heal,
-                            kill_participation, items, backpack, neutral_item, scepter, shard)
+                            kill_participation, items, backpack, neutral_item, scepter, shard,
+                            first_seen_at)
                         VALUES %s
                     """), [(g.map_id, i, s.series_id, p.player_id, p.nickname, p.slug, p.team_id,
                             p.hero, p.hero_id, p.role, p.level, p.kills, p.deaths, p.assists,
                             p.net_worth, p.last_hits, p.denies, p.gpm, p.xpm, p.damage, p.heal,
                             p.kill_participation, _list(p.items), _list(p.backpack),
-                            p.neutral_item, p.scepter, p.shard)
+                            p.neutral_item, p.scepter, p.shard,
+                            player_seen[key] if (key := (g.map_id, _player_key(p.player_id, i)))
+                            in player_seen else now)
                            for i, p in enumerate(g.players, 1)])
                 draft = {d.order: d for d in g.draft}
                 if draft:
@@ -312,12 +350,51 @@ class DotaStore:
                         odds2, draw) VALUES %s
                 """), [(s.series_id, o.platform_id, o.market_code, o.market, o.odds1, o.odds2,
                         o.draw) for o in odds.values()])
+            self._snapshot_lineup(cur, s)
+            self._snapshot_odds(cur, s.series_id, list(odds.values()))
             if html is not None:
                 cur.execute(self._q("""
                     INSERT INTO {s}.raw_pages (url, series_id, html_gz) VALUES (%s, %s, %s)
                     ON CONFLICT (url) DO UPDATE SET series_id = EXCLUDED.series_id,
                         html_gz = EXCLUDED.html_gz, fetched_at = now()
                 """), (s.url, s.series_id, psycopg2.Binary(gzip.compress(html.encode("utf-8")))))
+
+    def _snapshot_lineup(self, cur, s: Series) -> None:
+        """Remember this lineup (players, roles, stand-ins) unless the series already showed it."""
+        if not s.players:
+            return
+        lineup = [{"player_id": p.player_id, "nickname": p.nickname, "team_id": p.team_id,
+                   "role": p.role, "stand_in": bool(p.stand_in)} for p in s.players]
+        # the page order is not stable: the same players in another order are the same lineup
+        lineup.sort(key=lambda d: (d["team_id"] is None, d["team_id"] or 0, d["player_id"] is None,
+                                   d["player_id"] or 0, d["nickname"] or "", d["role"] or 0,
+                                   d["stand_in"]))
+        text = json.dumps(lineup, sort_keys=True, separators=(",", ":"))
+        cur.execute(self._q("""
+            INSERT INTO {s}.series_lineup_snapshots (series_id, observed_at, lineup, lineup_hash)
+            VALUES (%s, now(), %s::jsonb, %s) ON CONFLICT (series_id, lineup_hash) DO NOTHING
+        """), (s.series_id, text, hashlib.sha256(text.encode()).hexdigest()))
+
+    def _snapshot_odds(self, cur, series_id: int, odds) -> None:
+        """Append each market whose prices differ from its latest snapshot (or that is new)."""
+        if not odds:
+            return
+        execute_values(cur, self._q(f"""
+            INSERT INTO {{s}}.odds_snapshots (series_id, observed_at, platform_id, market_code,
+                market, odds1, odds2, draw)
+            SELECT {int(series_id)}, now(), v.platform_id, v.market_code, v.market, v.odds1,
+                   v.odds2, v.draw
+            FROM (VALUES %s) AS v (platform_id, market_code, market, odds1, odds2, draw)
+            LEFT JOIN LATERAL (
+                SELECT true AS found, o.odds1, o.odds2, o.draw FROM {{s}}.odds_snapshots o
+                WHERE o.series_id = {int(series_id)} AND o.platform_id = v.platform_id
+                  AND o.market_code = v.market_code
+                ORDER BY o.observed_at DESC LIMIT 1) last ON true
+            WHERE last.found IS NULL
+               OR (last.odds1, last.odds2, last.draw) IS DISTINCT FROM (v.odds1, v.odds2, v.draw)
+            ON CONFLICT DO NOTHING
+        """), [(o.platform_id, o.market_code, o.market, o.odds1, o.odds2, o.draw) for o in odds],
+            template="(%s::int, %s::int, %s::text, %s::numeric, %s::numeric, %s::numeric)")
 
     def prune_raw_pages(self, keep_days: int = RAW_PAGES_KEEP_DAYS) -> int:
         """Delete archived pages older than ``keep_days`` (the parsed data stays). Returns rows deleted."""
@@ -468,6 +545,114 @@ class DotaStore:
                 ON CONFLICT (series_id) DO UPDATE SET attempts = 0, last_error = NULL,
                     last_attempt_at = now(), succeeded_at = now()
             """), (series_id,))
+
+    # --- OpenDota enrichment (dota.opendota) --------------------------------------------
+
+    def _opendota_due_sql(self) -> str:
+        return self._q(f"""
+            FROM {{s}}.games g
+            JOIN {{s}}.series s USING (series_id)
+            LEFT JOIN {{s}}.game_meta m USING (map_id)
+            LEFT JOIN {{s}}.opendota_status st ON st.steam_match_id = g.steam_match_id
+            WHERE g.steam_match_id IS NOT NULL
+              AND (g.winner_team_id IS NOT NULL OR s.status = 'finished')
+              AND m.od_parsed IS NOT TRUE
+              AND (st.steam_match_id IS NULL
+                   OR (st.state = 'parsed' AND m.map_id IS NULL)
+                   OR (st.state = 'unparsed' AND st.last_attempt_at < now() - interval '{OD_UNPARSED_EVERY}'
+                       AND st.first_attempt_at > now() - interval '{OD_RETRY_FOR}')
+                   OR (st.state = 'missing' AND st.last_attempt_at < now() - interval '{OD_MISSING_EVERY}'
+                       AND st.attempts < {OD_MISSING_TRIES})
+                   OR (st.state = 'error' AND st.last_attempt_at < now() - interval '{OD_ERROR_EVERY}'
+                       AND st.first_attempt_at > now() - interval '{OD_RETRY_FOR}'))
+        """)
+
+    def opendota_due(self, limit: int | None = None) -> list[tuple[int, int]]:
+        """(map_id, steam_match_id) of finished games OpenDota should be asked about, newest first:
+        never fetched, or not parsed yet / unknown / failed and due for a retry."""
+        sql = ("SELECT g.map_id, g.steam_match_id " + self._opendota_due_sql()
+               + " ORDER BY COALESCE(g.started_at, s.started_at) DESC NULLS LAST, g.map_id DESC"
+               + (" LIMIT %s" if limit is not None else ""))
+        with self.con, self.con.cursor() as cur:
+            cur.execute(sql, (limit,) if limit is not None else None)
+            return [(r[0], r[1]) for r in cur.fetchall()]
+
+    def opendota_waiting(self, first_seen_before=None) -> int:
+        """Games due for OpenDota (optionally: only those first stored before a time)."""
+        sql = "SELECT count(*) " + self._opendota_due_sql()
+        if first_seen_before is not None:
+            sql += " AND g.first_seen_at < %s"
+        with self.con, self.con.cursor() as cur:
+            cur.execute(sql, (first_seen_before,) if first_seen_before is not None else None)
+            return cur.fetchone()[0]
+
+    def game_context(self, map_id: int) -> dict:
+        """What OpenDota players are matched against: the game's sides and DLTV player lines."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute(self._q("SELECT radiant_team_id, dire_team_id FROM {s}.games WHERE map_id = %s"),
+                        (map_id,))
+            row = cur.fetchone() or (None, None)
+            cur.execute(self._q("""
+                SELECT player_id, team_id, hero FROM {s}.game_players WHERE map_id = %s ORDER BY slot
+            """), (map_id,))
+            players = [{"player_id": p, "team_id": t, "hero": h} for p, t, h in cur.fetchall()]
+        return {"radiant_team_id": row[0], "dire_team_id": row[1], "players": players}
+
+    def player_ids_by_steam(self, account_ids) -> dict[int, list[int]]:
+        ids = [int(a) for a in account_ids if a is not None]
+        if not ids:
+            return {}
+        out: dict[int, list[int]] = {}
+        with self.con, self.con.cursor() as cur:
+            cur.execute(self._q("""
+                SELECT steam_id, player_id FROM {s}.players WHERE steam_id = ANY(%s)
+                ORDER BY steam_id, updated_at DESC
+            """), (ids,))
+            for steam_id, player_id in cur.fetchall():
+                out.setdefault(steam_id, []).append(player_id)
+        return out
+
+    def save_opendota(self, map_id: int, steam_match_id: int, meta: dict, lanes: list[dict]) -> None:
+        """Store one OpenDota match for a game (meta + one row per player, replacing earlier
+        ones) and mark the match parsed / unparsed, in one transaction."""
+        cols = ("account_id", "player_id", "is_radiant", "lane", "lane_role", "is_roaming",
+                "lane_efficiency_pct", "gold_10", "xp_10", "lh_10", "dn_10", "kills_10",
+                "deaths_10", "assists_10", "hero_id_valve")
+        with self.con, self.con.cursor() as cur:
+            cur.execute(self._q("""
+                INSERT INTO {s}.game_meta (map_id, steam_match_id, patch, patch_name, od_start_time,
+                    radiant_win, od_parsed, fetched_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (map_id) DO UPDATE SET steam_match_id = EXCLUDED.steam_match_id,
+                    patch = EXCLUDED.patch, patch_name = COALESCE(EXCLUDED.patch_name, {s}.game_meta.patch_name),
+                    od_start_time = EXCLUDED.od_start_time, radiant_win = EXCLUDED.radiant_win,
+                    od_parsed = EXCLUDED.od_parsed, fetched_at = now()
+            """), (map_id, steam_match_id, meta.get("patch"), meta.get("patch_name"),
+                   meta.get("od_start_time"), meta.get("radiant_win"), bool(meta.get("od_parsed"))))
+            cur.execute(self._q("DELETE FROM {s}.game_player_lanes WHERE map_id = %s"), (map_id,))
+            rows = {r["account_id"]: r for r in lanes if r.get("account_id") is not None}
+            if rows:
+                execute_values(cur, self._q(f"""
+                    INSERT INTO {{s}}.game_player_lanes (map_id, steam_match_id, {", ".join(cols)},
+                        fetched_at) VALUES %s
+                """), [(map_id, steam_match_id, *(r.get(c) for c in cols)) for r in rows.values()],
+                    template="(" + ", ".join(["%s"] * (len(cols) + 2)) + ", now())")
+            self._mark_opendota(cur, steam_match_id, "parsed" if meta.get("od_parsed") else "unparsed")
+
+    def mark_opendota(self, steam_match_id: int, state: str, error: str | None = None) -> None:
+        with self.con, self.con.cursor() as cur:
+            self._mark_opendota(cur, steam_match_id, state, error)
+
+    def _mark_opendota(self, cur, steam_match_id: int, state: str, error: str | None = None) -> None:
+        # attempts counts the tries in the current state (a change of state starts again at 1)
+        cur.execute(self._q("""
+            INSERT INTO {s}.opendota_status AS st (steam_match_id, state, attempts, first_attempt_at,
+                last_attempt_at, last_error)
+            VALUES (%s, %s, 1, now(), now(), %s)
+            ON CONFLICT (steam_match_id) DO UPDATE SET
+                attempts = CASE WHEN st.state = EXCLUDED.state THEN st.attempts + 1 ELSE 1 END,
+                state = EXCLUDED.state, last_attempt_at = now(), last_error = EXCLUDED.last_error
+        """), (steam_match_id, state, (error or "")[:2000] or None))
 
     # --- small key/value state (e.g. last ranking scrape) -------------------------------
 

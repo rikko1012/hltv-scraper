@@ -147,7 +147,16 @@ def test_hltv_readers_can_read_dota_tables_and_nothing_more(shared):
                         JOIN {shared['schema']}.games g USING (map_id)
                         JOIN {shared['schema']}.series s ON s.series_id = g.series_id""")
         assert cur.fetchone()[0] == 20
+        # the model-data tables (OpenDota lanes, snapshots) and the first-seen columns too
+        for table in ("game_meta", "game_player_lanes", "opendota_status", "series_lineup_snapshots",
+                      "prop_line_snapshots", "odds_snapshots"):
+            cur.execute(f"SELECT count(*) FROM {shared['schema']}.{table}")
+        cur.execute(f"SELECT count(first_seen_at) FROM {shared['schema']}.game_players")
+        assert cur.fetchone()[0] == 20
+        cur.execute(f"SELECT count(*) FROM {shared['schema']}.odds_snapshots")
+        assert cur.fetchone()[0] == 2
     con.close()
+    assert refused(shared["reader_dsn"], f"INSERT INTO {shared['schema']}.game_player_lanes (map_id, account_id) VALUES (1, 1)")
     assert refused(shared["reader_dsn"], f"INSERT INTO {shared['schema']}.scraper_state (key) VALUES ('x')")
     assert refused(shared["reader_dsn"], f"DELETE FROM {shared['schema']}.series")
     assert refused(shared["dota_dsn"], f"SELECT * FROM {hltv_table}")  # still fenced the other way

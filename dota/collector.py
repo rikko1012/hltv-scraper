@@ -37,6 +37,8 @@ log = logging.getLogger("dota")
 
 RANKING_URL = f"{BASE_URL}/ranking"
 RANKING_STATE_KEY = "ranking_scraped_at"
+ENRICH_LIMIT = 40        # OpenDota requests at the end of an update / watch cycle (--enrich)
+ENRICH_SECONDS = 180.0   # ... and at most this long, so the scan keeps its time budget
 
 BLOCKED_HINT = (
     "DLTV's bot check ('Checking your browser...') was not passed. The collector never solves it: "
@@ -327,13 +329,18 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
            ranking_every_hours: float = 24, *, workers: int = 1, retries: int = 2,
            retry_wait: float = 10.0, max_attempts: int = 5, now: datetime | None = None,
            sleep: Callable[[float], None] | None = None,
-           stop: threading.Event | None = None) -> dict:
+           stop: threading.Event | None = None, enrich_limit: int = 0,
+           enrich_seconds: float = ENRICH_SECONDS, opendota_client=None) -> dict:
     """One collection cycle.
 
     1. /matches and /results (until a results page has nothing new) -> listed_matches;
     2. the ranking, when the last one is older than ``ranking_every_hours`` (0 = never);
     3. every due series page (finished but not stored finished, or live) -> series tables,
        retried ``retries`` times with backoff; failures count towards ``max_attempts``.
+
+    4. OpenDota data for up to ``enrich_limit`` finished games (0 = off; the CLI's update and
+       watch default to ENRICH_LIMIT), at most ``enrich_seconds`` long. Its errors never fail
+       the cycle: they are logged and kept in opendota_status / scraper_state.
 
     Setting ``stop`` (watch's Ctrl+C) starts no further series and does not count errors raised
     after it as failures.
@@ -405,8 +412,31 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
             rollback = getattr(getattr(store, "con", None), "rollback", None)
             if rollback:
                 rollback()
+    if (enrich_limit > 0 and hasattr(store, "opendota_due")
+            and not (stop is not None and stop.is_set())):
+        summary["opendota"] = _enrich_step(store, enrich_limit, enrich_seconds, opendota_client)
     _record_cycle(store, summary)
     return summary
+
+
+def _enrich_step(store, limit: int, seconds: float, client=None) -> dict:
+    """OpenDota enrichment inside a cycle: time-capped, and nothing it raises fails the cycle."""
+    from . import opendota
+
+    try:
+        return opendota.enrich(store, limit=limit, time_budget=seconds, client=client)
+    except Exception as e:
+        log.warning("OpenDota enrichment failed: %s", e)
+        rollback = getattr(getattr(store, "con", None), "rollback", None)
+        if rollback:
+            rollback()
+        try:
+            store.set_state(opendota.SUMMARY_STATE_KEY, json.dumps(
+                {"error": str(e)[:300], "at": _utcnow().isoformat()}))
+        except Exception:
+            if rollback:
+                rollback()
+        return {"error": str(e)[:300]}
 
 
 def _utcnow() -> datetime:
@@ -470,9 +500,12 @@ def watch(store, fetcher_factory, interval: float = 300, cycles: int | None = No
 
 
 def _summary_line(s: dict) -> str:
+    od = s.get("opendota") or {}
     return (f"listed {s['listed']}, due {s['due']}, scraped {s['scraped']} "
             f"({s['finished']} finished), failed {len(s['failed'])}"
-            + (f", ranking {s['ranking']} teams" if s.get("ranking") else ""))
+            + (f", ranking {s['ranking']} teams" if s.get("ranking") else "")
+            + (f", OpenDota {od['fetched']} games ({od['parsed']} parsed)" if "fetched" in od else "")
+            + (", OpenDota failed" if "error" in od else ""))
 
 
 # --------------------------------------------------------------------------- CLI helpers
@@ -712,7 +745,18 @@ def cmd_fetch(args) -> int:
 
 def _update_kwargs(args) -> dict:
     return dict(pages=args.pages, limit=args.limit, ranking_every_hours=args.ranking_every,
-                workers=args.workers, retries=args.retries, max_attempts=args.max_attempts)
+                workers=args.workers, retries=args.retries, max_attempts=args.max_attempts,
+                enrich_limit=args.enrich)
+
+
+def cmd_enrich(args) -> int:
+    from . import opendota
+
+    with _store(args) as store:
+        store.init_schema()
+        summary = opendota.enrich(store, limit=args.limit)
+    print(opendota.summary_line(summary))
+    return 1 if summary["errors"] and not summary["fetched"] and not summary["missing"] else 0
 
 
 def cmd_update(args) -> int:
@@ -851,6 +895,9 @@ def _update_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--retries", type=int, default=2, help="retries per series page (default 2)")
     p.add_argument("--max-attempts", type=int, default=5,
                    help="skip a series after this many failed cycles (default 5)")
+    p.add_argument("--enrich", type=int, default=ENRICH_LIMIT, metavar="N",
+                   help=f"then fetch OpenDota data for up to N finished games, at most "
+                        f"{ENRICH_SECONDS / 60:g} min (default {ENRICH_LIMIT}; 0 = off)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -929,6 +976,12 @@ def build_parser() -> argparse.ArgumentParser:
     _update_args(p)
     _common(p)
     p.set_defaults(func=cmd_watch)
+
+    p = sub.add_parser("enrich", help="OpenDota lanes / 10-minute numbers / patch for stored games")
+    p.add_argument("--limit", type=int, default=60,
+                   help="at most N OpenDota requests (default 60; the free tier allows ~60 a minute)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_enrich)
 
     p = sub.add_parser("check", help="health report of the stored data (exit 1 on any error)")
     p.add_argument("--markdown", metavar="FILE", help="also write the report as Markdown")

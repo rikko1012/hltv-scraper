@@ -100,6 +100,9 @@ dota-collector watch                            # update every 5 minutes until C
 dota-collector watch --interval 10 --duration 600
 dota-collector watch --once
 
+dota-collector enrich                           # OpenDota lanes / 10-minute numbers for stored games
+dota-collector enrich --limit 20                # (at most N OpenDota requests; default 60)
+
 dota-collector check                            # health report (exit 1 if an error-level check fails)
 dota-collector check --markdown health.md --stale-hours 6 --max-attempts 5
 dota-collector export --out csv/                # the stored data as CSV files
@@ -149,8 +152,13 @@ database error. The error message says what to do next.
    - Being blocked by the bot check does not count as a failure. The cycle stops and the
      series stays due for the next run.
 
+6. **OpenDota enrichment** (`--enrich N`, default 40; `0` turns it off). Last, the cycle fetches
+   OpenDota data for up to N finished games, capped at 3 minutes; see
+   [Model data](#model-data-opendota-lanes-first-seen-times-snapshots). Its errors never fail
+   the cycle.
+
 Saving a series replaces its games, player lines, draft and odds, so you can scrape it again
-safely.
+safely. The first-seen times and the snapshot tables survive that (see Model data).
 
 At the end of every cycle (also each cycle of `watch`) the collector writes to `scraper_state`:
 `update_finished_at`, `update_summary` (JSON) and, when the cycle went well, `update_succeeded_at`.
@@ -176,6 +184,7 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stale_ranking` | warning | no ranking, or the latest is more than 8 days old |
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
 | `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
+| `opendota_stalled` | warning | games wait for OpenDota data and no OpenDota match was fetched for 24 h (`opendota_ok_at` in `scraper_state`; before the first fetch ever: games first stored more than 24 h ago still wait) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
 also writes the report (`# Dota collector health`, the table, a summary line and the latest
@@ -206,7 +215,7 @@ releases.
 
 | Workflow | When | What |
 |---|---|---|
-| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90` cycle (tried twice; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
+| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90 --enrich 40` cycle (tried twice, the second try with `--enrich 0`; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
 | `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
 | `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
 | `dota-restore.yml` | manual | Puts a `dota-backup-*` release (default: the newest) back into the `DOTA_DB_DSN` database: drops the `dota` schema and restores it in one transaction (a failed restore leaves the old schema); the next scan's `init-db` adds tables newer than the backup. Waits for a running scan (same concurrency group). |
@@ -359,9 +368,99 @@ ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m 
 | `rankings` | ranked_on, rank | Weekly DLTV ranking. |
 | `scrape_status` | series_id | Attempts, last error, last success. |
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
-| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`. |
+| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
+| `game_meta`, `game_player_lanes`, `opendota_status` | map_id; map_id, account_id; steam_match_id | OpenDota data per game, see Model data. |
+| `series_lineup_snapshots`, `odds_snapshots`, `prop_line_snapshots` | see Model data | Append-only history of lineups, odds and PrizePicks lines. |
+
+`series`, `games` and `game_players` also have `first_seen_at` (see Model data).
 
 All times are `timestamptz` in UTC.
+
+## Model data: OpenDota lanes, first-seen times, snapshots
+
+Data for a grading / modelling engine (the grader reads it with its read-only login; `db_setup`
+grants SELECT on every Dota table, new ones included). Everything here is additive: `init-db`
+(and every `update` / `watch` / `check`) adds the tables and columns to an older schema, without
+touching existing rows.
+
+### OpenDota: `game_meta`, `game_player_lanes`, `opendota_status`
+
+`dota-collector enrich [--limit N]` (and step 6 of every `update` / `watch` cycle) asks
+`https://api.opendota.com/api/matches/<steam_match_id>` (no key) about finished games
+(`games.winner_team_id` set, or the series finished) that have a Valve match id, newest first.
+The free tier allows about 60 requests a minute and has a daily cap, so requests are paced
+1.1 s apart, `--limit` counts every request (default 60 for `enrich`, 40 per cycle), and a 429
+waits once (`Retry-After`, else 30 s; a `Retry-After` over 60 s, e.g. at the daily cap, ends the
+run at once) and then ends the run: the games stay due. A cycle's enrichment also stops after
+3 minutes. `/constants/patch` is fetched before the first match (when the limit leaves room for
+a match too); a game that needs `/constants/heroes` after the limit is spent is not stored but
+stays due, so no game is stored half-matched (except a run's first, so a tiny limit progresses). A parse is never requested (no `POST /request`).
+
+- `game_meta` (one row per `map_id`): `steam_match_id`, OpenDota `patch` id and `patch_name`
+  (from `/constants/patch`, fetched once per run), `od_start_time`, `radiant_win`, and
+  `od_parsed` - whether OpenDota had parsed the replay.
+- `game_player_lanes` (`map_id`, `account_id`): `player_id` (DLTV), `is_radiant`,
+  `hero_id_valve`, and, **only when `od_parsed`**: `lane` (1 bot, 2 mid, 3 top, 4/5 jungle),
+  `lane_role` (1 safe, 2 mid, 3 off, 4 jungle), `is_roaming`, `lane_efficiency_pct` (OpenDota's
+  0-1 value times 100), `gold_10`, `xp_10`, `lh_10`, `dn_10` (index 10 of OpenDota's per-minute
+  `gold_t` / `xp_t` / `lh_t` / `dn_t`; NULL in a game shorter than 10 minutes) and
+  `kills_10`, `deaths_10`, `assists_10` (entries before 600 s in the player's `kills_log`,
+  `deaths_log` and `assists_log`; a log OpenDota does not send leaves the column NULL). An
+  unparsed match still gives every player's account, side and hero: its lane columns are NULL
+  until a later fetch finds it parsed, and then the rows are replaced.
+- `player_id`: the DLTV player whose `players.steam_id` is the account id (true for ~96% of
+  DLTV players; when several share it, the one in this game wins); else the DLTV player on the
+  same side (radiant/dire team id of the game -> `game_players.team_id`) with the same hero
+  (Valve hero names from `/constants/heroes`, fetched only when needed, once per run); else NULL.
+- `opendota_status` (per `steam_match_id`): `state` `parsed` | `unparsed` | `missing` (404) |
+  `error`, `attempts` (tries in the current state), `first_attempt_at`, `last_attempt_at`,
+  `last_error`. Retries: unparsed every 12 h for 7 days after the first try; missing every 24 h,
+  3 tries in all; other errors (5xx, timeouts, odd JSON) every hour for 7 days. Parsed is final.
+- `scraper_state`: `opendota_ok_at` (last match fetched) and `opendota_summary` (last run, JSON).
+  `check` warns (`opendota_stalled`) when games wait and nothing was fetched for 24 h.
+
+The rows are keyed by `map_id` but are not foreign keys: re-scraping a series (which replaces its
+games) keeps them.
+
+```sql
+-- 10-minute gold: safe-lane core against the opposing offlane core. OpenDota gives every player
+-- in a lane that lane's role (supports too), so the core is the one with the most last hits.
+WITH core AS (
+    SELECT DISTINCT ON (map_id, is_radiant, lane) *
+    FROM game_player_lanes WHERE lane_role IN (1, 3)
+    ORDER BY map_id, is_radiant, lane, lh_10 DESC NULLS LAST)
+SELECT sl.map_id, sl.is_radiant AS safe_is_radiant, sl.player_id AS safe_core,
+       ol.player_id AS off_core, sl.gold_10 - ol.gold_10 AS gold_10_diff
+FROM core sl JOIN core ol ON ol.map_id = sl.map_id AND ol.lane = sl.lane
+     AND ol.is_radiant <> sl.is_radiant AND ol.lane_role = 3
+JOIN game_meta m ON m.map_id = sl.map_id
+WHERE sl.lane_role = 1 AND m.od_parsed;
+```
+
+### First-seen times
+
+`series.first_seen_at`, `games.first_seen_at` and `game_players.first_seen_at` are set when the
+row is first stored and never change: `save_series` replaces games and player lines on every
+re-scrape, so it carries the time over (games by `map_id`, player lines by `(map_id, player_id)`,
+or the slot for a line without a player id). Rows stored before these columns existed keep
+NULL (unknown); nothing is back-filled with a made-up time.
+
+### Snapshots (append-only)
+
+- `series_lineup_snapshots` (`series_id`, `lineup_hash`): every distinct lineup a series page
+  showed - `lineup` is a JSON list of `{player_id, nickname, team_id, role, stand_in}` in page
+  order, `lineup_hash` its SHA-256, `observed_at` when it was first seen. Written on every
+  `save_series`; a lineup the series already showed adds nothing.
+- `odds_snapshots` (`series_id`, `platform_id`, `market_code`, `observed_at`): on every
+  `save_series`, a row per market that is new or whose `odds1` / `odds2` / `draw` differ from
+  its latest snapshot. (`odds` still holds only the current prices.)
+- `prop_line_snapshots` (`projection_id`, `observed_at`): `python -m dota.props`
+  (dota-props.yml, every 20 minutes) first writes the complete board to
+  `scraper_state.prizepicks_board_v1` exactly as before, then, in a separate transaction, appends
+  a row per projection that is new or whose `line`, `odds_type`, `status` or `start_time`
+  changed: `pp_player_id`, `player_name`, `stat_type`, `period` (PrizePicks' duration, e.g.
+  "Maps 1-2"), `game_id` and the projection's `raw` JSON. A failure there (or a table `init-db`
+  has not created yet) is printed and never fails the board snapshot.
 
 ## Example queries
 

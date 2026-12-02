@@ -448,8 +448,9 @@ COMMANDS = {
     "watch": ["--interval", "5", "--once", "--duration", "60"],
     "check": ["--markdown", "health.md", "--stale-hours", "6", "--max-attempts", "5"],
     "export": ["--out", "csv"],
+    "enrich": ["--limit", "5"],
 }
-NO_BROWSER = {"init-db", "check", "export"}
+NO_BROWSER = {"init-db", "check", "export", "enrich"}
 
 
 @pytest.mark.parametrize("command", sorted(COMMANDS))
@@ -472,9 +473,11 @@ def test_global_options_before_or_after_the_command():
     a = parser.parse_args(["update", "--schema", "dota3", "--browser", "scrapling", "--delay", "2", "3"])
     assert (a.schema, a.browser, a.delay, a.verbose) == ("dota3", "scrapling", [2.0, 3.0], False)
     a = parser.parse_args(["update"])
-    assert (a.pages, a.workers, a.limit, a.ranking_every) == (3, 1, None, 24)
+    assert (a.pages, a.workers, a.limit, a.ranking_every, a.enrich) == (3, 1, None, 24, 40)
     a = parser.parse_args(["watch"])
-    assert (a.interval, a.once, a.duration) == (5, False, None)
+    assert (a.interval, a.once, a.duration, a.enrich) == (5, False, None, 40)
+    assert parser.parse_args(["watch", "--enrich", "0"]).enrich == 0
+    assert parser.parse_args(["enrich"]).limit == 60
     a = parser.parse_args(["check"])
     assert (a.markdown, a.stale_hours, a.max_attempts, a.backlog) == (None, 6, 5, 50)
     a = parser.parse_args(["--config", "dota.ini", "export", "-d", "out"])

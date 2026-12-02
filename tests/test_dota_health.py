@@ -54,7 +54,7 @@ def healthy(store, now):
 
 EXPECTED_CHECKS = {"stale_update", "stale_listing", "failed_series", "given_up_series", "due_backlog",
                    "game_player_count", "games_without_stats", "zero_game_series", "draft_null_hero", "stale_ranking",
-                   "stuck_upcoming", "history_stalled"}
+                   "stuck_upcoming", "history_stalled", "opendota_stalled"}
 
 
 def test_history_stalled_after_a_day_of_failures(store):
