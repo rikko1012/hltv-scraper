@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: rikko1012/grader
-          ref: 65a46bf7a53deb9e6bc07eded52185f8eb96dded
+          ref: 4f52233be01680dc8718030e000f64d3935e8d1e
           path: grader
           persist-credentials: false
       - uses: actions/setup-python@v6
