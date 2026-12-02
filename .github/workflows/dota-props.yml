@@ -1,0 +1,23 @@
+name: dota-props
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: dota-props
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install psycopg2-binary
+      - run: python -m dota.props
+        env:
+          DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
