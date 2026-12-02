@@ -235,6 +235,16 @@ def test_finished_series_header(finished):
     e = s.event
     assert (e.event_id, e.name, e.slug, e.tier) == (6732, "Esports Pro Circuit Season 4", "esports-pro-circuit-season-4", 7)
     assert (e.stage, e.group, e.league_id) == ("Group Stage (Round-Robin)", "Group B", 20212)
+    assert e.league_ids == (20212,)
+
+
+def test_event_keeps_every_valve_league_id():
+    # European Pro League Season 41 lists two Valve leagues and its games are played in the
+    # second (OpenDota leagueid 20276), so keep them all, not only steam_ids[0].
+    html = load("dota/match_finished.html")
+    assert html.count('"steam_ids":["20212"]') == 1
+    s = dltv.parse_series(html.replace('"steam_ids":["20212"]', '"steam_ids":["18866","20276"]'))
+    assert (s.event.league_id, s.event.league_ids) == (18866, (18866, 20276))
 
 
 def test_finished_series_players(finished):

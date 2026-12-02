@@ -21,7 +21,7 @@ def shared():
     if not dsn:
         pytest.skip("set HLTV_TEST_DSN to run database tests")
     tag = uuid.uuid4().hex[:8]
-    admin_role, dota_role = f"adm_{tag}", f"dota_{tag}"
+    admin_role, dota_role, reader_role = f"adm_{tag}", f"dota_{tag}", f"rdr_{tag}"
     hltv_schema, dota_schema = f"hltv_{tag}", f"dota_{tag}"
     su = psycopg2.connect(dsn)
     su.autocommit = True
@@ -39,12 +39,15 @@ def shared():
         c.execute(f"CREATE SCHEMA {hltv_schema}")
         c.execute(f"CREATE TABLE {hltv_schema}.match_overview (id int)")
         c.execute(f"INSERT INTO {hltv_schema}.match_overview VALUES (1)")
+        c.execute(f"CREATE ROLE {reader_role} LOGIN PASSWORD 'rdr'")  # like hltv_reader
+        c.execute(f"GRANT USAGE ON SCHEMA {hltv_schema} TO {reader_role}")
+        c.execute(f"GRANT SELECT ON {hltv_schema}.match_overview TO {reader_role}")
     adm.close()
-    yield {"admin_dsn": admin_dsn, "dota_dsn": dota_dsn, "admin": admin_role, "dota": dota_role,
+    yield {"reader_dsn": make_dsn(**base, user=reader_role, password="rdr"), "reader": reader_role,"admin_dsn": admin_dsn, "dota_dsn": dota_dsn, "admin": admin_role, "dota": dota_role,
            "hltv_schema": hltv_schema, "schema": dota_schema}
     for schema in (dota_schema, hltv_schema):
         cur.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    for role in (dota_role, admin_role):
+    for role in (reader_role, dota_role, admin_role):
         cur.execute(f"SELECT 1 FROM pg_roles WHERE rolname = '{role}'")
         if cur.fetchone():
             cur.execute(f"DROP OWNED BY {role}")
@@ -127,3 +130,33 @@ def test_setup_refuses_unsafe_logins(shared):
         setup(shared["admin_dsn"], make_dsn(**{**base, "user": "postgres"}), shared["schema"])
     with pytest.raises(ValueError):
         setup(shared["admin_dsn"], shared["dota_dsn"], "public")
+
+
+def test_hltv_readers_can_read_dota_tables_and_nothing_more(shared):
+    """The grader reads Dota with the HLTV reader login (or DOTA_READ_DSN): every login that may
+    read the HLTV tables gets SELECT on the Dota schema, including tables created later."""
+    hltv_table = f"{shared['hltv_schema']}.match_overview"
+    setup(shared["admin_dsn"], shared["dota_dsn"], shared["schema"], hltv_table=hltv_table)
+    store = DotaStore({"dsn": shared["dota_dsn"]}, schema=shared["schema"])
+    store.init_schema()  # tables made AFTER the grant: default privileges cover them
+    store.save_series(make_series(1))
+    store.close()
+    con = psycopg2.connect(shared["reader_dsn"])
+    with con.cursor() as cur:
+        cur.execute(f"""SELECT count(*) FROM {shared['schema']}.game_players p
+                        JOIN {shared['schema']}.games g USING (map_id)
+                        JOIN {shared['schema']}.series s ON s.series_id = g.series_id""")
+        assert cur.fetchone()[0] == 20
+        # the model-data tables (OpenDota lanes, snapshots) and the first-seen columns too
+        for table in ("game_meta", "game_player_lanes", "opendota_status", "series_lineup_snapshots",
+                      "prop_line_snapshots", "odds_snapshots"):
+            cur.execute(f"SELECT count(*) FROM {shared['schema']}.{table}")
+        cur.execute(f"SELECT count(first_seen_at) FROM {shared['schema']}.game_players")
+        assert cur.fetchone()[0] == 20
+        cur.execute(f"SELECT count(*) FROM {shared['schema']}.odds_snapshots")
+        assert cur.fetchone()[0] == 2
+    con.close()
+    assert refused(shared["reader_dsn"], f"INSERT INTO {shared['schema']}.game_player_lanes (map_id, account_id) VALUES (1, 1)")
+    assert refused(shared["reader_dsn"], f"INSERT INTO {shared['schema']}.scraper_state (key) VALUES ('x')")
+    assert refused(shared["reader_dsn"], f"DELETE FROM {shared['schema']}.series")
+    assert refused(shared["dota_dsn"], f"SELECT * FROM {hltv_table}")  # still fenced the other way

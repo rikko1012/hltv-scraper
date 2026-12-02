@@ -10,7 +10,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from .history import ERROR_SINCE_KEY as HISTORY_ERROR_SINCE_KEY
+from .opendota import OK_STATE_KEY as OPENDOTA_OK_STATE_KEY
 from .store import LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
+
+HISTORY_STALL = timedelta(hours=24)
+OPENDOTA_STALL = timedelta(hours=24)
 
 ERROR = "error"
 WARNING = "warning"
@@ -131,6 +136,27 @@ def health_check(store, stale_hours: float = 6, max_attempts: int = 5, backlog_l
     for severity, check, description, sql in SQL_CHECKS[2:]:
         n = _scalar(store, sql, params) or 0
         report.append(_row(severity, check, n, n == 0, description))
+
+    # The six-month backfill never fails a cycle (update() swallows its errors), so a page it
+    # cannot get past would otherwise go unnoticed. A warning, not an error: live work is fine.
+    failing = _parse_time(store.get_state(HISTORY_ERROR_SINCE_KEY))
+    stalled = failing is not None and now - failing > HISTORY_STALL
+    report.append(_row(
+        WARNING, "history_stalled", int(stalled), not stalled,
+        f"six-month history backfill failing for more than {HISTORY_STALL.days * 24} h "
+        f"(failing since: {_age(failing, now)})"))
+
+    # OpenDota enrichment never fails a cycle either: warn when games wait for it and no match
+    # was fetched for a day (with no fetch ever: games stored more than a day ago still wait).
+    od_ok = _parse_time(store.get_state(OPENDOTA_OK_STATE_KEY))
+    if od_ok is not None:
+        waiting = store.opendota_waiting() if now - od_ok > OPENDOTA_STALL else 0
+    else:
+        waiting = store.opendota_waiting(first_seen_before=now - OPENDOTA_STALL)
+    report.append(_row(
+        WARNING, "opendota_stalled", waiting, waiting == 0,
+        f"games waiting for OpenDota data while no OpenDota match was fetched for "
+        f"{OPENDOTA_STALL.days * 24} h (last fetch: {_age(od_ok, now)})"))
     return report
 
 

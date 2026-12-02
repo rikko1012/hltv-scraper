@@ -50,8 +50,13 @@ def _dsn_parts(dsn: str) -> dict:
         raise SetupError(f"DOTA_DB_DSN is not a valid connection string: {e}") from None
 
 
-def setup(admin_dsn: str, dota_dsn: str, schema: str = "dota") -> list[str]:
-    """Create or repair the Dota role and schema. Returns notes (warnings) for the report."""
+HLTV_TABLE = "public.match_overview"   # a login that may read this reads the HLTV data
+
+
+def setup(admin_dsn: str, dota_dsn: str, schema: str = "dota", extra_readers: tuple[str, ...] = (),
+          hltv_table: str = HLTV_TABLE) -> list[str]:
+    """Create or repair the Dota role and schema, and read-only access for the HLTV readers (and
+    ``extra_readers``). Returns notes (warnings) for the report."""
     _check_schema(schema)
     parts = _dsn_parts(dota_dsn)
     role, password = parts.get("user"), parts.get("password")
@@ -115,6 +120,35 @@ def setup(admin_dsn: str, dota_dsn: str, schema: str = "dota") -> list[str]:
             for (name,) in cur.fetchall():  # free-standing sequences (owned ones move with their table)
                 cur.execute(sql.SQL("ALTER SEQUENCE {}.{} OWNER TO {}").format(sch, sql.Identifier(name), ident))
 
+            # Read-only access for whoever reads the HLTV data (the grader connects as the HLTV
+            # reader, or with DOTA_READ_DSN): every login that may SELECT the HLTV tables may
+            # SELECT the Dota tables, now and the ones made later. Never more than SELECT.
+            readers = set(extra_readers)
+            cur.execute("SELECT to_regclass(%s) IS NOT NULL", (hltv_table,))
+            if cur.fetchone()[0]:
+                cur.execute("""
+                    SELECT rolname FROM pg_roles
+                    WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN (%s, %s)
+                      AND rolname NOT LIKE 'pg\\_%%'
+                      AND has_table_privilege(oid, %s, 'SELECT')
+                """, (role, admin_user, hltv_table))
+                readers |= {r[0] for r in cur.fetchall()}
+            readers.discard(role)
+            for reader in sorted(readers):
+                if not _ROLE.fullmatch(reader):
+                    raise SetupError(f"{reader!r} is not a plain role name")
+                cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (reader,))
+                if not cur.fetchone():
+                    notes.append(f"read access: no role named {reader!r}")
+                    continue
+                r_ident = sql.Identifier(reader)
+                cur.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sch, r_ident))
+                cur.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(sch, r_ident))
+                cur.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT SELECT ON TABLES TO {}")
+                            .format(ident, sch, r_ident))
+            if readers:
+                log.info("read-only access to %s for: %s", schema, ", ".join(sorted(readers)))
+
             # what the Dota login could still reach outside its schema (granted to PUBLIC)
             cur.execute("""
                 SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -153,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
                   "(the Dota login to create)")
         return 2
     try:
-        notes = setup(admin_dsn, dota_dsn, args.schema)
+        extra = tuple(r.strip() for r in os.environ.get("DOTA_READ_ROLES", "").split(",") if r.strip())
+        notes = setup(admin_dsn, dota_dsn, args.schema, extra)
     except (SetupError, ValueError, psycopg2.Error) as e:
         log.error("%s", str(e).strip())
         return 1

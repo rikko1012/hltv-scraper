@@ -448,8 +448,9 @@ COMMANDS = {
     "watch": ["--interval", "5", "--once", "--duration", "60"],
     "check": ["--markdown", "health.md", "--stale-hours", "6", "--max-attempts", "5"],
     "export": ["--out", "csv"],
+    "enrich": ["--limit", "5"],
 }
-NO_BROWSER = {"init-db", "check", "export"}
+NO_BROWSER = {"init-db", "check", "export", "enrich"}
 
 
 @pytest.mark.parametrize("command", sorted(COMMANDS))
@@ -472,9 +473,11 @@ def test_global_options_before_or_after_the_command():
     a = parser.parse_args(["update", "--schema", "dota3", "--browser", "scrapling", "--delay", "2", "3"])
     assert (a.schema, a.browser, a.delay, a.verbose) == ("dota3", "scrapling", [2.0, 3.0], False)
     a = parser.parse_args(["update"])
-    assert (a.pages, a.workers, a.limit, a.ranking_every) == (3, 1, None, 24)
+    assert (a.pages, a.workers, a.limit, a.ranking_every, a.enrich) == (3, 1, None, 24, 40)
     a = parser.parse_args(["watch"])
-    assert (a.interval, a.once, a.duration) == (5, False, None)
+    assert (a.interval, a.once, a.duration, a.enrich) == (5, False, None, 40)
+    assert parser.parse_args(["watch", "--enrich", "0"]).enrich == 0
+    assert parser.parse_args(["enrich"]).limit == 60
     a = parser.parse_args(["check"])
     assert (a.markdown, a.stale_hours, a.max_attempts, a.backlog) == (None, 6, 5, 50)
     a = parser.parse_args(["--config", "dota.ini", "export", "-d", "out"])
@@ -574,6 +577,39 @@ def test_cli_parse_error_on_gate_page(monkeypatch, caplog):
     monkeypatch.setattr(collector, "_factory", lambda args: factory_for({RANKING: gate}))
     assert collector.main(["ranking"]) == 2
     assert "unexpected page" in caplog.text
+
+
+def test_failing_history_is_recorded_for_the_health_check(monkeypatch):
+    from types import SimpleNamespace
+
+    from dota import history
+
+    class HistoryStore(ListingStore):
+        automatic_history = True
+        con = SimpleNamespace(rollback=lambda: None)
+
+    calls = []
+
+    def step(store, fetcher, now, stop=None):
+        calls.append(now)
+        if len(calls) <= 2:
+            raise ValueError("History page contains non-final results; cursor retained")
+        return {"index_complete": False}
+
+    monkeypatch.setattr(history, "history_step", step)
+    store = HistoryStore({S1, S2})
+    t0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    summary = collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0,
+                               retry_wait=0, now=t0)
+    # the normal cycle is untouched, the failure is remembered from its first time on
+    assert summary["scraped"] == 2 and collector.cycle_ok(summary) and "error" in summary["history"]
+    assert store.state[history.ERROR_SINCE_KEY] == t0.isoformat()
+    collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0,
+                     now=t0 + timedelta(hours=2))
+    assert store.state[history.ERROR_SINCE_KEY] == t0.isoformat()
+    collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0,
+                     now=t0 + timedelta(hours=4))
+    assert store.state[history.ERROR_SINCE_KEY] == ""
 
 
 # --------------------------------------------------------------------------- with Postgres
