@@ -224,15 +224,17 @@ class DotaStore:
         if not slug or not event.name:
             return
         cur.execute(self._q("""
-            INSERT INTO {s}.events AS e (slug, event_id, name, tier, league_id)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO {s}.events AS e (slug, event_id, name, tier, league_id, league_ids)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (slug) DO UPDATE SET
                 event_id = COALESCE(EXCLUDED.event_id, e.event_id),
                 name = EXCLUDED.name,
                 tier = COALESCE(EXCLUDED.tier, e.tier),
                 league_id = COALESCE(EXCLUDED.league_id, e.league_id),
+                league_ids = COALESCE(EXCLUDED.league_ids, e.league_ids),
                 updated_at = now()
-        """), (slug, event.event_id, event.name, event.tier, event.league_id))
+        """), (slug, event.event_id, event.name, event.tier, event.league_id,
+               list(event.league_ids) or None))
 
     # --- series -------------------------------------------------------------------------
 

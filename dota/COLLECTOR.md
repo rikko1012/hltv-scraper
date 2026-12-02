@@ -117,14 +117,30 @@ database error. The error message says what to do next.
 2. **Ranking.** It scrapes the ranking when the last one is more than `--ranking-every` hours
    old (default 24; `0` turns it off). The time of the last scrape is kept in
    `scraper_state`.
-3. **Series pages.** It scrapes every series that is due:
+3. **History backfill** (`dota/history.py`, database store only). Each cycle walks a few more
+   result date pages back in time, until six calendar months before its first run, and adds
+   their rows to `listed_matches` so step 4 scrapes them. A DLTV date page shows the six days up
+   to its date and its "Go to" link steps back three days, so pages overlap and leave no gaps.
+   Per cycle it reads at most 10 pages or 90 seconds, and it fetches nothing while 100 or more
+   series are already due (the check runs before each page, so one page can overshoot by a
+   page's worth). Its cursor is saved in `scraper_state` (`history_backfill_v1`) after each
+   page, and once the six-month floor is reached it stops for good (`index_complete`). Rows in
+   an "Unknown Date" group (old pages have one: a finished series DLTV has no time for) are
+   skipped, since they cannot be placed against the floor. Any error (bot check, odd page)
+   leaves the cursor where it was and never fails the cycle: the summary gets
+   `history: {"error": ...}`, `history_error_since` records when the failures began (cleared by
+   the next clean step), and `check` warns (`history_stalled`) after 24 h of failures.
+4. **Series pages.** It scrapes every series that is due:
    - listed as finished but not yet stored as finished with at least one game;
    - live, or started but not finished, so the page is refreshed every cycle until it ends.
 
-   Finished series go first, newest first. `--limit N` caps the number of pages per cycle.
+   Finished series that ended in the last 7 days go first (newest first), then live ones, then
+   older finished ones (the history backlog). On the first backfill cycles, recent results the
+   history adds can therefore hold live series back for a cycle or two. `--limit N` caps the
+   number of pages per cycle.
    `--workers N` runs N browsers in parallel; all database writes still happen on one
    connection.
-4. **Retries and errors.**
+5. **Retries and errors.**
    - Each page is retried `--retries` times (default 2), with a growing pause.
    - A failure is counted in `scrape_status`. After `--max-attempts` failures (default 5),
      the series is skipped, except for one more try a day while it is less than 14 days old
@@ -152,12 +168,14 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stale_listing` | error | /matches + /results not stored for `--stale-hours` |
 | `failed_series` | error | listed finished series that reached `--max-attempts` failures (default 5) in the last 24 h; it clears by itself after a day, so one dead page raises one alert that closes again |
 | `given_up_series` | warning | listed finished series that failed `--max-attempts` times or more (retried once a day) and are still not stored |
-| `game_player_count` | error | games stored without exactly 10 player lines |
 | `due_backlog` | warning | more than `--backlog` (default 50) series pages due |
+| `game_player_count` | error | games stored with some player lines but not exactly 10 (a game with none is DLTV not having its stats; see the next row) |
+| `games_without_stats` | warning | games still without any player line 3 days after the series ended (DLTV never published them; rechecked every 6 h until then) |
 | `zero_game_series` | warning | finished series with no game that ended more than 2 days ago |
 | `draft_null_hero` | warning | draft actions whose hero could not be named |
 | `stale_ranking` | warning | no ranking, or the latest is more than 8 days old |
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
+| `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
 also writes the report (`# Dota collector health`, the table, a summary line and the latest
@@ -180,7 +198,7 @@ ranking only). Times are UTC.
 
 ## Running unattended
 
-The Dota side runs on its own, like the HLTV scraper, through four GitHub workflows. They share
+The Dota side runs on its own, like the HLTV scraper, through its own GitHub workflows. They share
 nothing with the HLTV ones: their own concurrency group (`dota-watch`), data branch
 (`dota-data`), release tags (`dota-backup-*`), alert label and kinds, and database secret. They never read
 `HLTV_DB_DSN`, never push to `data` or `status`, and never list or delete HLTV's `backup-*`
@@ -188,7 +206,7 @@ releases.
 
 | Workflow | When | What |
 |---|---|---|
-| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 100` cycle (tried twice; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to backfill older result days first. |
+| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90` cycle (tried twice; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
 | `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
 | `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
 | `dota-restore.yml` | manual | Puts a `dota-backup-*` release (default: the newest) back into the `DOTA_DB_DSN` database: drops the `dota` schema and restores it in one transaction (a failed restore leaves the old schema); the next scan's `init-db` adds tables newer than the backup. Waits for a running scan (same concurrency group). |
@@ -198,6 +216,19 @@ lean because private repositories have limited Actions minutes: no FlareSolverr 
 container (DLTV is not behind Cloudflare; `--browser auto` tries Scrapling, then Camoufox) and
 step timeouts (scan 35 min, backfill 20, save 10). The job timeout (60 min, 80 with a backfill)
 is above their sum, so a slow run fails a step and alerts rather than being cancelled.
+
+**Catch-up.** In this private repository GitHub drops most `schedule:` runs (`dota-watch.yml`
+had no scheduled run at all in its first day on the default branch, and `dota-backup.yml`'s daily
+cron never fired). HLTV copes the same way through `status.yml` and `scripts/catch_up.py`; the Dota
+side has `dota-catch-up.yml`, which runs after workflows that do run (`watch`, `status`, `props`,
+`live-check`, `tests`, `dota-live-check`, `dota-props`, `dota-watch`), hourly at :47 and by hand.
+It runs `python3 dota/catch_up.py` (standard library only, no pip install): for `dota-watch.yml`
+(newest run on the default branch older than 2.5 hours) and `dota-backup.yml` (older than 26
+hours) it dispatches one run, unless a run of that workflow is already queued or running. Runs on
+other branches do not count. A failed GitHub request fails the job with `::error::` and
+dispatches nothing; a failed dispatch is not retried until the next invocation re-reads the runs.
+It never dispatches HLTV workflows, holds only `actions: write` and `contents: read`, and is not
+triggered by `dota-status` (which runs after it), so the two cannot chain.
 
 **Schedules only run from the default branch.** GitHub starts `schedule:` triggers from the
 workflow files on the default branch only, so the Dota workflows run on their own only once
@@ -324,11 +355,11 @@ ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m 
 | `game_players` | map_id, slot | Per-player line: hero, K/D/A, net worth, LH/DN, GPM/XPM, damage, heal, KP%, items, backpack, neutral item, scepter, shard. |
 | `draft` | map_id, pick_order | Picks and bans in order: side, team, hero. |
 | `odds` | series_id, platform_id, market_code | Bookmaker odds DLTV shows. |
-| `teams`, `players`, `events` | DLTV ids (event: slug) | Upserted from every page. |
+| `teams`, `players`, `events` | DLTV ids (event: slug) | Upserted from every page. `events.league_ids` holds every Valve league id DLTV lists for the event; `league_id` is only the first of them, which can be an umbrella league rather than the one the games are played in (EPL Season 41: 18866, games in 20276). `players.steam_id` is the 32-bit account id of the DLTV profile; a player on another account (or an unflagged stand-in) does not match it. |
 | `rankings` | ranked_on, rank | Weekly DLTV ranking. |
 | `scrape_status` | series_id | Attempts, last error, last success. |
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
-| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`. |
+| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`. |
 
 All times are `timestamptz` in UTC.
 

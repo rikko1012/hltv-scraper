@@ -256,6 +256,21 @@ def test_save_ranking(store):
     assert set(store.frame("SELECT team_id FROM teams")["team_id"]) == {9247, 5992}
 
 
+def test_event_league_ids_and_column_added_to_an_older_schema(store):
+    s = make_series()
+    store.save_series(replace(s, event=replace(s.event, league_id=18866, league_ids=(18866, 20276))))
+    row = store.frame("SELECT league_id, league_ids FROM events").iloc[0]
+    assert row.league_id == 18866 and row.league_ids == [18866, 20276]
+    store.save_series(s)  # a ref without the list keeps the stored one
+    assert store.frame("SELECT league_ids FROM events")["league_ids"][0] == [18866, 20276]
+    # a database made before the column existed gets it from init_schema (kept data intact)
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("ALTER TABLE {s}.events DROP COLUMN league_ids"))
+    store.init_schema()
+    row = store.frame("SELECT league_id, league_ids FROM events").iloc[0]
+    assert row.league_id == 20212 and row.league_ids is None
+
+
 def test_save_event_team_and_state(store):
     ev = EventPage(6000, "DreamLeague Season 30", "dreamleague-season-30", tier=1,
                    start_date=date(2026, 12, 2), end_date=date(2026, 12, 13), prize_pool_usd=1000000,

@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS {schema}.events (
     event_id    bigint,
     name        text NOT NULL,
     tier        smallint,
-    league_id   bigint,
+    league_id   bigint,          -- DLTV's first listed Valve league id (may be an umbrella league)
+    league_ids  bigint[],        -- every Valve league id DLTV lists for the event, in its order
     start_date  date,
     end_date    date,
     prize_pool_usd bigint,
@@ -48,6 +49,13 @@ CREATE TABLE IF NOT EXISTS {schema}.events (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS events_event_id_idx ON {schema}.events (event_id);
+-- Added after the first release: checked first, so a schema that has it takes no table lock.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                   AND table_name = 'events' AND column_name = 'league_ids') THEN
+        ALTER TABLE {schema}.events ADD COLUMN league_ids bigint[];
+    END IF;
+END $$;
 
 -- Rows of /matches and /results. scheduled_at is the planned start (matches page), ended_at
 -- the series end (results page times are END times).

@@ -518,7 +518,7 @@ def _event_ref(si: dict) -> EventRef:
     for p in (ef.get("title"), (si.get("format_option") or {}).get("title")):
         if p and p not in parts and p != stage:
             parts.append(p)
-    steam_ids = ev.get("steam_ids") or []
+    steam_ids = [i for i in (_int(x) for x in ev.get("steam_ids") or []) if i]
     return EventRef(
         event_id=_int(ev.get("id")) or _int(si.get("event_id")),
         name=ev.get("title") or "",
@@ -526,7 +526,8 @@ def _event_ref(si: dict) -> EventRef:
         tier=_int(ev.get("tier")),
         stage=stage,
         group=" / ".join(parts) or None,
-        league_id=_int(steam_ids[0]) if steam_ids else None,
+        league_id=steam_ids[0] if steam_ids else None,
+        league_ids=tuple(dict.fromkeys(steam_ids)),
     )
 
 

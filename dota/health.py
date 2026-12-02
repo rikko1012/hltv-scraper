@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from .history import ERROR_SINCE_KEY as HISTORY_ERROR_SINCE_KEY
 from .store import LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
+
+HISTORY_STALL = timedelta(hours=24)
 
 ERROR = "error"
 WARNING = "warning"
@@ -131,6 +134,15 @@ def health_check(store, stale_hours: float = 6, max_attempts: int = 5, backlog_l
     for severity, check, description, sql in SQL_CHECKS[2:]:
         n = _scalar(store, sql, params) or 0
         report.append(_row(severity, check, n, n == 0, description))
+
+    # The six-month backfill never fails a cycle (update() swallows its errors), so a page it
+    # cannot get past would otherwise go unnoticed. A warning, not an error: live work is fine.
+    failing = _parse_time(store.get_state(HISTORY_ERROR_SINCE_KEY))
+    stalled = failing is not None and now - failing > HISTORY_STALL
+    report.append(_row(
+        WARNING, "history_stalled", int(stalled), not stalled,
+        f"six-month history backfill failing for more than {HISTORY_STALL.days * 24} h "
+        f"(failing since: {_age(failing, now)})"))
     return report
 
 

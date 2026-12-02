@@ -576,6 +576,39 @@ def test_cli_parse_error_on_gate_page(monkeypatch, caplog):
     assert "unexpected page" in caplog.text
 
 
+def test_failing_history_is_recorded_for_the_health_check(monkeypatch):
+    from types import SimpleNamespace
+
+    from dota import history
+
+    class HistoryStore(ListingStore):
+        automatic_history = True
+        con = SimpleNamespace(rollback=lambda: None)
+
+    calls = []
+
+    def step(store, fetcher, now, stop=None):
+        calls.append(now)
+        if len(calls) <= 2:
+            raise ValueError("History page contains non-final results; cursor retained")
+        return {"index_complete": False}
+
+    monkeypatch.setattr(history, "history_step", step)
+    store = HistoryStore({S1, S2})
+    t0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    summary = collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0,
+                               retry_wait=0, now=t0)
+    # the normal cycle is untouched, the failure is remembered from its first time on
+    assert summary["scraped"] == 2 and collector.cycle_ok(summary) and "error" in summary["history"]
+    assert store.state[history.ERROR_SINCE_KEY] == t0.isoformat()
+    collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0,
+                     now=t0 + timedelta(hours=2))
+    assert store.state[history.ERROR_SINCE_KEY] == t0.isoformat()
+    collector.update(store, factory_for(site()), ranking_every_hours=0, retries=0, retry_wait=0,
+                     now=t0 + timedelta(hours=4))
+    assert store.state[history.ERROR_SINCE_KEY] == ""
+
+
 # --------------------------------------------------------------------------- with Postgres
 
 
