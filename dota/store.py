@@ -86,6 +86,8 @@ def _list(values) -> list:
 
 
 class DotaStore:
+    automatic_history = True
+
     def __init__(self, config: dict, schema: str = "dota"):
         _check_schema(schema)
         self.schema = schema
@@ -390,7 +392,7 @@ class DotaStore:
             return {r[0] for r in cur.fetchall()}
 
     def due_series(self, limit: int | None = None, max_attempts: int = 5) -> list[tuple[int, str]]:
-        """Series pages to (re)scrape, finished ones first (newest end first), then live ones.
+        """Recent results first, then live series, then older historical results.
 
         Due: listed finished but not stored finished with a game; listed live; stored live
         (or started and not finished). A finished series stored without games is rechecked for
@@ -400,7 +402,10 @@ class DotaStore:
         old - so a parser fix or a page DLTV repaired later is picked up without manual SQL."""
         sql = self._q(f"""
             WITH cand AS (
-                SELECT l.series_id, l.url, 0 AS prio, COALESCE(l.ended_at, l.last_seen) AS t
+                SELECT l.series_id, l.url,
+                       CASE WHEN COALESCE(l.ended_at, l.last_seen) > now() - interval '7 days'
+                            THEN 0 ELSE 2 END AS prio,
+                       COALESCE(l.ended_at, l.last_seen) AS t
                 FROM {{s}}.listed_matches l
                 LEFT JOIN {{s}}.series s USING (series_id)
                 WHERE l.status = 'finished'

@@ -281,6 +281,15 @@ def test_save_event_team_and_state(store):
     assert store.get_state("ranking_at") == "2026-12-02T00:00:00+00:00"
 
 
+def test_history_backlog_does_not_starve_live_series(store):
+    store.save_listing([
+        listed(1, "finished", NOW - timedelta(days=60), (2, 0)),
+        listed(2, "live", NOW),
+        listed(3, "finished", NOW - timedelta(hours=1), (2, 0)),
+    ])
+    assert [sid for sid, url in store.due_series(limit=3)] == [3, 2, 1]
+
+
 def test_connect_config(monkeypatch, tmp_path):
     from dota.store import ConfigError, connect_config
 

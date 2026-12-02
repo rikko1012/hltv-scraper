@@ -363,6 +363,17 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
             except Exception as e:  # the ranking is a side dish: never lose the cycle over it
                 log.error("ranking failed: %s", e)
 
+        if getattr(store, "automatic_history", False):
+            from .history import history_step
+            try:
+                summary["history"] = history_step(store, fetcher, now, stop=stop)
+            except Exception as exc:
+                # Leave the historical cursor in place; today's normal work still
+                # runs. The next scheduled cycle retries the same historical page.
+                store.con.rollback()
+                summary["history"] = {"error": str(exc)[:300]}
+                log.warning("automatic history paused: %s", exc)
+
     due = store.due_series(limit=limit, max_attempts=max_attempts)
     summary["due"] = len(due)
     log.info("%d listed, %d series due", summary["listed"], len(due))
