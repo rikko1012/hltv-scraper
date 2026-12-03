@@ -102,6 +102,7 @@ dota-collector watch --once
 
 dota-collector enrich                           # OpenDota lanes / 10-minute numbers for stored games
 dota-collector enrich --limit 20                # (at most N OpenDota requests; default 60)
+dota-collector early-refill [--limit N]         # 10-minute gold lead / kills for older games, from raw_pages
 
 dota-collector backfill-players                 # a year of series for every active player (resumable)
 dota-collector backfill-players --shard 0/2 --max-minutes 300 --enrich 1400
@@ -189,6 +190,7 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
 | `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
 | `backfill_stalled` | warning | the one-year player backfill has queued series pending and none was done for 48 h (only once its queue has rows) |
+| `early_game_missing` | warning | finished games of the last 365 days with a `steam_match_id` but NULL `radiant_gold_lead_10` (only listed when there are any; see "Early game at 10:00") |
 | `opendota_stalled` | warning | games wait for OpenDota data and no OpenDota match was fetched for 24 h (`opendota_ok_at` in `scraper_state`; before the first fetch ever: games first stored more than 24 h ago still wait) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
@@ -438,7 +440,7 @@ the series (or roster) that set them, and only a newer one changes them.
 | `listed_matches` | series_id | Every row seen on /matches and /results. Columns: status (`upcoming`/`live`/`finished`, never goes backwards), `scheduled_at` (planned start), `ended_at` (end time from results), score, format, stage, `live_map`. |
 | `series` | series_id | Series page: status, best_of, teams, score, event (id, slug, name, tier, stage, group), `started_at`, `ended_at`. |
 | `series_players` | series_id, slot | Series lineups (role 1-5, stand-in). |
-| `games` | map_id | One row per finished game. Aborted or remade games are left out. Columns: number, Valve `steam_match_id`, radiant/dire/winner team ids, kills, duration, first blood, MVP. |
+| `games` | map_id | One row per finished game. Aborted or remade games are left out. Columns: number, Valve `steam_match_id`, radiant/dire/winner team ids, kills, duration, first blood, MVP, and the 10-minute `radiant_gold_lead_10` / `radiant_kills_10` / `dire_kills_10` (see "Early game at 10:00"). |
 | `game_players` | map_id, slot | Per-player line: hero, K/D/A, net worth, LH/DN, GPM/XPM, damage, heal, KP%, items, backpack, neutral item, scepter, shard. |
 | `draft` | map_id, pick_order | Picks and bans in order: side, team, hero. |
 | `odds` | series_id, platform_id, market_code | Bookmaker odds DLTV shows. |
@@ -514,6 +516,82 @@ FROM core sl JOIN core ol ON ol.map_id = sl.map_id AND ol.lane = sl.lane
      AND ol.is_radiant <> sl.is_radiant AND ol.lane_role = 3
 JOIN game_meta m ON m.map_id = sl.map_id
 WHERE sl.lane_role = 1 AND m.od_parsed;
+```
+
+### Early game at 10:00 (from DLTV, no OpenDota): `games.radiant_gold_lead_10`, `radiant_kills_10`, `dire_kills_10`
+
+Every game gets an early-game signal from the DLTV match page itself, so it does not wait for
+OpenDota (or for OpenDota to parse the replay). The page's `series_item.maps[].map_charts` holds
+two charts keyed by the **game clock** (`"m:ss"`, keys not in order; the `map-finished` module has
+the same points as `gold_labels` / `gold_values` / `kills_radiant` / `kills_dire` and is the
+fallback). `dltv.early_game` turns them into:
+
+- `radiant_gold_lead_10` (int, gold): radiant net worth minus dire net worth at the **last chart
+  point at or before 10:00**. **Positive = radiant ahead**, negative = dire ahead; same scale as
+  OpenDota's `radiant_gold_adv` (not normalized). To get a team's lead, flip the sign when the team
+  is `dire_team_id`.
+- `radiant_kills_10`, `dire_kills_10` (int): kills by each side **up to the last chart point
+  between 9:00 and 10:00** (the same point as the gold lead), not an exact 10:00 count. The
+  `kills` chart values `{"r": n, "d": n}` are **kills in the interval since the previous point**
+  (not running totals: they go back to 0, and all of them add up to the final score), so these are
+  the sums over the points at or before 10:00. The `0:00` point holds kills before the horn.
+  Two things make them **undercount, never overcount**, against OpenDota's kills at or before
+  600 s: kills after that last point (e.g. 9:11) up to 10:00 are not in it, and DLTV's kill
+  points lag the game by about 10-25 s (a kill at 9:40-9:58 shows up in the point at 10:09-10:24).
+  Expect 0-2 fewer per side; graders should read them as "kills by about 9-10 minutes".
+- All three are NULL unless the last point at or before 10:00 is at **9:00 or later** (a game
+  shorter than 9 minutes, a chart with a gap such as 8:25 -> 10:03, a chart DLTV never filled, or
+  labels that are not clock times). The same rule for kills keeps them "up to 10:00": with a gap,
+  the kills of the gap would only show up in the point after 10:00.
+
+The points are about a minute apart and do not fall on 10:00 exactly, so the value is the lead at
+9:00-10:00, not at 10:00 to the second.
+
+**Checked against OpenDota (2026-12-03)**, 12 games: the 6 of the two fixture pages
+(`tests/fixtures/dota/match_finished*.html`) and 6 of four series finished that day
+(429133, 429172, 429173, 429175), each against `https://api.opendota.com/api/matches/<steam_match_id>`:
+
+- Sign: of the chart points where OpenDota's interpolated `radiant_gold_adv` is beyond +-1000,
+  503 of 521 have the same sign; the best time shift between the two curves is 0 s (mean absolute
+  difference over the first 25 minutes 574 gold, against 590 / 592 shifted by -15 / +15 s and
+  770 / 784 by -60 / +60 s), so the labels are the game clock.
+- `radiant_gold_lead_10` vs OpenDota `radiant_gold_adv[10]` (11 games with a value): same sign in
+  10 of 11, median absolute difference 431 gold, Pearson r 0.95 (e.g. 9113504055: -3894 vs -3332;
+  9114793831: 3391 vs 4062). The one sign miss (9113302630: +974 at 9:33 vs -305) is a spike in
+  DLTV's live feed: its points at 9:10 and 10:33 are -442 and -257.
+- Kills: the values go back to 0 between points, so they are not running totals; summed over the
+  whole game they give the final score (16 games of the six series: exact in 8, one side off by 1
+  in 7, by 3 in one - DLTV's feed sometimes counts a kill twice). Summed to 10:00 they match
+  OpenDota's `kills_log` (kills at or before 600 s) exactly for both sides in 5 of 11 games and
+  are within 1 per side in 5 more (one game: radiant +2, dire -1).
+- A second check on 5 more games (series 429174, 429170, 429164), stored value vs OpenDota kills
+  at or before 600 s: 9114865220 6/7 = 6/7, 9114529527 0/1 = 0/1, 9114793790 4/3 vs 5/4,
+  9114258304 6/7 vs 6/9 (dire -2), 9114444607 4/3 vs 6/3 (radiant -2: last point 9:11, two kills
+  at 9:11-10:00). In 9114793790 and 9114258304 the point at 9:58 / 9:54 adds 0 kills while
+  OpenDota has kills at 9:40-9:58 that DLTV only records at 10:09-10:24, so the shortfall comes
+  from both the window ending before 10:00 and the feed's lag. Gold on the same games: sign agrees
+  (9114444607 +1788 at 9:11 vs `radiant_gold_adv[9]` +2181 / `[10]` +2556; 9114865220 -2169 vs
+  -1974).
+- One fixture game (9113404637) has no point between 8:25 and 10:03, so all three are NULL.
+
+New pages store the three columns with the series. Games stored before the columns were added are
+NULL until `dota-collector early-refill [--limit N]` re-parses their archived page from `raw_pages`
+(no network; `--limit` counts pages, newest first). A page it has parsed (or failed to parse) is
+marked in `raw_pages.early_checked_at` and not parsed again until it is re-archived, so pages whose
+games have no 10-minute data are reported as `skipped` instead of using up `--limit` on every run.
+Its summary also says how many games **could
+not be refilled because no archived page is left** (`raw_pages` keeps 30 days); getting those pages
+again is left to the collector's normal refetch paths. `check` warns (`early_game_missing`) while
+finished games of the last 365 days that have a `steam_match_id` lack `radiant_gold_lead_10`.
+
+```sql
+-- 10-minute gold lead and kills from each team's point of view
+SELECT g.map_id, t.team_id,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.radiant_gold_lead_10 ELSE -g.radiant_gold_lead_10 END AS gold_lead_10,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.radiant_kills_10 ELSE g.dire_kills_10 END AS kills_10,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.dire_kills_10 ELSE g.radiant_kills_10 END AS deaths_10
+FROM games g CROSS JOIN LATERAL (VALUES (g.radiant_team_id), (g.dire_team_id)) t(team_id)
+WHERE g.radiant_gold_lead_10 IS NOT NULL;
 ```
 
 ### First-seen times

@@ -149,6 +149,22 @@ CREATE TABLE IF NOT EXISTS {schema}.games (
     UNIQUE (series_id, number)
 );
 
+-- Early game per game from DLTV's charts (added later; COLLECTOR.md, "Early game at 10:00"):
+-- radiant minus dire net worth at the last chart point at or before 10:00 (positive = radiant
+-- ahead) and each side's kills up to that same point (9:00-10:00, undercounts 0-2 vs exactly
+-- 10:00: the feed lags). NULL when the chart has no point from 9:00 to 10:00;
+-- rows stored before the columns stay NULL until `dota-collector early-refill`.
+DO $$
+DECLARE c text;
+BEGIN
+    FOREACH c IN ARRAY ARRAY['radiant_gold_lead_10', 'radiant_kills_10', 'dire_kills_10'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                       AND table_name = 'games' AND column_name = c) THEN
+            EXECUTE format('ALTER TABLE {schema}.games ADD COLUMN %I int', c);
+        END IF;
+    END LOOP;
+END $$;
+
 CREATE TABLE IF NOT EXISTS {schema}.game_players (
     map_id      bigint NOT NULL REFERENCES {schema}.games ON DELETE CASCADE,
     slot        smallint NOT NULL,
@@ -232,6 +248,15 @@ CREATE TABLE IF NOT EXISTS {schema}.raw_pages (
     fetched_at  timestamptz NOT NULL DEFAULT now(),
     html_gz     bytea NOT NULL
 );
+-- When `dota-collector early-refill` last parsed this page (dota/early.py). A page parsed after
+-- its fetched_at is not parsed again (its games had no 10-minute chart data) until it is re-archived.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                   AND table_name = 'raw_pages' AND column_name = 'early_checked_at') THEN
+        ALTER TABLE {schema}.raw_pages ADD COLUMN early_checked_at timestamptz;
+    END IF;
+END $$;
 
 -- Small key/value state for the collector (e.g. when the ranking was last scraped).
 CREATE TABLE IF NOT EXISTS {schema}.scraper_state (

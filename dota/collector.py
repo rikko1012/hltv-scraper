@@ -763,6 +763,16 @@ def cmd_enrich(args) -> int:
     return 1 if summary["errors"] and not summary["fetched"] and not summary["missing"] else 0
 
 
+def cmd_early_refill(args) -> int:
+    from . import early
+
+    with _store(args) as store:
+        store.init_schema()
+        summary = early.refill(store, limit=args.limit)
+    print(early.summary_line(summary))
+    return 0
+
+
 def cmd_update(args) -> int:
     with _store(args) as store:
         store.init_schema()
@@ -1022,6 +1032,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="at most N OpenDota requests (default 60; the free tier allows ~60 a minute)")
     _common(p, browser=False)
     p.set_defaults(func=cmd_enrich)
+
+    p = sub.add_parser("early-refill",
+                       help="10-minute gold lead / kills for stored games, re-parsed from archived pages (no network)")
+    p.add_argument("--limit", type=int, default=None, help="re-parse at most N archived pages (default: all)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_early_refill)
 
     p = sub.add_parser("backfill-players",
                        help="store every series of the last year for every active player (resumable)")

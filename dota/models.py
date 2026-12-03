@@ -133,6 +133,14 @@ class Game:
     mvp_player_id: int | None = None
     players: tuple[GamePlayer, ...] = ()
     draft: tuple[DraftAction, ...] = ()
+    # Early game from DLTV's per-game charts (see COLLECTOR.md, "Early game at 10:00"): radiant net
+    # worth minus dire net worth (positive = radiant ahead) at the last chart point at or before
+    # 10:00 of the game clock, and each side's kills up to that same point (9:00-10:00; DLTV's kill
+    # points also lag ~10-25 s, so 0-2 fewer per side than at 10:00 exactly). None when the chart
+    # has no point between 9:00 and 10:00.
+    radiant_gold_lead_10: int | None = None
+    radiant_kills_10: int | None = None
+    dire_kills_10: int | None = None
 
 
 @dataclass(frozen=True)

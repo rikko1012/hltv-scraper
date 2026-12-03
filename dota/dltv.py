@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Any, Iterable
 from urllib.parse import urljoin, urlparse
@@ -524,13 +525,22 @@ def parse_series(html: str, url: str | None = None, heroes: Heroes | None = None
 
     hero_names = _hero_lookup(si, heroes)
     blocks = {b.get("id"): b for b in soup.select("div.map__finished-v2")}
+    finished_charts = {_int(d.get("map_id")): d for d in mods.get("map-finished") or [] if isinstance(d, dict)}
     games: list[Game] = []
     played = [m for m in si.get("maps") or [] if _int(m.get("status")) == 1]
     for n, m in enumerate(played, 1):
         try:
-            games.append(_game(m, n, team1.team_id, blocks.get(f"n_map_{m.get('id')}"), hero_names))
+            game = _game(m, n, team1.team_id, blocks.get(f"n_map_{m.get('id')}"), hero_names)
         except Exception as e:  # keep the rest of the series
             log.warning("series %s map %s: %s", sid, m.get("id"), e)
+            continue
+        try:
+            early = early_game(m, finished_charts.get(game.map_id))
+        except Exception as e:  # the early-game numbers are optional
+            log.warning("series %s map %s early game: %s", sid, m.get("id"), e)
+            early = (None, None, None)
+        games.append(replace(game, radiant_gold_lead_10=early[0], radiant_kills_10=early[1],
+                             dire_kills_10=early[2]))
 
     score1, score2 = _html_score(soup)
     if (score1 is None or (status == "finished" and score1 + (score2 or 0) == 0)) and games:
@@ -719,6 +729,104 @@ def _game(m: dict, number: int, first_team_id: int | None, block: Tag | None, he
         players=players,
         draft=tuple(draft),
     )
+
+
+# --------------------------------------------------------------------------- early game
+
+EARLY_GAME_SECONDS = 600       # 10:00 of the game clock
+EARLY_GAME_MIN_SECONDS = 540   # the last chart point at or before 10:00 must be at 9:00 or later
+
+
+def _clock_seconds(label: Any) -> int | None:
+    """A chart label of the game clock ("m:ss", "h:mm:ss", "-0:30") in seconds; None when odd."""
+    if isinstance(label, bool):
+        return None
+    if isinstance(label, (int, float)):
+        return int(label)
+    text = str(label or "").strip()
+    m = re.fullmatch(r"(-)?(\d+)(?::(\d{1,2}))?(?::(\d{1,2}))?", text)
+    if not m:
+        return None
+    parts = [int(p) for p in m.group(2, 3, 4) if p is not None]
+    seconds = 0
+    for p in parts:
+        seconds = seconds * 60 + p
+    return -seconds if m.group(1) else seconds
+
+
+def _chart_series(charts: Any, kind: str) -> list[tuple[Any, Any]] | None:
+    """(label, value) pairs of one ``series_item.maps[].map_charts`` entry, or None."""
+    if not isinstance(charts, list):
+        return None
+    for c in charts:
+        if isinstance(c, dict) and c.get("type") == kind:
+            data = c.get("data")
+            if isinstance(data, dict) and data:
+                return list(data.items())
+            if isinstance(data, list) and data:
+                return [tuple(x) for x in data if isinstance(x, (list, tuple)) and len(x) == 2]
+    return None
+
+
+def _module_series(finished: dict | None) -> tuple[list | None, list | None]:
+    """(gold, kills) pairs from a ``map-finished`` module: gold_labels / gold_values and
+    kills_radiant / kills_dire, all on the same labels."""
+    if not isinstance(finished, dict):
+        return None, None
+    labels = finished.get("gold_labels")
+    if not isinstance(labels, list) or not labels:
+        return None, None
+    gold = kills = None
+    values = finished.get("gold_values")
+    if isinstance(values, list) and len(values) == len(labels):
+        gold = list(zip(labels, values))
+    kr, kd = finished.get("kills_radiant"), finished.get("kills_dire")
+    if isinstance(kr, list) and isinstance(kd, list) and len(kr) == len(kd) == len(labels):
+        kills = [(t, {"r": r, "d": d}) for t, r, d in zip(labels, kr, kd)]
+    return gold, kills
+
+
+def _window(pairs: list[tuple[Any, Any]] | None) -> list[tuple[int, Any]] | None:
+    """Points at or before 10:00, in clock order; None unless the last one is at 9:00 or later.
+    Labels that are not a clock time make the chart unusable (None)."""
+    if not pairs:
+        return None
+    points = []
+    for label, value in pairs:
+        t = _clock_seconds(label)
+        if t is None:
+            return None
+        points.append((t, value))
+    points = sorted((p for p in points if p[0] <= EARLY_GAME_SECONDS), key=lambda p: p[0])
+    if not points or points[-1][0] < EARLY_GAME_MIN_SECONDS:
+        return None
+    return points
+
+
+def early_game(m: dict, finished: dict | None = None) -> tuple[int | None, int | None, int | None]:
+    """(radiant_gold_lead_10, radiant_kills_10, dire_kills_10) of one played map.
+
+    DLTV's ``map_charts`` (fallback: the ``map-finished`` module) put game-clock labels on
+    ``gold`` = radiant minus dire net worth (positive = radiant ahead) and ``kills`` =
+    ``{"r": n, "d": n}`` kills in the interval since the previous point (the "0:00" point holds
+    kills before the horn). The gold lead is the value at the last point at or before 10:00 and
+    the kills are summed over the points at or before 10:00 - each only when that last point is at
+    9:00 or later, so a chart with a gap (or a game shorter than 9 minutes) gives None. The kills
+    are therefore kills by that point, not at 10:00 exactly: kills after it and DLTV's ~10-25 s
+    lag on kill points make them 0-2 lower per side than OpenDota's count at 600 s."""
+    mod_gold, mod_kills = _module_series(finished)
+    charts = m.get("map_charts")
+    gold = _window(_chart_series(charts, "gold")) or _window(mod_gold)
+    kills = _window(_chart_series(charts, "kills")) or _window(mod_kills)
+
+    lead = _int(gold[-1][1]) if gold else None
+    radiant = dire = None
+    if kills:
+        r_values = [_int((v or {}).get("r")) if isinstance(v, dict) else None for _, v in kills]
+        d_values = [_int((v or {}).get("d")) if isinstance(v, dict) else None for _, v in kills]
+        if None not in r_values and None not in d_values:
+            radiant, dire = sum(r_values), sum(d_values)
+    return lead, radiant, dire
 
 
 def _game_player(r: dict) -> GamePlayer:

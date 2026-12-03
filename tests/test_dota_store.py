@@ -84,7 +84,8 @@ def make_series(series_id=429135, status="finished", games=2):
         game_list.append(Game(number=n, map_id=900000 + series_id * 10 + n, steam_match_id=8000000000 + n,
                               radiant_team_id=5992, dire_team_id=7797, winner_team_id=5992,
                               radiant_kills=30, dire_kills=12, duration_seconds=2400,
-                              started_at=NOW - timedelta(hours=3), players=gp, draft=draft))
+                              started_at=NOW - timedelta(hours=3), players=gp, draft=draft,
+                              radiant_gold_lead_10=1500, radiant_kills_10=6, dire_kills_10=3))
     return Series(series_id=series_id, url=f"https://dltv.org/matches/{series_id}/a-vs-b", slug="a-vs-b",
                   status=status, best_of=3, team1=t1, team2=t2,
                   score1=games if status == "finished" else 1, score2=0,

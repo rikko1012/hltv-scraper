@@ -356,12 +356,13 @@ class DotaStore:
                     INSERT INTO {s}.games (map_id, series_id, number, steam_match_id,
                         radiant_team_id, dire_team_id, winner_team_id, radiant_kills, dire_kills,
                         duration_seconds, started_at, first_blood_team_id, mvp_player_id,
-                        first_seen_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        first_seen_at, radiant_gold_lead_10, radiant_kills_10, dire_kills_10)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """), (g.map_id, s.series_id, g.number, g.steam_match_id, g.radiant_team_id,
                        g.dire_team_id, g.winner_team_id, g.radiant_kills, g.dire_kills,
                        g.duration_seconds, g.started_at, g.first_blood_team_id, g.mvp_player_id,
-                       game_seen[g.map_id] if g.map_id in game_seen else now))
+                       game_seen[g.map_id] if g.map_id in game_seen else now,
+                       g.radiant_gold_lead_10, g.radiant_kills_10, g.dire_kills_10))
                 players = _unique_player_ids(s.series_id, g)
                 if players:
                     execute_values(cur, self._q("""
