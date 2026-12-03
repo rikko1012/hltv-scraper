@@ -478,3 +478,30 @@ def test_model_tables_added_to_an_older_schema(store):
     assert store.frame("SELECT count(first_seen_at) AS n FROM game_players")["n"][0] == 20
     assert len(store.frame("SELECT * FROM series_lineup_snapshots")) == 1
     assert store.opendota_due() and len(store.frame("SELECT * FROM game_meta")) == 0
+
+
+def test_connect_waits_out_a_full_connection_limit(monkeypatch):
+    """2026-12-03 04:22 UTC: one refused connection ("too many connections for role") failed
+    the whole Dota scan; the store now waits and tries again, like the HLTV scraper."""
+    import psycopg2
+
+    from dota import store as store_mod
+
+    calls, sleeps = [], []
+
+    def fake_connect(**config):
+        calls.append(config)
+        if len(calls) < 3:
+            raise psycopg2.OperationalError('FATAL:  too many connections for role "dota_writer"')
+        return "connection"
+
+    monkeypatch.setattr(store_mod.psycopg2, "connect", fake_connect)
+    monkeypatch.setattr(store_mod.time, "sleep", sleeps.append)
+    assert store_mod.DotaStore._connect({"dsn": "host=x"}, (1, 2, 3)) == "connection"
+    assert len(calls) == 3 and sleeps == [1, 2]
+
+    calls.clear()
+    monkeypatch.setattr(store_mod.psycopg2, "connect",
+                        lambda **c: (_ for _ in ()).throw(psycopg2.OperationalError("down")))
+    with pytest.raises(psycopg2.OperationalError):
+        store_mod.DotaStore._connect({"dsn": "host=x"}, (1,))
