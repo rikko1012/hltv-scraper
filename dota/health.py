@@ -46,6 +46,10 @@ SQL_CHECKS = [
      "games stored with some player lines but not exactly 10 (a parser or storage fault)",
      """SELECT count(*) FROM {s}.games g
         WHERE (SELECT count(*) FROM {s}.game_players p WHERE p.map_id = g.map_id) NOT IN (0, 10)"""),
+    (WARNING, "duplicate_player_lines",
+     "games where one DLTV player id is on more than one line (never stored that way since 2026-12-03)",
+     """SELECT count(*) FROM (SELECT map_id FROM {s}.game_players WHERE player_id IS NOT NULL
+                              GROUP BY map_id, player_id HAVING count(*) > 1) d"""),
     (WARNING, "games_without_stats",
      f"games still without player lines {MISSING_STATS_RECHECK} after the series ended "
      "(DLTV never published that game's stats; rechecked until then)",

@@ -370,3 +370,25 @@ def test_dota_backfill_shape():
     assert len(closes) == 1 and closes[0]["if"] == "always() && steps.status.outcome == 'success'"
     # reported by dota-status, restarted by dota-catch-up
     assert doc["name"] in triggers(load(WORKFLOWS / "dota-status.yml"))["workflow_run"]["workflows"]
+
+
+def test_opendota_key_reaches_only_the_enrichment_steps():
+    """The optional OPENDOTA_API_KEY secret is set as step env on the steps that run OpenDota
+    enrichment (dota-watch's scan, dota-backfill's backfill) and nowhere else, never echoed."""
+    allowed = {("dota-watch.yml", "Scan DLTV"), ("dota-backfill.yml", "Backfill")}
+    found = set()
+    for path in WORKFLOWS.glob("*.yml"):
+        text = path.read_text(encoding="utf-8")
+        if "OPENDOTA_API_KEY" not in text:
+            continue
+        assert "echo $OPENDOTA_API_KEY" not in text and "${OPENDOTA_API_KEY}" not in text
+        doc = load(path)
+        assert "OPENDOTA_API_KEY" not in str(doc.get("env")), path.name
+        for job in doc["jobs"].values():
+            assert "OPENDOTA_API_KEY" not in str(job.get("env")), path.name
+            for step in job.get("steps", []):
+                if "OPENDOTA_API_KEY" in str(step):
+                    assert step["env"]["OPENDOTA_API_KEY"] == "${{ secrets.OPENDOTA_API_KEY }}"
+                    assert "OPENDOTA_API_KEY" not in step.get("run", "")
+                    found.add((path.name, step.get("name")))
+    assert found == allowed

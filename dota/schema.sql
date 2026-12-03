@@ -397,3 +397,11 @@ DO $$ BEGIN
         WHERE p.identity_at IS NULL;
     END IF;
 END $$;
+
+-- DLTV sometimes credits one player in two slots of a game (series 428702, 2026-11-10). Which line
+-- is really his cannot be told, so neither keeps the player link (store.save_series does the same
+-- for new pages); this repairs rows stored before that rule. Cheap when nothing matches.
+UPDATE {schema}.game_players p SET player_id = NULL
+WHERE p.player_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM {schema}.game_players o
+    WHERE o.map_id = p.map_id AND o.player_id = p.player_id AND o.slot <> p.slot);

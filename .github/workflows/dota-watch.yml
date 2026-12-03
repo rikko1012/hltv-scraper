@@ -147,6 +147,8 @@ jobs:
         # The first try ends with OpenDota enrichment (40 requests, capped at 3 min); the second
         # skips it (--enrich 0) so both tries still fit: 15 + 3 + 1 + 15 = 34 min.
         timeout-minutes: 35
+        env:
+          OPENDOTA_API_KEY: ${{ secrets.OPENDOTA_API_KEY }}  # optional; only sent to api.opendota.com
         run: |
           dota-collector watch --once --browser auto --workers 1 --limit 90 --enrich 40 && exit 0
           echo "::warning::First scan attempt failed - trying once more in a minute"

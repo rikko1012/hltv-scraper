@@ -541,6 +541,14 @@ NULL (unknown); nothing is back-filled with a made-up time.
   "Maps 1-2"), `game_id` and the projection's `raw` JSON. A failure there (or a table `init-db`
   has not created yet) is printed and never fails the board snapshot.
 
+
+**OpenDota API key (optional).** With the repository secret `OPENDOTA_API_KEY` set, the scan's and
+the backfill's enrichment steps send it as `api_key` on requests to `https://api.opendota.com`
+only (never to another host or over plain HTTP); it is scrubbed from every logged and stored
+error, and each run's summary records `authenticated: true/false`. Pacing (1.1 s between
+requests) and the per-run and per-day caps stay the same with a key: raising them is a separate
+decision once the paid plan's limits and spending are confirmed.
+
 ## Example queries
 
 ```sql
