@@ -422,6 +422,14 @@ def mark_stored_done(store) -> int:
         return cur.rowcount
 
 
+def _stored_finished(store, series_id: int) -> bool:
+    """Already stored finished with a game: fetching it again would only repeat the same rows."""
+    return bool(_rows(store, """
+        SELECT 1 FROM {s}.series s WHERE s.series_id = %s AND s.status = 'finished'
+          AND EXISTS (SELECT 1 FROM {s}.games g WHERE g.series_id = s.series_id)
+    """, (series_id,)))
+
+
 def pending_series(store, shard: tuple[int, int] = (0, 1), max_attempts: int = BACKFILL_MAX_ATTEMPTS
                    ) -> list[tuple[int, str]]:
     """Queued series not done and not given up, newest first, of this shard."""
@@ -458,6 +466,13 @@ def drain(store, session: Session, stats: Stats, budget: Budget, *, shard=(0, 1)
             return "time"
         _check_restore(store)
         stats.tried.add(sid)
+        if _stored_finished(store, sid):  # the scan (or the other shard) stored it since the run began
+            with store.con, store.con.cursor() as cur:
+                cur.execute(store._q("""
+                    UPDATE {s}.backfill_queue SET done_at = now(), last_error = NULL WHERE series_id = %s
+                """), (sid,))
+            stats.skipped += 1
+            continue
         try:
             series, _html = _scrape_with_retries(session, url, heroes, lock, SERIES_RETRIES,
                                                  RETRY_WAIT, sleep)

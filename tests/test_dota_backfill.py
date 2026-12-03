@@ -612,3 +612,24 @@ def test_restore_workflow_takes_the_backfill_lock():
     text = (Path(__file__).resolve().parents[1] / ".github/workflows/dota-restore.yml").read_text()
     lock = text.index("pg_advisory_xact_lock(hashtext('dota.restore'))")
     assert lock < text.index("DROP TABLE IF EXISTS") and "--single-transaction" in text
+
+
+def test_series_stored_by_the_scan_during_a_run_is_not_fetched_again(store):
+    """A run lasts hours: the regular scan (or its six-month history walk) can store a queued
+    series meanwhile. It is checked again right before its fetch and skipped, never re-scraped."""
+    from test_dota_store import make_series
+    (pid, slug), *_ = seed(store)
+    pages = site(slug)
+
+    class ScanAlongside(FakeFetcher):
+        def get(self, url, wait_for=None):
+            if f"/matches/{S2}/" in url:  # while the backfill reads S2, the scan stores 400001
+                store.save_series(make_series(400001))
+            return super().get(url, wait_for)
+
+    summary = backfill.backfill_players(store, lambda: ScanAlongside(pages), now=NOW, max_minutes=30,
+                                        max_players=1, sleep=lambda s: None)
+    assert summary["ok"] and summary["scraped"] == 1 and summary["failed"] == 0
+    assert summary["skipped"] == 2  # S1 stored before the run, 400001 stored during it
+    assert q(store, "SELECT done_at IS NOT NULL, attempts FROM {s}.backfill_queue WHERE series_id = 400001") \
+        == [(True, 0)]
