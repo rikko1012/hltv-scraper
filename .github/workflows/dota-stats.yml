@@ -16,6 +16,30 @@ jobs:
     env:
       DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: OpenDota key check (one request; prints status and rate-limit headers, never the key)
+        env:
+          OPENDOTA_API_KEY: ${{ secrets.OPENDOTA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request
+          from dota import opendota
+          seen = {}
+          def opener(req, timeout):
+              r = urllib.request.urlopen(req, timeout=timeout)
+              seen["status"] = r.status
+              seen["headers"] = {k: v for k, v in r.headers.items() if "rate" in k.lower() or "limit" in k.lower()}
+              return r
+          print("secret present:", bool(os.environ.get(opendota.KEY_ENV, "").strip()))
+          c = opendota.Client(opener=opener)
+          print("client attaches key:", c.authenticated)
+          status, body = c.get("/matches/9113302630")
+          print("HTTP status:", status, "| match found:", bool(body and body.get("match_id") == 9113302630))
+          print("rate-limit headers:", seen.get("headers"))
+          PY
       - name: Report
         run: |
           set -euo pipefail
