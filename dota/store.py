@@ -9,6 +9,7 @@ every statement names the schema explicitly, so nothing here can create or chang
 from __future__ import annotations
 
 import gzip
+from dataclasses import replace
 import hashlib
 import json
 import logging
@@ -97,6 +98,23 @@ def connect_config(path: str | None = None, section: str = "postgresql") -> dict
 def _player_key(player_id, slot) -> tuple:
     """A player line's identity across re-scrapes: DLTV player id, else its slot."""
     return ("player", player_id) if player_id is not None else ("slot", slot)
+
+
+def _unique_player_ids(series_id: int, game) -> list:
+    """A game's player lines, with no DLTV player id on two lines. DLTV sometimes credits one
+    player in two slots (series 428702, 2026-11-10: iLTW twice in every game, with different
+    heroes and stats). Which line is really his cannot be told, so both keep their stats but lose
+    the player link; his history then never counts another player's game."""
+    counts: dict = {}
+    for p in game.players:
+        if p.player_id is not None:
+            counts[p.player_id] = counts.get(p.player_id, 0) + 1
+    twice = {pid for pid, n in counts.items() if n > 1}
+    if not twice:
+        return list(game.players)
+    log.warning("series %s game %s: DLTV lists player id(s) %s on more than one line - stored without "
+                "a player link", series_id, game.number, sorted(twice))
+    return [replace(p, player_id=None) if p.player_id in twice else p for p in game.players]
 
 
 def _list(values) -> list:
@@ -344,7 +362,8 @@ class DotaStore:
                        g.dire_team_id, g.winner_team_id, g.radiant_kills, g.dire_kills,
                        g.duration_seconds, g.started_at, g.first_blood_team_id, g.mvp_player_id,
                        game_seen[g.map_id] if g.map_id in game_seen else now))
-                if g.players:
+                players = _unique_player_ids(s.series_id, g)
+                if players:
                     execute_values(cur, self._q("""
                         INSERT INTO {s}.game_players (map_id, slot, series_id, player_id, nickname,
                             slug, team_id, hero, hero_id, role, level, kills, deaths, assists,
@@ -359,7 +378,7 @@ class DotaStore:
                             p.neutral_item, p.scepter, p.shard,
                             player_seen[key] if (key := (g.map_id, _player_key(p.player_id, i)))
                             in player_seen else now)
-                           for i, p in enumerate(g.players, 1)])
+                           for i, p in enumerate(players, 1)])
                 draft = {d.order: d for d in g.draft}
                 if draft:
                     execute_values(cur, self._q("""

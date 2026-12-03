@@ -478,3 +478,21 @@ def test_model_tables_added_to_an_older_schema(store):
     assert store.frame("SELECT count(first_seen_at) AS n FROM game_players")["n"][0] == 20
     assert len(store.frame("SELECT * FROM series_lineup_snapshots")) == 1
     assert store.opendota_due() and len(store.frame("SELECT * FROM game_meta")) == 0
+
+
+def test_one_player_on_two_lines_of_a_game_keeps_no_player_link(store):
+    """DLTV credited iLTW in two slots of every game of series 428702 (2026-11-10): which line is
+    his cannot be told, so neither line keeps the link (stats stay), and older rows are repaired."""
+    s = make_series(428702, games=1)
+    g = s.games[0]
+    players = list(g.players)
+    players[4] = replace(players[4], player_id=players[1].player_id, hero="Alchemist")
+    store.save_series(replace(s, games=(replace(g, players=tuple(players)),)))
+    rows = store.frame("SELECT slot, player_id, hero FROM game_players ORDER BY slot")
+    assert rows["player_id"].isna().tolist() == [False, True, False, False, True] + [False] * 5
+    assert rows["hero"][4] == "Alchemist" and len(rows) == 10  # the stats stay
+    # a row stored before the rule (written directly) is repaired by init_schema
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE game_players SET player_id = 101 WHERE slot IN (2, 5)")
+    store.init_schema()
+    assert store.frame("SELECT count(*) AS n FROM game_players WHERE player_id = 101")["n"][0] == 0
