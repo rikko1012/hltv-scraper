@@ -497,3 +497,30 @@ def test_one_player_on_two_lines_of_a_game_keeps_no_player_link(store):
         cur.execute("UPDATE game_players SET player_id = 101 WHERE slot IN (2, 5)")
     store.init_schema()
     assert store.frame("SELECT count(*) AS n FROM game_players WHERE player_id = 101")["n"][0] == 0
+
+
+def test_connect_waits_out_a_full_connection_limit(monkeypatch):
+    """2026-12-03 04:22 UTC: one refused connection ("too many connections for role") failed
+    the whole Dota scan; the store now waits and tries again, like the HLTV scraper."""
+    import psycopg2
+
+    from dota import store as store_mod
+
+    calls, sleeps = [], []
+
+    def fake_connect(**config):
+        calls.append(config)
+        if len(calls) < 3:
+            raise psycopg2.OperationalError('FATAL:  too many connections for role "dota_writer"')
+        return "connection"
+
+    monkeypatch.setattr(store_mod.psycopg2, "connect", fake_connect)
+    monkeypatch.setattr(store_mod.time, "sleep", sleeps.append)
+    assert store_mod.DotaStore._connect({"dsn": "host=x"}, (1, 2, 3)) == "connection"
+    assert len(calls) == 3 and sleeps == [1, 2]
+
+    calls.clear()
+    monkeypatch.setattr(store_mod.psycopg2, "connect",
+                        lambda **c: (_ for _ in ()).throw(psycopg2.OperationalError("down")))
+    with pytest.raises(psycopg2.OperationalError):
+        store_mod.DotaStore._connect({"dsn": "host=x"}, (1,))
