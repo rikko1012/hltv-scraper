@@ -1,0 +1,83 @@
+# One-off, read-only report of what the Dota collector has stored (production database).
+# Runs only on a push to claude/dota-stats-* branches; never merged.
+name: dota-stats
+on:
+  push:
+    branches: ["claude/dota-stats**"]
+concurrency:
+  group: dota-stats
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
+    steps:
+      - name: Report
+        run: |
+          set -euo pipefail
+          [ -n "$DOTA_DB_DSN" ] || { echo "::error::DOTA_DB_DSN is not set"; exit 1; }
+          PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60000" psql "$DOTA_DB_DSN" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
+          \echo '== totals'
+          SELECT (SELECT count(*) FROM dota.series) AS series_all,
+                 (SELECT count(*) FROM dota.series WHERE status='finished') AS series_finished,
+                 (SELECT count(*) FROM dota.games) AS games,
+                 (SELECT count(*) FROM dota.game_players) AS player_lines,
+                 (SELECT count(DISTINCT player_id) FROM dota.game_players) AS players_with_games,
+                 (SELECT count(*) FROM dota.players) AS players_table,
+                 (SELECT min(started_at)::date FROM dota.series WHERE status='finished') AS oldest_series,
+                 (SELECT max(started_at)::date FROM dota.series WHERE status='finished') AS newest_series;
+          \echo '== finished series per month (by start)'
+          SELECT to_char(date_trunc('month', started_at), 'YYYY-MM') AS month, count(*) AS series,
+                 sum((SELECT count(*) FROM dota.games g WHERE g.series_id = s.series_id)) AS games
+          FROM dota.series s WHERE status='finished' GROUP BY 1 ORDER BY 1;
+          \echo '== active players (played in the last 60 days): how far back their stored games go'
+          WITH active AS (
+            SELECT DISTINCT p.player_id FROM dota.game_players p JOIN dota.series s USING (series_id)
+            WHERE s.started_at >= now() - interval '60 days' AND p.player_id IS NOT NULL),
+          span AS (
+            SELECT a.player_id, min(s.started_at) AS first_game,
+                   count(DISTINCT s.series_id) FILTER (WHERE s.started_at >= now() - interval '365 days') AS series_365,
+                   count(*) FILTER (WHERE s.started_at >= now() - interval '365 days') AS games_365
+            FROM active a JOIN dota.game_players p USING (player_id) JOIN dota.series s USING (series_id)
+            WHERE s.status='finished' GROUP BY a.player_id)
+          SELECT CASE WHEN first_game >= now()-interval '3 months' THEN '1: under 3 months'
+                      WHEN first_game >= now()-interval '6 months' THEN '2: 3-6 months'
+                      WHEN first_game >= now()-interval '9 months' THEN '3: 6-9 months'
+                      WHEN first_game >= now()-interval '12 months' THEN '4: 9-12 months'
+                      ELSE '5: a year or more' END AS history_reaches_back,
+                 count(*) AS players, round(avg(series_365),1) AS avg_series_last_year,
+                 round(avg(games_365),1) AS avg_games_last_year
+          FROM span GROUP BY 1 ORDER BY 1;
+          \echo '== duplicate checks (all should be 0)'
+          SELECT (SELECT count(*) FROM (SELECT map_id, player_id FROM dota.game_players WHERE player_id IS NOT NULL
+                                        GROUP BY 1,2 HAVING count(*) > 1) d) AS dup_player_lines,
+                 (SELECT count(*) FROM (SELECT steam_match_id FROM dota.games WHERE steam_match_id IS NOT NULL
+                                        GROUP BY 1 HAVING count(*) > 1) d) AS dup_valve_match_ids,
+                 (SELECT count(*) FROM (SELECT series_id, number FROM dota.games GROUP BY 1,2 HAVING count(*) > 1) d) AS dup_game_numbers,
+                 (SELECT count(*) FROM (SELECT g.map_id FROM dota.games g JOIN dota.game_players p USING (map_id)
+                                        GROUP BY 1 HAVING count(*) > 10) d) AS games_over_10_lines;
+          \echo '== backfill progress'
+          SELECT (SELECT count(*) FROM dota.player_backfill) AS players_tracked,
+                 (SELECT count(*) FROM dota.player_backfill WHERE complete) AS players_complete,
+                 (SELECT count(*) FROM dota.backfill_queue) AS queued,
+                 (SELECT count(*) FROM dota.backfill_queue WHERE done_at IS NOT NULL) AS done,
+                 (SELECT count(*) FROM dota.backfill_queue WHERE done_at IS NULL AND attempts < 4) AS pending,
+                 (SELECT count(*) FROM dota.backfill_queue WHERE done_at IS NULL AND attempts >= 4) AS given_up,
+                 (SELECT min(started_at)::date FROM dota.backfill_queue) AS oldest_queued;
+          SELECT key, left(value, 400) AS value FROM dota.scraper_state
+          WHERE key LIKE 'backfill%' OR key LIKE 'history%' OR key IN ('update_succeeded_at') ORDER BY key;
+          \echo '== OpenDota lane data'
+          SELECT (SELECT count(*) FROM dota.game_meta) AS games_enriched,
+                 (SELECT count(*) FROM dota.game_meta WHERE od_parsed) AS parsed,
+                 (SELECT count(*) FROM dota.game_player_lanes) AS lane_rows,
+                 (SELECT count(*) FROM dota.games g WHERE steam_match_id IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM dota.game_meta m WHERE m.map_id = g.map_id)) AS games_waiting;
+          \echo '== size'
+          SELECT pg_size_pretty(sum(pg_total_relation_size(c.oid))) AS dota_schema,
+                 pg_size_pretty(pg_database_size(current_database())) AS whole_database
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'dota' AND c.relkind = 'r';
+          SQL
