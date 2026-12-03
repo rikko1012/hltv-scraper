@@ -18,11 +18,13 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
 from typing import Callable
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,17 @@ TIMEOUT = 20
 MINUTE = 10                 # the "_10" numbers: index 10 of the per-minute arrays, logs before 600 s
 OK_STATE_KEY = "opendota_ok_at"          # last time a match was fetched (scraper_state)
 SUMMARY_STATE_KEY = "opendota_summary"   # the last enrichment run, as JSON
+KEY_ENV = "OPENDOTA_API_KEY"   # optional OpenDota API key (GitHub secret of the same name)
+KEY_HOST = "api.opendota.com"  # the key is sent to this host over HTTPS only, nowhere else
+_SECRETS: set[str] = set()     # keys in use, scrubbed from every logged error
+
+
+def redact(text) -> str:
+    """``text`` with any API key in use replaced by ***."""
+    text = str(text)
+    for secret in _SECRETS:
+        text = text.replace(secret, "***")
+    return text
 
 
 class RateLimited(RuntimeError):
@@ -46,11 +59,28 @@ class Client:
 
     def __init__(self, base: str = API, min_interval: float = MIN_INTERVAL,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-                 opener=urlopen):
+                 opener=urlopen, api_key: str | None = None):
         self.base, self.min_interval = base.rstrip("/"), min_interval
         self.sleep, self.clock, self.opener = sleep, clock, opener
         self.requests = 0
         self._last: float | None = None
+        key = (api_key if api_key is not None else os.environ.get(KEY_ENV, "")).strip()
+        target = urlsplit(self.base)
+        # Only for the OpenDota API itself, over HTTPS: never to a test server or another host.
+        self._key = key if key and target.scheme == "https" and target.hostname == KEY_HOST else None
+        if self._key:
+            _SECRETS.add(self._key)
+        # Pacing and the per-run / per-day caps stay as they are with a key: what a paid plan
+        # allows, and spending on it, are the owner's call and not assumed here.
+
+    @property
+    def authenticated(self) -> bool:
+        return self._key is not None
+
+    def _url(self, path: str) -> str:
+        if not self._key:
+            return self.base + path
+        return self.base + path + ("&" if "?" in path else "?") + urlencode({"api_key": self._key})
 
     def _pace(self) -> None:
         if self._last is not None:
@@ -62,7 +92,7 @@ class Client:
     def _once(self, path: str):
         self._pace()
         self.requests += 1
-        req = Request(self.base + path, headers={"Accept": "application/json",
+        req = Request(self._url(path), headers={"Accept": "application/json",
                                                  "User-Agent": "dota-collector"})
         try:
             with self.opener(req, timeout=TIMEOUT) as r:
@@ -209,7 +239,7 @@ class _Constants:
         except RateLimited:
             raise
         except (URLError, OSError, ValueError, http.client.HTTPException) as e:
-            log.warning("OpenDota %s: %s", path, e)
+            log.warning("OpenDota %s: %s", path, redact(e))
             return None
         return body if status == 200 else None
 
@@ -252,9 +282,11 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
     budget_left = ((lambda: time_budget - (clock() - started)) if time_budget is not None
                    else (lambda: float("inf")))
     summary = {"due": 0, "fetched": 0, "parsed": 0, "unparsed": 0, "missing": 0, "errors": 0,
-               "players": 0, "players_matched": 0, "requests": 0, "stopped": None}
+               "players": 0, "players_matched": 0, "requests": 0, "stopped": None,
+               "authenticated": bool(getattr(client, "authenticated", False))}
     if limit <= 0:
         return summary
+    log.info("OpenDota: %s", "requests with the API key" if summary["authenticated"] else "no API key (free tier)")
     due = store.opendota_due(limit=limit)
     summary["due"] = len(due)
     first_requests = client.requests
@@ -280,12 +312,12 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
                 handled += 1
             except RateLimited as e:
                 summary["stopped"] = "rate limit"
-                log.warning("%s - the rest stays due", e)
+                log.warning("%s - the rest stays due", redact(e))
                 break
             except (URLError, OSError, ValueError, http.client.HTTPException) as e:
                 handled += 1
                 summary["errors"] += 1
-                store.mark_opendota(steam_match_id, "error", f"{type(e).__name__}: {e}")
+                store.mark_opendota(steam_match_id, "error", redact(f"{type(e).__name__}: {e}"))
                 continue
             if status == 404:
                 summary["missing"] += 1
@@ -319,14 +351,14 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
                 store.save_opendota(map_id, steam_match_id, meta, rows)
             except RateLimited as e:
                 summary["stopped"] = "rate limit"
-                log.warning("%s - the rest stays due", e)
+                log.warning("%s - the rest stays due", redact(e))
                 store.con.rollback()
                 break
             except Exception as e:  # one odd match never stops the run
                 store.con.rollback()
                 summary["errors"] += 1
-                log.warning("OpenDota match %s: %s", steam_match_id, e)
-                store.mark_opendota(steam_match_id, "error", f"{type(e).__name__}: {e}")
+                log.warning("OpenDota match %s: %s", steam_match_id, redact(e))
+                store.mark_opendota(steam_match_id, "error", redact(f"{type(e).__name__}: {e}"))
                 continue
             ok_at = datetime.now(timezone.utc)
             summary["fetched"] += 1
@@ -342,7 +374,7 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
                 store.set_state(OK_STATE_KEY, ok_at.isoformat())
             store.set_state(SUMMARY_STATE_KEY, json.dumps({**summary, "at": datetime.now(timezone.utc).isoformat()}))
         except Exception as e:  # never hide the original error
-            log.warning("OpenDota: could not record the run: %s", e)
+            log.warning("OpenDota: could not record the run: %s", redact(e))
     log.info("OpenDota: %s", summary_line(summary))
     return summary
 

@@ -94,6 +94,7 @@ jobs:
         timeout-minutes: 305
         env:
           SHARD: ${{ matrix.shard }}
+          OPENDOTA_API_KEY: ${{ secrets.OPENDOTA_API_KEY }}  # optional; only sent to api.opendota.com
           DAYS: ${{ inputs.days }}
           MAX_MINUTES: ${{ inputs.max_minutes }}
         run: |

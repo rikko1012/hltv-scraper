@@ -426,17 +426,17 @@ def _enrich_step(store, limit: int, seconds: float, client=None) -> dict:
     try:
         return opendota.enrich(store, limit=limit, time_budget=seconds, client=client)
     except Exception as e:
-        log.warning("OpenDota enrichment failed: %s", e)
+        log.warning("OpenDota enrichment failed: %s", opendota.redact(e))
         rollback = getattr(getattr(store, "con", None), "rollback", None)
         if rollback:
             rollback()
         try:
             store.set_state(opendota.SUMMARY_STATE_KEY, json.dumps(
-                {"error": str(e)[:300], "at": _utcnow().isoformat()}))
+                {"error": opendota.redact(e)[:300], "at": _utcnow().isoformat()}))
         except Exception:
             if rollback:
                 rollback()
-        return {"error": str(e)[:300]}
+        return {"error": opendota.redact(e)[:300]}
 
 
 def _utcnow() -> datetime:

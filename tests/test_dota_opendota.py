@@ -493,3 +493,63 @@ def test_a_spent_time_budget_is_not_unlimited(store):
     summary = opendota.enrich(store, limit=60, client=client, time_budget=0)
     assert summary["stopped"] == "time" and summary["requests"] == 0 and summary["fetched"] == 0
     assert opendota.enrich(store, limit=60, client=FakeClient(), time_budget=None)["fetched"] > 0
+
+
+# --------------------------------------------------------------------------- API key
+
+
+@pytest.fixture(autouse=True)
+def no_real_key(monkeypatch):
+    """Tests never send (or depend on) a real OpenDota key from the environment."""
+    monkeypatch.delenv(opendota.KEY_ENV, raising=False)
+
+
+def test_key_from_the_environment_goes_only_to_the_opendota_api_over_https(monkeypatch):
+    urls = []
+
+    def opener(req, timeout):
+        urls.append(req.full_url)
+        return FakeResponse(b"{}")
+
+    monkeypatch.setenv(opendota.KEY_ENV, " k3y-abc \n")
+    c = opendota.Client(sleep=lambda s: None, opener=opener)
+    assert c.authenticated
+    c.get("/matches/1")
+    c.get("/constants/heroes?x=1")
+    assert urls == [opendota.API + "/matches/1?api_key=k3y-abc",
+                    opendota.API + "/constants/heroes?x=1&api_key=k3y-abc"]
+    # never to another host, nor over plain HTTP
+    for base in ("http://api.opendota.com/api", "https://example.org/api", "https://api.opendota.com.evil.test/api"):
+        other = opendota.Client(base=base, sleep=lambda s: None, opener=opener)
+        assert not other.authenticated
+        other.get("/matches/2")
+        assert "api_key" not in urls[-1]
+
+
+def test_no_key_means_no_key_parameter(monkeypatch):
+    urls = []
+    c = opendota.Client(sleep=lambda s: None, opener=lambda req, timeout: urls.append(req.full_url) or FakeResponse(b"{}"))
+    assert not c.authenticated
+    c.get("/matches/1")
+    assert urls == [opendota.API + "/matches/1"]
+
+
+def test_errors_never_show_the_key_in_logs_or_stored_errors(store, caplog, monkeypatch):
+    import logging
+
+    secret = "s3cr3t-key-value"
+    s = od_series()
+    store.save_series(s)
+
+    def opener(req, timeout):
+        raise OSError(f"proxy refused {req.full_url}")  # an error message that echoes the URL
+
+    monkeypatch.setenv(opendota.KEY_ENV, secret)
+    caplog.set_level(logging.INFO, logger="dota")
+    summary = opendota.enrich(store, limit=60, client=opendota.Client(sleep=lambda s: None, opener=opener))
+    assert summary["authenticated"] and summary["errors"] >= 1
+    assert secret not in caplog.text and "api_key=***" in caplog.text
+    stored = " ".join(store.frame("SELECT coalesce(last_error, '') AS e FROM opendota_status")["e"])
+    assert secret not in stored and "***" in stored
+    assert secret not in (store.get_state(opendota.SUMMARY_STATE_KEY) or "")
+    assert "requests with the API key" in caplog.text
