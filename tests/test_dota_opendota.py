@@ -484,3 +484,12 @@ def test_cli_enrich(store, monkeypatch, capsys):
     monkeypatch.setenv("DOTA_DB_DSN", os.environ["HLTV_TEST_DSN"])
     assert collector.main(["enrich", "--limit", "60", "--schema", store.schema]) == 0
     assert "2 of 3 due games fetched (1 parsed" in capsys.readouterr().out
+
+
+def test_a_spent_time_budget_is_not_unlimited(store):
+    """time_budget=0 means no time left (nothing fetched), not "no limit"; None is no limit."""
+    store.save_series(od_series())
+    client = FakeClient()
+    summary = opendota.enrich(store, limit=60, client=client, time_budget=0)
+    assert summary["stopped"] == "time" and summary["requests"] == 0 and summary["fetched"] == 0
+    assert opendota.enrich(store, limit=60, client=FakeClient(), time_budget=None)["fetched"] > 0

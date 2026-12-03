@@ -141,6 +141,9 @@ class DotaStore:
     def init_schema(self) -> None:
         sql = SCHEMA_FILE.read_text().replace("{schema}", self.schema)
         with self.con, self.con.cursor() as cur:
+            # Runs side by side (two backfill shards, a scan) must not race on CREATE ... IF NOT
+            # EXISTS (unique violations in the catalogs): one at a time, until commit.
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{self.schema}.init_schema",))
             # CREATE SCHEMA IF NOT EXISTS needs the CREATE right on the database even when the
             # schema exists, and a Dota login in a database shared with HLTV has only its own
             # schema (python -m dota.db_setup creates it), so skip the statement then.
@@ -213,26 +216,34 @@ class DotaStore:
                 updated_at = now()
         """), list(rows.values()))
 
-    def _upsert_players(self, cur, players) -> None:
+    def _upsert_players(self, cur, players, seen_at=None) -> None:
+        """``seen_at``: when the page showed these players (a series' start, None = now). The
+        current identity (nickname, team, role) only moves forward in time: an older page (the
+        one-year backfill stores series newest first) never overwrites what a newer one set."""
         rows = {p.player_id: (p.player_id, p.nickname, p.slug, p.team_id, p.role, p.steam_id,
-                              p.full_name, p.country)
+                              p.full_name, p.country, seen_at)
                 for p in players if p.player_id is not None and p.nickname}
         if not rows:
             return
+        newer = "(p.identity_at IS NULL OR EXCLUDED.identity_at >= p.identity_at)"
         # A stand-in's team on one series is not his team: keep the team a roster gave him.
-        execute_values(cur, self._q("""
-            INSERT INTO {s}.players AS p (player_id, nickname, slug, team_id, role, steam_id,
-                full_name, country) VALUES %s
+        execute_values(cur, self._q(f"""
+            INSERT INTO {{s}}.players AS p (player_id, nickname, slug, team_id, role, steam_id,
+                full_name, country, identity_at) VALUES %s
             ON CONFLICT (player_id) DO UPDATE SET
-                nickname = EXCLUDED.nickname,
+                nickname = CASE WHEN {newer} THEN EXCLUDED.nickname ELSE p.nickname END,
                 slug = COALESCE(EXCLUDED.slug, p.slug),
-                team_id = COALESCE(EXCLUDED.team_id, p.team_id),
-                role = COALESCE(EXCLUDED.role, p.role),
+                team_id = CASE WHEN {newer} THEN COALESCE(EXCLUDED.team_id, p.team_id)
+                               ELSE COALESCE(p.team_id, EXCLUDED.team_id) END,
+                role = CASE WHEN {newer} THEN COALESCE(EXCLUDED.role, p.role)
+                            ELSE COALESCE(p.role, EXCLUDED.role) END,
                 steam_id = COALESCE(EXCLUDED.steam_id, p.steam_id),
                 full_name = COALESCE(EXCLUDED.full_name, p.full_name),
                 country = COALESCE(EXCLUDED.country, p.country),
+                identity_at = GREATEST(p.identity_at, EXCLUDED.identity_at),
                 updated_at = now()
-        """), list(rows.values()))
+        """), list(rows.values()),
+            template="(%s, %s, %s, %s, %s, %s, %s, %s, LEAST(COALESCE(%s::timestamptz, now()), now()))")
 
     def _upsert_event_ref(self, cur, event: EventRef) -> None:
         slug = event.slug
@@ -263,7 +274,7 @@ class DotaStore:
         s, ev = series, series.event
         with self.con, self.con.cursor() as cur:
             self._upsert_teams(cur, [s.team1, s.team2])
-            self._upsert_players(cur, s.players)
+            self._upsert_players(cur, s.players, s.started_at or s.ended_at)
             self._upsert_event_ref(cur, ev)
             if s.status == 'upcoming':
                 import hashlib

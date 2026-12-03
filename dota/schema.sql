@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS {schema}.players (
     steam_id    bigint,
     full_name   text,
     country     text,
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    identity_at timestamptz         -- when the page that set nickname / team / role was current
 );
 CREATE INDEX IF NOT EXISTS players_slug_idx ON {schema}.players (slug);
 
@@ -377,3 +378,22 @@ CREATE TABLE IF NOT EXISTS {schema}.backfill_queue (
 );
 CREATE INDEX IF NOT EXISTS backfill_queue_pending_idx
     ON {schema}.backfill_queue (started_at DESC) WHERE done_at IS NULL;
+
+-- players.identity_at (added with the backfill): nickname, team and role are only changed by a
+-- page at least as new as the one that set them, so year-old backfilled series never overwrite
+-- a player's current identity. Players stored before the column get the start of their newest
+-- stored series (else their last update) once, when the column is added.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}'
+                   AND table_name = 'players' AND column_name = 'identity_at') THEN
+        ALTER TABLE {schema}.players ADD COLUMN identity_at timestamptz;
+    END IF;
+    IF EXISTS (SELECT 1 FROM {schema}.players WHERE identity_at IS NULL LIMIT 1) THEN
+        UPDATE {schema}.players p SET identity_at = LEAST(COALESCE((
+            SELECT max(COALESCE(s.started_at, s.ended_at)) FROM {schema}.series s
+            WHERE s.series_id IN (SELECT series_id FROM {schema}.series_players sp WHERE sp.player_id = p.player_id
+                                  UNION SELECT series_id FROM {schema}.game_players gp WHERE gp.player_id = p.player_id)
+        ), p.updated_at), now())
+        WHERE p.identity_at IS NULL;
+    END IF;
+END $$;

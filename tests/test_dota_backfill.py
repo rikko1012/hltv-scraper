@@ -440,3 +440,175 @@ def test_cli_backfill_status_and_run_tag(store, dsn, monkeypatch, capsys):
     store.set_state(backfill.RUN_KEY.format(0), json.dumps({"tag": "t", "ok": False}))
     assert collector.main(["--schema", store.schema, "backfill-status", "--run-tag", "t", "--shards", "2"]) == 0
     assert "shard 0/2 failed, shard 1/2 ok" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------- review fixes
+
+
+def test_parse_player_matches_empty_history_is_an_empty_last_page():
+    """DLTV's real page for a history without rows (no head__to-head table at all): complete."""
+    page = dltv.parse_player_matches(load("dota/player_matches_empty.html"))
+    assert (page.slug, page.page, page.rows, page.next_page) == ("yatoro", 99, (), None)
+    first = load("dota/player_matches_empty.html").replace("matches?page=99", "matches")
+    assert dltv.parse_player_matches(first).page == 1
+    # without the profile and filters it is no player page, even with the canonical link
+    bare = '<html><head><link rel="canonical" href="https://dltv.org/players/x/matches"></head><body></body></html>'
+    with pytest.raises(dltv.ParseError):
+        dltv.parse_player_matches(bare)
+
+
+def test_player_without_series_is_complete_not_an_error(store):
+    (pid, slug), *_ = seed(store)
+    empty = load("dota/player_matches_empty.html").replace(
+        "https://dltv.org/players/yatoro/matches?page=99", url(slug))
+    summary, requested = run(store, {url(slug): empty})
+    assert requested == [url(slug)] and summary["player_errors"] == 0 and summary["completed"] == 1
+    assert summary["ok"]
+    assert q(store, "SELECT complete, last_error FROM {s}.player_backfill") == [(True, None)]
+    summary, requested = run(store, {url(slug): empty})
+    assert url(slug) not in requested  # complete and fresh: not fetched again
+
+
+def test_backfilled_older_series_never_overwrite_the_current_identity(store):
+    from dataclasses import replace
+
+    current = dltv.parse_series(load("dota/match_finished.html"))
+    store.save_series(current)
+    p = next(p for p in current.players if p.role is not None and p.team_id is not None)
+    ident = "SELECT nickname, team_id, role FROM {s}.players WHERE player_id = %s"
+    before = q(store, ident, (p.player_id,))
+    assert before == [(p.nickname, p.team_id, p.role)]
+
+    def other(series_id, days, **changes):
+        return replace(current, series_id=series_id, url=f"https://dltv.org/matches/{series_id}/x",
+                       started_at=current.started_at + timedelta(days=days),
+                       ended_at=current.ended_at + timedelta(days=days), games=(), odds=(),
+                       players=(replace(p, **changes),))
+
+    # a year-old series (as the backfill stores them): old nickname, old team, other role
+    store.save_series(other(900001, -300, nickname=p.nickname + "~", team_id=999, role=5))
+    assert q(store, ident, (p.player_id,)) == before
+    # its own lineup row keeps the historical values
+    assert q(store, "SELECT nickname, team_id FROM {s}.series_players WHERE series_id = 900001") == [
+        (p.nickname + "~", 999)]
+    # an older series still fills what is missing
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("UPDATE {s}.players SET role = NULL WHERE player_id = %s"), (p.player_id,))
+    store.save_series(other(900002, -200, role=4))
+    assert q(store, ident, (p.player_id,)) == [(p.nickname, p.team_id, 4)]
+    # a newer series does change it
+    store.save_series(other(900003, 1, nickname="renamed", team_id=777, role=2))
+    assert q(store, ident, (p.player_id,)) == [("renamed", 777, 2)]
+    (at,), = q(store, "SELECT identity_at FROM {s}.players WHERE player_id = %s", (p.player_id,))
+    assert at == current.started_at + timedelta(days=1)
+
+
+def test_identity_at_is_filled_for_players_stored_before_the_column(store):
+    seed(store)
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("ALTER TABLE {s}.players DROP COLUMN identity_at"))
+        cur.execute(store._q("INSERT INTO {s}.players (player_id, nickname) VALUES (9100, 'rosteronly')"))
+    store.init_schema()
+    rows = dict(q(store, "SELECT player_id, identity_at FROM {s}.players"))
+    (started,), = q(store, "SELECT started_at FROM {s}.series WHERE series_id = %s", (S1,))
+    assert all(v is not None for v in rows.values())
+    assert sorted(set(v for k, v in rows.items() if k != 9100)) == [started]
+    store.init_schema()  # idempotent
+
+
+def test_a_run_where_every_history_page_fails_is_not_ok(store):
+    players = seed(store)
+    pages = {url(slug): "<html><body>something else</body></html>" for _, slug in players}
+    summary, _ = run(store, pages, max_players=None, run_tag="t")
+    assert summary["walked"] == 10 and summary["player_errors"] == 10 and summary["pages"] == 0
+    assert not summary["ok"] and "10 of 10" in summary["failure"]
+    assert backfill.run_results(store, "t", 1) == [False]
+    # most of them failing is a failure too; one bad player among many is not
+    good = {u: history_page(s, 1, [], 1) for u, s in ((url(s), s) for _, s in players)}
+    half = dict(good)
+    for _, slug in players[:6]:
+        half[url(slug)] = "<html></html>"
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("DELETE FROM {s}.player_backfill"))
+    assert not run(store, half, max_players=None)[0]["ok"]
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("DELETE FROM {s}.player_backfill"))
+    one = dict(good)
+    one[url(players[0][1])] = "<html></html>"
+    assert run(store, one, max_players=None)[0]["ok"]
+
+
+def test_enrichment_is_skipped_when_the_budget_is_spent(store, monkeypatch):
+    (pid, slug), *_ = seed(store)
+    clock = Clock()
+    calls = []
+    monkeypatch.setattr(backfill, "_enrich_step", lambda *a, **k: calls.append(a) or {"requests": 0})
+    pages = site(slug)
+
+    class Slow(FakeFetcher):
+        def get(self, u, wait_for=None):
+            clock.t += 590
+            return super().get(u, wait_for)
+
+    summary = backfill.backfill_players(store, lambda: Slow(pages), now=NOW, max_minutes=10, enrich=100,
+                                        max_players=1, sleep=lambda s: None, clock=clock)
+    assert calls == [] and summary["opendota"] == {"skipped": "no time left"}
+
+
+def test_init_schema_runs_side_by_side(store, dsn):
+    import threading
+
+    from dota.store import DotaStore
+
+    for _ in range(3):
+        with store.con, store.con.cursor() as cur:
+            cur.execute(store._q("DROP TABLE {s}.player_backfill, {s}.backfill_queue"))
+        others = [DotaStore({"dsn": dsn}, schema=store.schema) for _ in range(3)]
+        errors = []
+        barrier = threading.Barrier(len(others))
+
+        def init(s):
+            try:
+                barrier.wait()
+                s.init_schema()
+            except Exception as e:  # pragma: no cover - the failure being tested
+                errors.append(e)
+
+        threads = [threading.Thread(target=init, args=(s,)) for s in others]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        for s in others:
+            s.close()
+        assert errors == []
+    assert q(store, "SELECT count(*) FROM {s}.backfill_queue") == [(0,)]
+
+
+def test_backfill_stops_while_a_restore_holds_its_lock(store, dsn):
+    import psycopg2
+
+    (pid, slug), *_ = seed(store)
+    assert not backfill.restore_running(store)
+    restore = psycopg2.connect(dsn)
+    try:
+        with restore.cursor() as cur:  # what dota-restore.yml runs first in its transaction
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{store.schema}.restore",))
+        assert backfill.restore_running(store)
+        summary, requested = run(store, site(slug), enrich=5)
+        assert requested == [] and summary["stopped"] == "restore" and summary["ok"]
+        assert summary["opendota"] == {"skipped": "restore running"}
+    finally:
+        restore.rollback()
+        restore.close()
+    assert not backfill.restore_running(store)
+    summary, requested = run(store, site(slug))
+    assert requested and summary["completed"] == 1
+
+
+def test_restore_workflow_takes_the_backfill_lock():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / ".github/workflows/dota-restore.yml").read_text()
+    lock = text.index("pg_advisory_xact_lock(hashtext('dota.restore'))")
+    assert lock < text.index("DROP TABLE IF EXISTS") and "--single-transaction" in text

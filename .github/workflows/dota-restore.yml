@@ -1,7 +1,9 @@
 # Puts a Dota backup (Actions -> dota-backup, a release named dota-backup-YYYY-MM-DD) into the
 # database named by the DOTA_DB_DSN secret - e.g. a fresh database on a new host. The `dota`
 # schema is replaced by the backup (dropped and restored in one transaction); nothing else in that
-# database is touched. Dota scans wait while it runs (same concurrency group as dota-watch). HLTV's backups are never read.
+# database is touched. Dota scans wait while it runs (same concurrency group as dota-watch); a
+# running dota-backfill stops at its next page or series (the restore's advisory lock,
+# dota/backfill.py restore_running). HLTV's backups are never read.
 name: dota-restore
 
 on:
@@ -62,6 +64,9 @@ jobs:
           # (dota.db_setup made it). The next dota-watch run's init-db adds anything newer.
           pg_restore -l dota.dump | grep -v ' SCHEMA - dota ' > restore.list
           {
+            # dota-backfill (its own concurrency group, running most of the day) checks this lock
+            # before every page and series and stops cleanly while the restore holds it.
+            echo "DO \$\$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('dota.restore')); END \$\$;"
             echo "DO \$\$ DECLARE r record; BEGIN
               FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                        WHERE n.nspname = 'dota' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')

@@ -50,6 +50,7 @@ SERIES_RETRIES = 2        # as update's --retries, per series page
 RETRY_WAIT = 10.0
 PAGE_SECONDS = 60.0       # no new page / series is started with less budget than this left
 ENRICH_SECONDS_PER_REQUEST = 1.25  # OpenDota pacing (1.1 s) plus the request itself
+ENRICH_MIN_SECONDS = 30.0  # enrichment is skipped with less time than this left in the budget
 BOARD_KEY = "prizepicks_board_v1"          # dota/props.py writes the board snapshot here
 OPENDOTA_DAY_KEY = "backfill_opendota_day"  # OpenDota requests made by backfill runs today
 SUMMARY_KEY = "backfill_summary"            # the last run's summary (any shard)
@@ -251,6 +252,29 @@ def _known(store, ids: list[int]) -> set[int]:
     """, {"ids": ids})}
 
 
+class RestoreRunning(Exception):
+    """dota-restore holds its lock: the schema is being replaced, so the run stops cleanly."""
+
+
+def restore_running(store) -> bool:
+    """True while dota-restore replaces the schema. The restore takes
+    ``pg_advisory_xact_lock(hashtext('<schema>.restore'))`` for its whole transaction; a shared
+    try-lock here fails exactly then (and is released again at once, with this tiny transaction)."""
+    try:
+        (free,), = _rows(store, "SELECT pg_try_advisory_xact_lock_shared(hashtext(%s))",
+                         (f"{store.schema}.restore",))
+    except Exception as e:  # a fake store in tests, or a dropped connection: the work itself fails
+        _rollback(store)
+        log.debug("restore lock check: %s", e)
+        return False
+    return not free
+
+
+def _check_restore(store) -> None:
+    if restore_running(store):
+        raise RestoreRunning("dota-restore is replacing the schema - stopping, the next run goes on")
+
+
 def _set_player_error(store, player_id: int, slug: str, error: str) -> None:
     with store.con, store.con.cursor() as cur:
         cur.execute(store._q("""
@@ -275,7 +299,7 @@ class Stats:
     failed: int = 0
     skipped: int = 0                 # queued series already stored (marked done without a fetch)
     oldest_seen: datetime | None = None
-    stopped: str | None = None       # "time" | "series cap" | "blocked"
+    stopped: str | None = None       # "time" | "series cap" | "blocked" | "restore"
     blocked: str | None = None
     failures: dict = field(default_factory=dict)
     tried: set = field(default_factory=set)  # series fetched this run: at most once per run
@@ -323,6 +347,7 @@ def walk_player(store, session: Session, player, cutoff: date, now: datetime, st
     while True:
         if budget.left() < PAGE_SECONDS:
             return "partial"
+        _check_restore(store)
         try:
             url = dltv.player_matches_url(slug, page)
             got = _get_page(session, url, sleep, budget)
@@ -431,6 +456,7 @@ def drain(store, session: Session, stats: Stats, budget: Budget, *, shard=(0, 1)
             return "series cap"
         if budget.left() < PAGE_SECONDS:
             return "time"
+        _check_restore(store)
         stats.tried.add(sid)
         try:
             series, _html = _scrape_with_retries(session, url, heroes, lock, SERIES_RETRIES,
@@ -530,10 +556,18 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
         except BlockedError as e:
             stats.stopped, stats.blocked = "blocked", str(e)
             log.error("backfill stopped by DLTV's bot check: %s", e)
+        except RestoreRunning as e:
+            stats.stopped = "restore"
+            log.warning("%s", e)
         finally:
             session.close()
-        if allowance:
-            od = _enrich_step(store, allowance, max(total.left() - 15, 0), opendota_client)
+        if allowance and stats.stopped == "restore":
+            summary["opendota"] = {"skipped": "restore running"}
+        elif allowance and total.left() - 15 < ENRICH_MIN_SECONDS:
+            summary["opendota"] = {"skipped": "no time left"}
+            log.warning("no time left for OpenDota enrichment (%.0f s) - next run", total.left())
+        elif allowance:
+            od = _enrich_step(store, allowance, total.left() - 15, opendota_client)
             summary["opendota"] = od
             try:
                 used["requests"] = int(used.get("requests") or 0) + int(od.get("requests") or 0)
@@ -542,7 +576,15 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
                 _rollback(store)
                 log.warning("could not record today's OpenDota requests: %s", e)
         progress = stats.pages + stats.scraped + stats.skipped + stats.unfinished
-        ok = not (stats.blocked and progress == 0)
+        # Every walked player failing (or most of them) means the history pages no longer parse
+        # (markup change, an error page): a failed run, so the alert opens even with nothing queued.
+        history_broken = stats.walked > 0 and (
+            (stats.pages == 0 and stats.player_errors >= stats.walked)
+            or (stats.walked >= 5 and stats.player_errors * 2 > stats.walked))
+        if history_broken:
+            summary["failure"] = f"{stats.player_errors} of {stats.walked} players' history pages failed"
+            log.error("backfill failed: %s", summary["failure"])
+        ok = not ((stats.blocked and progress == 0) or history_broken)
     finally:
         summary.update({k: v for k, v in vars(stats).items() if k not in ("failures", "tried")})
         summary.update(failed_series=len(stats.failures), seconds=round(total.elapsed()),

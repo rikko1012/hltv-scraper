@@ -84,7 +84,7 @@ def test_dota_login_owns_its_schema_and_nothing_else(shared):
         cur.execute("SHOW statement_timeout")
         assert cur.fetchone()[0] == "2min"
         cur.execute("SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user")
-        assert cur.fetchone()[0] == 6
+        assert cur.fetchone()[0] == 8
     con.close()
 
     # the HLTV user still reads everything (its whole-database backup and restore)

@@ -327,7 +327,7 @@ connection (in that one step only) and goes on. The setup:
 - makes it the owner of the `dota` schema, and of nothing else. It has no rights on any HLTV
   table and cannot create anything in `public`. The setup warns if `PUBLIC` grants would still
   let it reach a table outside `dota`;
-- caps it at 6 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
+- caps it at 8 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
   timeout, so a stuck Dota run can never hold locks or connections the HLTV scraper needs;
 - makes the HLTV user a member of the Dota role. That is what keeps HLTV's workflows working
   unchanged: its daily backup `pg_dump`s the whole database and its restore `pg_restore`s the
@@ -420,8 +420,16 @@ On GitHub, `dota-backfill.yml` runs it: manually (Actions, dota-backfill, Run wo
 to a `claude/dota-backfill*` branch. Each shard logs one line per page and series and a summary;
 the final job prints `backfill-status` and opens the `dotabackfill` alert only when no shard
 succeeded. `check` warns (`backfill_stalled`) when queued series wait and none was done for
-48 hours. `python -m dota.db_setup` allows the Dota login 6 connections: the two shards, the
-scan, the props snapshot, a backup and a manual run.
+48 hours. `python -m dota.db_setup` allows the Dota login 8 connections: the two shards, the
+scan, the props snapshot, the projections, a backup, a restore and a manual run.
+
+A run fails (and counts toward the alert) when DLTV's bot check stopped it before any progress,
+or when the history pages of all (or most) walked players failed to parse. A player whose
+history page is DLTV's empty match list (a debutant) is complete, not an error. `dota-restore`
+holds an advisory lock while it replaces the schema; a backfill run checks it before every page
+and series and stops cleanly (`stopped: restore`), the next run goes on. Backfilled series never
+overwrite a player's current nickname, team or role: `players.identity_at` keeps the time of
+the series (or roster) that set them, and only a newer one changes them.
 
 ## Database layout (schema `dota`)
 

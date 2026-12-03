@@ -237,7 +237,8 @@ class _Constants:
 def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget: float | None = None,
            clock: Callable[[], float] = time.monotonic) -> dict:
     """Fetch OpenDota data for up to ``limit`` due games, newest first (``limit`` counts every
-    request, the /constants ones included). ``time_budget`` (seconds) stops the run early.
+    request, the /constants ones included). ``time_budget`` (seconds) stops the run early; None
+    means no time limit, and 0 means no time left (nothing is fetched).
 
     The patch table is fetched before the first match (every match needs it); the hero table only
     when a player cannot be matched by steam id. Both are kept for the rest of the run. A game
@@ -247,7 +248,9 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
     Returns a summary: games tried, parsed / unparsed / missing / errors, players matched."""
     client = client or Client()
     started = clock()
-    budget_left = (lambda: time_budget - (clock() - started)) if time_budget else (lambda: float("inf"))
+    # None = no time limit; 0 (or less) is a spent budget, not "unlimited".
+    budget_left = ((lambda: time_budget - (clock() - started)) if time_budget is not None
+                   else (lambda: float("inf")))
     summary = {"due": 0, "fetched": 0, "parsed": 0, "unparsed": 0, "missing": 0, "errors": 0,
                "players": 0, "players_matched": 0, "requests": 0, "stopped": None}
     if limit <= 0:

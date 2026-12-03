@@ -398,13 +398,22 @@ def parse_player_matches(html: str) -> PlayerMatchesPage:
     Only rows of the ``div.table.head__to-head`` table count: the sidebars carry other
     ``data-datetime-source`` times (news, a birth date). Each row's first cell holds the series
     START time. Live / upcoming rows can head page 1; the caller keeps the ones in the past.
-    Raises ParseError on anything that is not a player's match history (bot gate, team page, ...).
+    The player's own page without the table (no series at all: a debutant, or past the last page)
+    is an empty last page. Raises ParseError on anything that is not a player's match history
+    (bot gate, team page, ...).
     """
     _check_gate(html)
     soup = _soup(html)
     canonical = _canonical(soup) or ""
     m = _PLAYER_MATCHES_PATH.search(urlparse(canonical).path) if canonical else None
     table = soup.select_one("div.table.head__to-head")
+    if table is None and m is not None and soup.select_one("section.profile__card") is not None \
+            and soup.select_one("form.jsFiltersForm") is not None:
+        # The player's own match-history page with no table: no series on this page at all (a
+        # debutant's page 1, or a page past the end). Not an error: an empty, last page.
+        q = _PAGE_QUERY.search(urlparse(canonical).query)
+        page = int(q.group(1)) if q else 1
+        return PlayerMatchesPage(slug=m.group(1), page=page, rows=(), next_page=None, last_page=None)
     if table is None or (canonical and m is None):
         raise ParseError("not a DLTV player match-history page")
     slug = m.group(1) if m else ""
