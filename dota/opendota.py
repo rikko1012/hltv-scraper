@@ -31,6 +31,12 @@ log = logging.getLogger(__name__)
 
 API = "https://api.opendota.com/api"
 MIN_INTERVAL = 1.1          # seconds between two requests (free tier: ~60 a minute)
+KEYED_MIN_INTERVAL = 0.1    # with the API key: at most ~600 a minute, a fifth of the paid tier's 3000
+# With the key every request is paid (the owner approved faster enrichment on 2026-12-03 with no
+# amount named): a hard ceiling per calendar month (UTC) for all runs together, kept in
+# scraper_state. About $10 a month at most at OpenDota's per-call price; the backlog is far less.
+MONTHLY_CAP_KEYED = 100_000
+MONTH_STATE_KEY = "opendota_month"
 RATE_LIMIT_WAIT = 30.0      # after a 429: wait this long (or Retry-After), once
 MAX_RATE_LIMIT_WAIT = 2 * RATE_LIMIT_WAIT  # a longer Retry-After (e.g. the daily cap) ends the run
 TIMEOUT = 20
@@ -57,10 +63,10 @@ class RateLimited(RuntimeError):
 class Client:
     """Paced GETs against the OpenDota API. ``get`` returns (HTTP status, parsed JSON or None)."""
 
-    def __init__(self, base: str = API, min_interval: float = MIN_INTERVAL,
+    def __init__(self, base: str = API, min_interval: float | None = None,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
                  opener=urlopen, api_key: str | None = None):
-        self.base, self.min_interval = base.rstrip("/"), min_interval
+        self.base = base.rstrip("/")
         self.sleep, self.clock, self.opener = sleep, clock, opener
         self.requests = 0
         self._last: float | None = None
@@ -70,8 +76,9 @@ class Client:
         self._key = key if key and target.scheme == "https" and target.hostname == KEY_HOST else None
         if self._key:
             _SECRETS.add(self._key)
-        # Pacing and the per-run / per-day caps stay as they are with a key: what a paid plan
-        # allows, and spending on it, are the owner's call and not assumed here.
+        self.min_interval = (min_interval if min_interval is not None
+                             else KEYED_MIN_INTERVAL if self._key else MIN_INTERVAL)
+        # With the key: faster pacing (KEYED_MIN_INTERVAL) and the monthly ceiling in enrich().
 
     @property
     def authenticated(self) -> bool:
@@ -117,6 +124,26 @@ class Client:
             if status == 429:
                 raise RateLimited("OpenDota rate limit (429) twice")
         return status, body
+
+
+def key_configured() -> bool:
+    """Whether a default Client would send the API key (the secret is set)."""
+    return bool(os.environ.get(KEY_ENV, "").strip())
+
+
+def month_requests(store, month: str) -> int:
+    """OpenDota requests counted for ``month`` (YYYY-MM, UTC) by all runs together."""
+    try:
+        saved = json.loads(store.get_state(MONTH_STATE_KEY) or "{}")
+    except ValueError:
+        return 0
+    return int(saved.get("requests") or 0) if saved.get("month") == month else 0
+
+
+def _add_month_requests(store, month: str, n: int) -> None:
+    if n <= 0:
+        return
+    store.set_state(MONTH_STATE_KEY, json.dumps({"month": month, "requests": month_requests(store, month) + n}))
 
 
 # --------------------------------------------------------------------------- parsing
@@ -287,6 +314,17 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
     if limit <= 0:
         return summary
     log.info("OpenDota: %s", "requests with the API key" if summary["authenticated"] else "no API key (free tier)")
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    if summary["authenticated"]:
+        used = month_requests(store, month)
+        left = max(0, MONTHLY_CAP_KEYED - used)
+        if left < limit:
+            log.warning("OpenDota: %d of the %d paid requests allowed this month used - %d left",
+                        used, MONTHLY_CAP_KEYED, left)
+            limit = left
+        if limit <= 0:
+            summary["stopped"] = "monthly cap"
+            return summary
     due = store.opendota_due(limit=limit)
     summary["due"] = len(due)
     first_requests = client.requests
@@ -369,6 +407,10 @@ def enrich(store, limit: int = 60, *, client: Client | None = None, time_budget:
     finally:
         # also after an unexpected error: what was fetched still counts (health check, summary)
         summary["requests"] = client.requests - first_requests
+        try:
+            _add_month_requests(store, month, summary["requests"])
+        except Exception as e:
+            log.warning("OpenDota: could not count this month's requests: %s", redact(e))
         try:
             if ok_at is not None:
                 store.set_state(OK_STATE_KEY, ok_at.isoformat())

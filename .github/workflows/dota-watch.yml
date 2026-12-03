@@ -144,7 +144,8 @@ jobs:
         # one series page takes ~8.3 s (measured 2026-12), plus ~0.5 min of listings and up to
         # 1.5 min of history: 90 pages are ~15 min, so two tries and the minute between them fit
         # the budget with room for a bot-check cooldown; pages left over stay due for the next scan.
-        # The first try ends with OpenDota enrichment (40 requests, capped at 3 min); the second
+        # The first try ends with OpenDota enrichment (40 requests, or 300 with the OPENDOTA_API_KEY
+        # secret at 0.1 s pacing; capped at 3 min either way); the second
         # skips it (--enrich 0) so both tries still fit: 15 + 3 + 1 + 15 = 34 min.
         timeout-minutes: 35
         env:

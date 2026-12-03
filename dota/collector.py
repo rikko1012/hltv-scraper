@@ -39,6 +39,7 @@ RANKING_URL = f"{BASE_URL}/ranking"
 RANKING_STATE_KEY = "ranking_scraped_at"
 ENRICH_LIMIT = 40        # OpenDota requests at the end of an update / watch cycle (--enrich)
 ENRICH_SECONDS = 180.0   # ... and at most this long, so the scan keeps its time budget
+ENRICH_LIMIT_KEYED = 300  # with the OpenDota API key (0.1 s pacing): still well inside ENRICH_SECONDS
 
 BLOCKED_HINT = (
     "DLTV's bot check ('Checking your browser...') was not passed. The collector never solves it: "
@@ -414,6 +415,9 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
                 rollback()
     if (enrich_limit > 0 and hasattr(store, "opendota_due")
             and not (stop is not None and stop.is_set())):
+        from . import opendota
+        if opendota_client is None and opendota.key_configured():
+            enrich_limit = max(enrich_limit, ENRICH_LIMIT_KEYED)  # bounded by opendota's monthly ceiling
         summary["opendota"] = _enrich_step(store, enrich_limit, enrich_seconds, opendota_client)
     _record_cycle(store, summary)
     return summary

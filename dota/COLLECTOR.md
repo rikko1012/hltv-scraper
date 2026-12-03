@@ -545,9 +545,13 @@ NULL (unknown); nothing is back-filled with a made-up time.
 **OpenDota API key (optional).** With the repository secret `OPENDOTA_API_KEY` set, the scan's and
 the backfill's enrichment steps send it as `api_key` on requests to `https://api.opendota.com`
 only (never to another host or over plain HTTP); it is scrubbed from every logged and stored
-error, and each run's summary records `authenticated: true/false`. Pacing (1.1 s between
-requests) and the per-run and per-day caps stay the same with a key: raising them is a separate
-decision once the paid plan's limits and spending are confirmed.
+error, and each run's summary records `authenticated: true/false`. With the key (owner's go,
+2026-12-03): requests are paced 0.1 s apart (at most ~600 a minute, a fifth of the paid tier's
+3000), a scan enriches up to 300 games (`ENRICH_LIMIT_KEYED`) instead of 40, and the backfill's
+daily share is 20000 (`DAILY_KEYED`) instead of 1400. Every keyed request is paid, so
+`opendota.enrich` keeps a hard ceiling of 100000 requests per UTC month for all runs together
+(`MONTHLY_CAP_KEYED`, counted in `scraper_state` key `opendota_month`; about $10 a month at most):
+at the ceiling enrichment stops until the next month. Without the key nothing changes.
 
 ## Example queries
 

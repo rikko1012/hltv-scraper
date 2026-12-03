@@ -10,7 +10,7 @@ import psycopg2
 import pytest
 from psycopg2.extensions import make_dsn, parse_dsn
 
-from dota.db_setup import SetupError, setup
+from dota.db_setup import CONNECTION_LIMIT, SetupError, setup
 from dota.store import DotaStore
 from test_dota_store import make_series
 
@@ -84,7 +84,7 @@ def test_dota_login_owns_its_schema_and_nothing_else(shared):
         cur.execute("SHOW statement_timeout")
         assert cur.fetchone()[0] == "2min"
         cur.execute("SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user")
-        assert cur.fetchone()[0] == 8
+        assert cur.fetchone()[0] == CONNECTION_LIMIT == 10
     con.close()
 
     # the HLTV user still reads everything (its whole-database backup and restore)

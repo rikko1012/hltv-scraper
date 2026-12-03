@@ -50,6 +50,8 @@ SERIES_RETRIES = 2        # as update's --retries, per series page
 RETRY_WAIT = 10.0
 PAGE_SECONDS = 60.0       # no new page / series is started with less budget than this left
 ENRICH_SECONDS_PER_REQUEST = 1.25  # OpenDota pacing (1.1 s) plus the request itself
+ENRICH_SECONDS_PER_REQUEST_KEYED = 0.4  # with the API key (0.1 s pacing) plus the request
+DAILY_KEYED = 20_000   # with the API key: backfill OpenDota requests per UTC day (opendota's monthly cap still holds)
 ENRICH_MIN_SECONDS = 30.0  # enrichment is skipped with less time than this left in the budget
 BOARD_KEY = "prizepicks_board_v1"          # dota/props.py writes the board snapshot here
 OPENDOTA_DAY_KEY = "backfill_opendota_day"  # OpenDota requests made by backfill runs today
@@ -528,9 +530,14 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
     """One backfill run of shard ``shard``; see the module docstring. ``enrich`` is a per-UTC-day
     cap of OpenDota requests for all backfill runs together (0 = no enrichment)."""
     now = now or datetime.now(timezone.utc)
+    from . import opendota
+    if enrich > 0 and opendota_client is None and opendota.key_configured():
+        enrich = max(enrich, DAILY_KEYED)  # paid requests: the monthly ceiling in opendota.enrich bounds the cost
     total = Budget(max_minutes * 60, clock)
     allowance, used = _opendota_allowance(store, enrich, now.date()) if enrich > 0 else (0, {})
-    reserve = min(allowance * ENRICH_SECONDS_PER_REQUEST + 30, max_minutes * 60 * 0.3) if allowance else 0
+    per_request = (ENRICH_SECONDS_PER_REQUEST_KEYED if opendota.key_configured() and opendota_client is None
+                   else ENRICH_SECONDS_PER_REQUEST)
+    reserve = min(allowance * per_request + 30, max_minutes * 60 * 0.3) if allowance else 0
     work = Budget(max_minutes * 60 - reserve, clock)
     cutoff = (now - timedelta(days=days)).date()
     stats = Stats()

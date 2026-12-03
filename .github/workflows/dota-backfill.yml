@@ -2,12 +2,13 @@
 # "One-year player backfill"): every series of the last year for every active player, so the
 # grader has a year of per-game lines for each player on the board.
 #
-# Two shards run side by side (`backfill-players --shard i/2`), each with one browser and one
-# database connection, for up to 300 minutes. Everything is resumable: the next run (cron every
-# 6 h, restarted by dota-catch-up when GitHub drops the schedule) goes on where this one
-# stopped. Once the backfill is complete a run only tops up and takes about a minute, plus
-# shard 0's OpenDota share (at most 1400 requests per UTC day for all backfill runs: the free
-# tier allows about 2000 a day and every dota-watch scan uses 40 of them).
+# Four shards run side by side (`backfill-players --shard i/4`, each on its own runner), each with
+# one browser and one database connection (the Dota login allows 10), for up to 300 minutes.
+# Everything is resumable: the next run (cron every 6 h, restarted by dota-catch-up when GitHub
+# drops the schedule) goes on where this one stopped. Once the backfill is complete a run only tops
+# up and takes about a minute, plus shard 0's OpenDota share: 1400 requests per UTC day without
+# the OPENDOTA_API_KEY secret (free tier); with it 20000 a day at 0.1 s pacing, bounded by a hard
+# ceiling of 100000 paid requests per month for all Dota runs (dota/opendota.py).
 #
 # Needs the repository secret DOTA_DB_DSN (an external database; repo mode keeps its data on a
 # branch that two parallel shards could not share). Never uses the HLTV database. Problems open a
@@ -21,8 +22,8 @@ on:
         description: "Walk each active player's history this many days back"
         default: "365"
       shards:
-        description: "Parallel shards (1 or 2)"
-        default: "2"
+        description: "Parallel shards (1, 2 or 4)"
+        default: "4"
       max_minutes:
         description: "Time budget per shard, minutes (at most 300)"
         default: "300"
@@ -42,7 +43,7 @@ permissions:
 env:
   DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
   GH_TOKEN: ${{ github.token }}
-  SHARDS: ${{ inputs.shards == '1' && 1 || 2 }}
+  SHARDS: ${{ inputs.shards == '1' && 1 || inputs.shards == '2' && 2 || 4 }}
   RUN_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
@@ -54,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.shards == '1' && '[0]' || '[0, 1]') }}
+        shard: ${{ fromJSON(inputs.shards == '1' && '[0]' || inputs.shards == '2' && '[0, 1]' || '[0, 1, 2, 3]') }}
     steps:
       - name: Check configuration
         run: |

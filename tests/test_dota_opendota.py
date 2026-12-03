@@ -553,3 +553,35 @@ def test_errors_never_show_the_key_in_logs_or_stored_errors(store, caplog, monke
     assert secret not in stored and "***" in stored
     assert secret not in (store.get_state(opendota.SUMMARY_STATE_KEY) or "")
     assert "requests with the API key" in caplog.text
+
+
+def test_key_speeds_up_pacing_only_with_the_key(monkeypatch):
+    assert opendota.Client().min_interval == opendota.MIN_INTERVAL == 1.1
+    monkeypatch.setenv(opendota.KEY_ENV, "k")
+    assert opendota.Client().min_interval == opendota.KEYED_MIN_INTERVAL == 0.1
+    assert opendota.Client(min_interval=2.0).min_interval == 2.0
+    # a key that would not be sent (another host) does not speed anything up either
+    assert opendota.Client(base="https://example.org/api").min_interval == 1.1
+    assert opendota.key_configured()
+
+
+def test_monthly_ceiling_bounds_paid_requests(store):
+    """With the key every request is paid: a hard ceiling per UTC month for all runs together."""
+    class PaidClient(FakeClient):
+        authenticated = True
+
+    store.save_series(od_series())
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    store.set_state(opendota.MONTH_STATE_KEY, json.dumps({"month": month, "requests": opendota.MONTHLY_CAP_KEYED - 2}))
+    client = PaidClient()
+    summary = opendota.enrich(store, limit=60, client=client)
+    assert client.requests <= 2 and summary["requests"] == client.requests
+    assert opendota.month_requests(store, month) == opendota.MONTHLY_CAP_KEYED - 2 + client.requests
+    store.set_state(opendota.MONTH_STATE_KEY, json.dumps({"month": month, "requests": opendota.MONTHLY_CAP_KEYED}))
+    client = PaidClient()
+    summary = opendota.enrich(store, limit=60, client=client)
+    assert summary["stopped"] == "monthly cap" and client.requests == 0
+    # a new month starts from zero; the free tier is never held to the paid ceiling
+    assert opendota.month_requests(store, "2099-01") == 0
+    summary = opendota.enrich(store, limit=60, client=FakeClient())
+    assert summary["stopped"] != "monthly cap"

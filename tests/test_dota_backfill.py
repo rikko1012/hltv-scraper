@@ -633,3 +633,24 @@ def test_series_stored_by_the_scan_during_a_run_is_not_fetched_again(store):
     assert summary["skipped"] == 2  # S1 stored before the run, 400001 stored during it
     assert q(store, "SELECT done_at IS NOT NULL, attempts FROM {s}.backfill_queue WHERE series_id = 400001") \
         == [(True, 0)]
+
+
+def test_with_the_api_key_the_daily_share_is_raised(store, monkeypatch):
+    """Paid OpenDota requests (the OPENDOTA_API_KEY secret): the backfill's daily share rises to
+    DAILY_KEYED; opendota.enrich's monthly ceiling still bounds the cost. Without it: unchanged."""
+    from dota import opendota
+    (pid, slug), *_ = seed(store)
+    calls = []
+    monkeypatch.setattr(backfill, "_enrich_step",
+                        lambda st, limit, seconds, client=None: calls.append(limit) or {"requests": 0})
+    monkeypatch.delenv(opendota.KEY_ENV, raising=False)
+    run(store, site(slug), enrich=1400)
+    monkeypatch.setenv(opendota.KEY_ENV, "k")
+    run(store, site(slug), enrich=1400, now=NOW + timedelta(days=1))
+    assert calls == [1400, backfill.DAILY_KEYED]
+
+
+@pytest.fixture(autouse=True)
+def no_real_opendota_key(monkeypatch):
+    """A key in the developer's environment never changes these tests."""
+    monkeypatch.delenv("OPENDOTA_API_KEY", raising=False)
