@@ -21,6 +21,17 @@ jobs:
           set -euo pipefail
           [ -n "$DOTA_DB_DSN" ] || { echo "::error::DOTA_DB_DSN is not set"; exit 1; }
           PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60000" psql "$DOTA_DB_DSN" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
+          \echo '== duplicate player lines in detail'
+          SELECT s.series_id, s.started_at::date, g.number, g.map_id, p.player_id, p.slot, p.nickname, p.hero,
+                 p.team_id, p.kills, p.deaths, p.assists, p.first_seen_at
+          FROM dota.game_players p JOIN dota.games g USING (map_id) JOIN dota.series s ON s.series_id = g.series_id
+          WHERE (p.map_id, p.player_id) IN (SELECT map_id, player_id FROM dota.game_players WHERE player_id IS NOT NULL
+                                            GROUP BY 1,2 HAVING count(*) > 1)
+          ORDER BY g.map_id, p.player_id, p.slot;
+          \echo '== backfill: series scraped by the backfill vs already stored'
+          SELECT count(*) FILTER (WHERE q.done_at IS NOT NULL AND s.first_seen_at >= q.added_at) AS scraped_by_backfill,
+                 count(*) FILTER (WHERE q.done_at IS NOT NULL AND (s.first_seen_at < q.added_at OR s.first_seen_at IS NULL)) AS already_stored_skipped
+          FROM dota.backfill_queue q LEFT JOIN dota.series s USING (series_id);
           \echo '== totals'
           SELECT (SELECT count(*) FROM dota.series) AS series_all,
                  (SELECT count(*) FROM dota.series WHERE status='finished') AS series_finished,
