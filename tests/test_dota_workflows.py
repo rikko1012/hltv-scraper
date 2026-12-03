@@ -317,3 +317,16 @@ def test_props_snapshot_follows_the_cs2_line_workflows_without_a_loop():
     for upstream in on["workflow_run"]["workflows"]:
         listens = ((names[upstream] or {}).get("workflow_run") or {}).get("workflows") or []
         assert not [w for w in listens if str(w).startswith("dota")], upstream
+
+
+def test_projections_take_a_fresh_board_snapshot_before_the_model():
+    """The candidate model rejects a board snapshot older than 30 minutes and dota-props' cron
+    slots are mostly dropped, so dota-projections snapshots the board itself right before."""
+    doc = load(WORKFLOWS / "dota-projections.yml")
+    steps = doc["jobs"]["candidates"]["steps"]
+    cmds = [s.get("run", "") for s in steps]
+    snap = next(i for i, c in enumerate(cmds) if c.strip() == "python -m dota.props")
+    model = next(i for i, c in enumerate(cmds) if "dota_projection_job" in c)
+    assert snap < model
+    assert "working-directory" not in steps[snap]
+    assert steps[snap]["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
