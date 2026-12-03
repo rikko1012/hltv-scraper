@@ -21,6 +21,9 @@ WORKFLOWS = (
     # PrizePicks Dota board for the grader, which drops a snapshot older than 30 minutes
     # (grader dota_history.unpack_board): its cron (:07/:27/:47) had no scheduled run either.
     ("dota-props.yml", 1200),
+    # one-year player backfill (cron every 6 h): runs up to ~5.5 h until the backfill is done,
+    # then a run takes about a minute plus its OpenDota share
+    ("dota-backfill.yml", 6 * 3600),
 )
 TIMEOUT = 30
 

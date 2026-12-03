@@ -12,10 +12,11 @@ from datetime import datetime, timedelta, timezone
 
 from .history import ERROR_SINCE_KEY as HISTORY_ERROR_SINCE_KEY
 from .opendota import OK_STATE_KEY as OPENDOTA_OK_STATE_KEY
-from .store import LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
+from .store import BACKFILL_MAX_ATTEMPTS, LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
 
 HISTORY_STALL = timedelta(hours=24)
 OPENDOTA_STALL = timedelta(hours=24)
+BACKFILL_STALL = timedelta(hours=48)
 
 ERROR = "error"
 WARNING = "warning"
@@ -157,7 +158,29 @@ def health_check(store, stale_hours: float = 6, max_attempts: int = 5, backlog_l
         WARNING, "opendota_stalled", waiting, waiting == 0,
         f"games waiting for OpenDota data while no OpenDota match was fetched for "
         f"{OPENDOTA_STALL.days * 24} h (last fetch: {_age(od_ok, now)})"))
+
+    # The one-year player backfill (dota.backfill): only once it has queued something.
+    pending, last_done, oldest = _backfill_queue(store)
+    since = last_done or oldest
+    stalled = bool(pending) and since is not None and now - since > BACKFILL_STALL
+    report.append(_row(
+        WARNING, "backfill_stalled", pending if stalled else 0, not stalled,
+        f"series queued by the player backfill while none was done for {BACKFILL_STALL.days * 24} h "
+        f"(last done: {_age(last_done, now)})"))
     return report
+
+
+def _backfill_queue(store) -> tuple[int, datetime | None, datetime | None]:
+    """(pending, last done, oldest pending added) of the backfill queue; zeros when the table is
+    missing (a schema from before the backfill) or empty."""
+    if not _scalar(store, "SELECT to_regclass('{s}.backfill_queue') IS NOT NULL", {}):
+        return 0, None, None
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("""
+            SELECT count(*) FILTER (WHERE done_at IS NULL AND attempts < %(m)s), max(done_at),
+                   min(added_at) FILTER (WHERE done_at IS NULL AND attempts < %(m)s)
+            FROM {s}.backfill_queue"""), {"m": BACKFILL_MAX_ATTEMPTS})
+        return cur.fetchone()
 
 
 def failed(report: list[dict], severity: str | None = None) -> list[dict]:

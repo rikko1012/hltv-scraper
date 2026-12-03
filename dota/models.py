@@ -207,3 +207,33 @@ class Heroes:
 
     by_dltv_id: dict[int, str] = field(default_factory=dict)
     by_steam_id: dict[int, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PlayerMatch:
+    """One row of a player's match history (dltv.org/players/<slug>/matches): a series he played.
+
+    ``started_at`` is the series START (UTC). The page lists the player's team first, so
+    team1/team2 are not the series page's order; the series page decides everything else."""
+
+    series_id: int
+    url: str
+    started_at: datetime | None
+    team1: str = ""
+    team2: str = ""
+    event: str = ""
+
+
+@dataclass(frozen=True)
+class PlayerMatchesPage:
+    """One page of a player's match history, newest first (about 30 rows)."""
+
+    slug: str
+    page: int
+    rows: tuple[PlayerMatch, ...]
+    next_page: int | None = None     # None on the last page
+    last_page: int | None = None     # highest page number the pagination shows
+
+    @property
+    def has_next(self) -> bool:
+        return self.next_page is not None

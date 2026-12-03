@@ -346,3 +346,34 @@ CREATE TABLE IF NOT EXISTS {schema}.odds_snapshots (
     draw            numeric,
     PRIMARY KEY (series_id, platform_id, market_code, observed_at)
 );
+
+-- ---------------------------------------------------------------------------------------------
+-- One-year player backfill (dota/backfill.py, `dota-collector backfill-players`; COLLECTOR.md,
+-- "One-year player backfill"). Resumable: a run stops anywhere and the next one goes on.
+
+-- How far each active player's match history (dltv.org/players/<slug>/matches) has been walked.
+CREATE TABLE IF NOT EXISTS {schema}.player_backfill (
+    player_id    bigint PRIMARY KEY,
+    slug         text,
+    cutoff       date,              -- walk back to series that started on or after this day
+    next_page    integer NOT NULL DEFAULT 1,
+    pages        integer NOT NULL DEFAULT 0,
+    complete     boolean NOT NULL DEFAULT false,
+    series_found integer NOT NULL DEFAULT 0,
+    last_error   text,
+    updated_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- Series found in those histories, drained through the normal series page path.
+CREATE TABLE IF NOT EXISTS {schema}.backfill_queue (
+    series_id   bigint PRIMARY KEY,
+    url         text NOT NULL,
+    started_at  timestamptz,
+    found_via   bigint,             -- player_id whose history listed it first
+    added_at    timestamptz NOT NULL DEFAULT now(),
+    attempts    integer NOT NULL DEFAULT 0,
+    last_error  text,
+    done_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS backfill_queue_pending_idx
+    ON {schema}.backfill_queue (started_at DESC) WHERE done_at IS NULL;

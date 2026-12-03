@@ -33,7 +33,7 @@ from .store import _check_schema
 
 log = logging.getLogger(__name__)
 
-CONNECTION_LIMIT = 4                 # dota-watch uses one connection, a backup or a manual run one more
+CONNECTION_LIMIT = 6   # dota-watch, dota-props, a backup, two backfill shards (dota-backfill) and a manual run
 STATEMENT_TIMEOUT = "120s"
 IDLE_IN_TRANSACTION_TIMEOUT = "60s"
 _ROLE = re.compile(r"[a-z_][a-z0-9_]*\Z")

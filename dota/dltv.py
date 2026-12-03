@@ -15,7 +15,7 @@ import logging
 import re
 from datetime import date, datetime, timezone
 from typing import Any, Iterable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
@@ -30,6 +30,8 @@ from .models import (
     ListedMatch,
     Odds,
     Player,
+    PlayerMatch,
+    PlayerMatchesPage,
     RankedTeam,
     Series,
     Team,
@@ -67,6 +69,17 @@ def results_url(page: int = 1) -> str:
 
 def series_url(series_id: int, slug: str | None = None) -> str:
     return f"{BASE_URL}/matches/{series_id}" + (f"/{slug}" if slug else "")
+
+
+_PLAYER_SLUG_RE = re.compile(r"[A-Za-z0-9._~%-]+")
+
+
+def player_matches_url(slug: str, page: int = 1) -> str:
+    """A player's match history, newest first: page 1 has no query, later pages ``?page=N``."""
+    slug = str(slug or "").strip().strip("/")
+    if not _PLAYER_SLUG_RE.fullmatch(slug):
+        raise ValueError(f"not a DLTV player slug: {slug!r}")
+    return f"{BASE_URL}/players/{slug}/matches" + (f"?page={int(page)}" if page > 1 else "")
 
 
 def series_id_from_url(url: str) -> int | None:
@@ -359,6 +372,72 @@ def next_page_url(html: str) -> str | None:
     soup = _soup(html)
     a = soup.select_one('a.show__more[href*="/results/"]')
     return urljoin(BASE_URL + "/", a["href"]) if a and a.get("href") else None
+
+
+# --------------------------------------------------------------------------- player history
+
+_PLAYER_MATCHES_PATH = re.compile(r"/players/([^/?#]+)/matches/?$")
+_PAGE_QUERY = re.compile(r"(?:^|[?&])page=(\d+)(?:&|$)")
+
+
+def _page_number(href: str | None, slug: str) -> int | None:
+    """N from ``https://dltv.org/players/<slug>/matches?page=N`` of the same player, else None."""
+    if not href:
+        return None
+    u = urlparse(urljoin(BASE_URL + "/", href))
+    m = _PLAYER_MATCHES_PATH.search(u.path)
+    if u.netloc != urlparse(BASE_URL).netloc or not m or m.group(1) != slug:
+        return None
+    q = _PAGE_QUERY.search(u.query)
+    return int(q.group(1)) if q else 1
+
+
+def parse_player_matches(html: str) -> PlayerMatchesPage:
+    """One page of ``dltv.org/players/<slug>/matches``: the series the player played, newest first.
+
+    Only rows of the ``div.table.head__to-head`` table count: the sidebars carry other
+    ``data-datetime-source`` times (news, a birth date). Each row's first cell holds the series
+    START time. Live / upcoming rows can head page 1; the caller keeps the ones in the past.
+    Raises ParseError on anything that is not a player's match history (bot gate, team page, ...).
+    """
+    _check_gate(html)
+    soup = _soup(html)
+    canonical = _canonical(soup) or ""
+    m = _PLAYER_MATCHES_PATH.search(urlparse(canonical).path) if canonical else None
+    table = soup.select_one("div.table.head__to-head")
+    if table is None or (canonical and m is None):
+        raise ParseError("not a DLTV player match-history page")
+    slug = m.group(1) if m else ""
+    rows: list[PlayerMatch] = []
+    seen: set[int] = set()
+    for row in table.select(".table__body .table__body-row"):
+        link = row.select_one('a[href*="/matches/"]')
+        sid = series_id_from_url(link.get("href")) if link is not None else None
+        if sid is None or sid in seen:
+            continue
+        seen.add(sid)
+        when = row.select_one(".cell__num[data-datetime-source]")
+        names = [_text(n) for n in row.select(".match .team .cell__name")]
+        event = row.select_one(".cell__two-lines") or row.select_one(".cell__text")
+        rows.append(PlayerMatch(
+            series_id=sid,
+            url=urljoin(BASE_URL + "/", link["href"].split("#", 1)[0]),
+            started_at=_dt(when.get("data-datetime-source")) if when is not None else None,
+            team1=names[0] if names else "",
+            team2=names[1] if len(names) > 1 else "",
+            event=_text(event),
+        ))
+    current = soup.select_one('ul.pagination li[aria-current="page"]')
+    page = _int(_text(current)) if current is not None else None
+    page = page or 1
+    nxt = soup.select_one('ul.pagination a[rel="next"]')
+    next_page = _page_number(nxt.get("href"), slug) if nxt is not None and slug else None
+    if next_page is not None and next_page <= page:
+        next_page = None  # never walk backwards or in a loop
+    numbers = [_page_number(a.get("href"), slug) for a in soup.select('ul.pagination a[href*="matches?page="]')]
+    numbers = [n for n in numbers if n is not None] + [page]
+    return PlayerMatchesPage(slug=slug, page=page, rows=tuple(rows), next_page=next_page,
+                             last_page=max(numbers))
 
 
 # --------------------------------------------------------------------------- heroes

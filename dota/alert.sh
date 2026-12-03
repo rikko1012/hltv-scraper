@@ -7,11 +7,11 @@
 # A Dota-only copy of scripts/alert.sh with its own label: HLTV's status workflow lists every
 # open "scraper-alert" issue into status/alerts.md for its auto-repair routine, so Dota alerts
 # must never carry that label. Kinds are dota-only words (dotascan, dotahealth, dotalive,
-# dotabackup) and the search is limited to the dota-alert label as well.
+# dotabackup, dotabackfill, ...) and the search is limited to the dota-alert label as well.
 set -euo pipefail
 action=$1 kind=$2
 case "$kind" in
-  dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel) ;;
+  dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel|dotabackfill) ;;
   *) echo "::error::unknown Dota alert kind: $kind" >&2; exit 2 ;;
 esac
 label="dota-alert"

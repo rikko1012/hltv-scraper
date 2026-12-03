@@ -103,6 +103,10 @@ dota-collector watch --once
 dota-collector enrich                           # OpenDota lanes / 10-minute numbers for stored games
 dota-collector enrich --limit 20                # (at most N OpenDota requests; default 60)
 
+dota-collector backfill-players                 # a year of series for every active player (resumable)
+dota-collector backfill-players --shard 0/2 --max-minutes 300 --enrich 1400
+dota-collector backfill-status                  # its progress
+
 dota-collector check                            # health report (exit 1 if an error-level check fails)
 dota-collector check --markdown health.md --stale-hours 6 --max-attempts 5
 dota-collector export --out csv/                # the stored data as CSV files
@@ -184,6 +188,7 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stale_ranking` | warning | no ranking, or the latest is more than 8 days old |
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
 | `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
+| `backfill_stalled` | warning | the one-year player backfill has queued series pending and none was done for 48 h (only once its queue has rows) |
 | `opendota_stalled` | warning | games wait for OpenDota data and no OpenDota match was fetched for 24 h (`opendota_ok_at` in `scraper_state`; before the first fetch ever: games first stored more than 24 h ago still wait) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
@@ -218,6 +223,7 @@ releases.
 | `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90 --enrich 40` cycle (tried twice, the second try with `--enrich 0`; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
 | `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
 | `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
+| `dota-backfill.yml` | every 6 hours at :41 (`41 */6 * * *`), manual (`days`, `shards`, `max_minutes`), or a push to a `claude/dota-backfill*` branch | Needs `DOTA_DB_DSN`. `init-db`, then two shards of `backfill-players --shard i/2 --max-minutes 300` side by side (shard 0 with `--enrich 1400`), then `backfill-status`. See "One-year player backfill". |
 | `dota-restore.yml` | manual | Puts a `dota-backup-*` release (default: the newest) back into the `DOTA_DB_DSN` database: drops the `dota` schema and restores it in one transaction (a failed restore leaves the old schema); the next scan's `init-db` adds tables newer than the backup. Waits for a running scan (same concurrency group). |
 
 The scan schedule never overlaps HLTV's watch (`7 */2 * * *`, even hours). The jobs are kept
@@ -276,6 +282,7 @@ must never show up there.
 | `dotascan` | `dota-watch`, `dota-backup` | the scan failed twice (bot check on every backend, every series page failing after a layout change), ran out of time or could not start (including the `dota-data` branch being unreachable); or `dota-backup` found no successful scan for 8 hours |
 | `dotahealth` | `dota-watch` | `dota-collector check` found an error-level problem; the issue body is `health.md` |
 | `dotalive` | `dota-live-check` | a scheduled or manual live check failed (a push only fails the run) |
+| `dotabackfill` | `dota-backfill` | no shard of a backfill run succeeded (blocked by the bot check for the whole run, a setup step failed, or the database was unreachable) |
 | `dotabackup` | `dota-backup`, `dota-watch` | the daily backup could not be made or saved; in repo mode, the scan's database could not be saved to `dota-data` |
 
 The label and the kinds never match HLTV's (`scraper-alert`; `scan`, `health`, `live`, ...), so a
@@ -320,7 +327,7 @@ connection (in that one step only) and goes on. The setup:
 - makes it the owner of the `dota` schema, and of nothing else. It has no rights on any HLTV
   table and cannot create anything in `public`. The setup warns if `PUBLIC` grants would still
   let it reach a table outside `dota`;
-- caps it at 4 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
+- caps it at 6 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
   timeout, so a stuck Dota run can never hold locks or connections the HLTV scraper needs;
 - makes the HLTV user a member of the Dota role. That is what keeps HLTV's workflows working
   unchanged: its daily backup `pg_dump`s the whole database and its restore `pg_restore`s the
@@ -341,8 +348,9 @@ What sharing means for HLTV, all checked against a rehearsal with non-superuser 
   HLTV user. The next `dota-watch` run notices the login lost access, runs the setup again
   (which hands the schema back) and carries on; series scraped since that backup are fetched
   again as they come up.
-- **Load.** One connection, one series page at a time, at most 100 series pages per run, every
-  2 hours.
+- **Load.** The scan: one connection, one series page at a time, at most 100 series pages per
+  run, every 2 hours. While the one-year player backfill runs (`dota-backfill.yml`), two more
+  connections, each writing one series page about every 8 seconds; it stores no page HTML.
 
 `dota-backup.yml` and `dota-restore.yml` dump and restore only the `dota` schema, as the Dota
 login, so they never touch HLTV data.
@@ -352,6 +360,68 @@ To run the setup by hand (for example from your own computer):
 ```
 ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m dota.db_setup
 ```
+
+## One-year player backfill
+
+**What.** `dota-collector backfill-players` stores every series of the last `--days` (365) for
+every active player, so the grader has a year of per-game lines (kills, deaths, assists, heroes,
+and OpenDota lanes) for each player on the board. The scan only stores what /results shows from
+now on, and its own history walk (`dota/history.py`) only indexes six months of result dates.
+
+- **Active players:** a DLTV slug, and a stored series that started or ended in the last
+  `--active-days` (60), or a name on the latest PrizePicks Dota board (`prizepicks_board_v1`)
+  that matches exactly one stored player's nickname (NFKC + casefold, as the grader matches).
+  A board name without a stored player, or with two, is skipped: slugs are never guessed.
+  Board players are walked first, then the most recently active.
+- **Walk:** each player's DLTV match history (`dltv.org/players/<slug>/matches?page=N`, 30
+  series a page, newest first) from its checkpoint until a series older than the cutoff or the
+  last page. Upcoming rows are skipped. After every page its series go into `backfill_queue`
+  and only then does `player_backfill.next_page` move, so a run can stop anywhere. A player
+  completed more than `--refresh-after` (7) days ago is topped up from page 1 and stops at the
+  first series it already has that is older than 2 days. A longer `--days` reopens a completed
+  player where it stopped.
+- **Drain:** after each player, the queued series of this shard, newest first, through the same
+  path as `update` (series page, `parse_series`, `save_series`, `scrape_status`), without
+  keeping the page HTML (a year of pages would bloat a database shared with HLTV). A series
+  already stored finished with a game is marked done without a request; one that is not
+  finished yet (live) is retried by a later run; each is tried once per run and given up after
+  4 attempts (`last_error` kept).
+- **Bot check:** the browser is closed and a fresh one starts after 90 s, then 180 s, ... up to
+  10 minutes, for as long as the time budget allows. The check is never solved. A run blocked
+  from start to end exits 2.
+- **Shards and budget:** `--shard i/n` splits players and queued series by a stable hash of the
+  id; each shard uses one browser and one database connection. `--max-minutes` (300) is the
+  budget of the whole command; `--max-players` / `--max-series` cap a (test) run.
+- **OpenDota:** `--enrich N` (default 0) then fetches OpenDota data for the stored games, at most
+  N requests per UTC day for all backfill runs together (`backfill_opendota_day`), paced like
+  `enrich` and stopped by a long Retry-After. The free tier allows about 2000 requests a day and
+  each `dota-watch` scan uses up to 40 (480 a day), so the workflow passes 1400, in shard 0 only.
+  Expect the OpenDota part to take more days than the DLTV part: a year is roughly 2-3 games per
+  series.
+
+**How long.** Measured 2026-12-03 (local run, Scrapling): about 7.5 s per history page and 8 s
+per series page; one year was 3-4 history pages per player (one tier-1 player: 115 series,
+another 70). Players of one team share their series. For 100 active players (about 20 teams)
+expect roughly 350 history pages and 1,100-1,500 series pages, about 3-4 hours of browser
+time; 500 players (100 teams) about 1,750 pages and 5,000-6,000 series, about 15 hours, i.e.
+two shards for two to three 5-hour runs, more when DLTV's bot check forces cool-downs. Once
+complete, a run only tops players up and takes a few minutes plus its OpenDota share.
+
+**Start and watch it.**
+
+```bash
+dota-collector backfill-players --max-players 2 --max-series 10 --max-minutes 10   # a small try
+dota-collector backfill-players --shard 0/2 & dota-collector backfill-players --shard 1/2
+dota-collector backfill-status
+```
+
+On GitHub, `dota-backfill.yml` runs it: manually (Actions, dota-backfill, Run workflow), every
+6 hours, restarted by `dota-catch-up` when its newest run is older than 6 hours, and on a push
+to a `claude/dota-backfill*` branch. Each shard logs one line per page and series and a summary;
+the final job prints `backfill-status` and opens the `dotabackfill` alert only when no shard
+succeeded. `check` warns (`backfill_stalled`) when queued series wait and none was done for
+48 hours. `python -m dota.db_setup` allows the Dota login 6 connections: the two shards, the
+scan, the props snapshot, a backup and a manual run.
 
 ## Database layout (schema `dota`)
 
@@ -368,7 +438,8 @@ ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m 
 | `rankings` | ranked_on, rank | Weekly DLTV ranking. |
 | `scrape_status` | series_id | Attempts, last error, last success. |
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
-| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
+| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, `backfill_summary`, `backfill_run_shard_<i>`, `backfill_opendota_day`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
+| `player_backfill`, `backfill_queue` | player_id; series_id | The one-year player backfill: each player's history cursor, and the series it found (see "One-year player backfill"). |
 | `game_meta`, `game_player_lanes`, `opendota_status` | map_id; map_id, account_id; steam_match_id | OpenDota data per game, see Model data. |
 | `series_lineup_snapshots`, `odds_snapshots`, `prop_line_snapshots` | see Model data | Append-only history of lineups, odds and PrizePicks lines. |
 

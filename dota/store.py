@@ -50,6 +50,8 @@ MISSING_STATS_EVERY = "6 hours"    # ... so such a series is fetched again this 
 GIVEN_UP_RETRY = "1 day"       # a series past --max-attempts is still tried this often ...
 GIVEN_UP_RETRY_FOR = "14 days"  # ... while it is younger than this (by end / last listing time)
 
+BACKFILL_MAX_ATTEMPTS = 4   # dota.backfill: a queued series is given up after this many tries
+
 # OpenDota enrichment (dota.opendota): when a match is fetched again. A match OpenDota has not
 # parsed yet is retried every OD_UNPARSED_EVERY for OD_RETRY_FOR after the first try; one it does
 # not know (404) every OD_MISSING_EVERY, OD_MISSING_TRIES times; any other error every

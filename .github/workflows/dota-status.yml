@@ -10,7 +10,7 @@ name: dota-status
 
 on:
   workflow_run:
-    workflows: [dota-watch, dota-live-check, dota-backup, dota-restore, dota-catch-up, dota-props, tests]
+    workflows: [dota-watch, dota-live-check, dota-backup, dota-restore, dota-catch-up, dota-props, dota-backfill, tests]
     types: [completed]
   workflow_dispatch:
     inputs:

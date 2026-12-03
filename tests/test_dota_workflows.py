@@ -12,7 +12,7 @@ ROOT = Path(__file__).parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DOTA = sorted(WORKFLOWS.glob("dota-*.yml"))
 HLTV = sorted(set(WORKFLOWS.glob("*.yml")) - set(DOTA))
-DOTA_ALERT_KINDS = {"dotascan", "dotahealth", "dotalive", "dotabackup", "dotaprops", "dotamodel"}
+DOTA_ALERT_KINDS = {"dotascan", "dotahealth", "dotalive", "dotabackup", "dotaprops", "dotamodel", "dotabackfill"}
 HLTV_ALERT_KINDS = {"scan", "health", "live", "failsafe", "fixready", "fixfailed", "propsdb", "grade",
                     "prizepicks", "underdog"}
 
@@ -40,7 +40,7 @@ def crons(doc):
 
 def test_all_dota_workflows_exist():
     assert {p.name for p in DOTA} >= {"dota-watch.yml", "dota-live-check.yml", "dota-backup.yml",
-                                     "dota-restore.yml"}
+                                     "dota-restore.yml", "dota-backfill.yml"}
 
 
 @pytest.mark.parametrize("path", DOTA, ids=ids)
@@ -93,7 +93,7 @@ def test_dota_alert_script_uses_its_own_label():
     Dota alerts carry their own label and accept Dota kinds only."""
     text = (ROOT / "dota/alert.sh").read_text(encoding="utf-8")
     assert 'label="dota-alert"' in text and "scraper-alert" not in text.split("set -euo")[1]
-    assert "dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel)" in text
+    assert "dotascan|dotahealth|dotalive|dotabackup|dotaprops|dotamodel|dotabackfill)" in text
     assert "--label \"$label\"" in text
 
 
@@ -288,7 +288,7 @@ def test_dota_catch_up_shape():
     from dota import catch_up
 
     dispatched = [wf for wf, _ in catch_up.WORKFLOWS]
-    assert dispatched == ["dota-watch.yml", "dota-backup.yml", "dota-props.yml"]
+    assert dispatched == ["dota-watch.yml", "dota-backup.yml", "dota-props.yml", "dota-backfill.yml"]
     assert all((WORKFLOWS / wf).exists() and Path(wf) in {Path(p.name) for p in DOTA} for wf in dispatched)
     for wf in dispatched:
         assert "workflow_dispatch" in triggers(load(WORKFLOWS / wf))
@@ -317,3 +317,56 @@ def test_props_snapshot_follows_the_cs2_line_workflows_without_a_loop():
     for upstream in on["workflow_run"]["workflows"]:
         listens = ((names[upstream] or {}).get("workflow_run") or {}).get("workflows") or []
         assert not [w for w in listens if str(w).startswith("dota")], upstream
+
+
+def test_dota_backfill_shape():
+    """The one-year player backfill: two resumable shards on the Dota database only, step budgets
+    inside the job's, OpenDota in shard 0 only, an alert only when every shard failed."""
+    path = WORKFLOWS / "dota-backfill.yml"
+    doc = load(path)
+    on = triggers(doc)
+    assert set(on["workflow_dispatch"]["inputs"]) == {"days", "shards", "max_minutes"}
+    assert on["workflow_dispatch"]["inputs"]["days"]["default"] == "365"
+    assert on["workflow_dispatch"]["inputs"]["max_minutes"]["default"] == "300"
+    assert on["push"] == {"branches": ["claude/dota-backfill**"]}
+    assert crons(doc) == ["41 */6 * * *"]
+    assert doc["concurrency"] == {"group": "dota-backfill", "cancel-in-progress": False}
+    assert doc["permissions"] == {"contents": "read", "issues": "write"}
+    assert doc["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
+    text = path.read_text(encoding="utf-8")
+    assert "HLTV_DB_DSN" not in text and "db_setup" not in text and "dota-data" not in text
+    assert "@dota-backfill" not in text and "secrets." in text
+
+    job = doc["jobs"]["backfill"]
+    assert job["strategy"]["fail-fast"] is False
+    assert "[0, 1]" in job["strategy"]["matrix"]["shard"] and "'[0]'" in job["strategy"]["matrix"]["shard"]
+    steps = {s.get("id") or s.get("name"): s for s in job["steps"]}
+    first = job["steps"][0]
+    assert "DOTA_DB_DSN" in first["run"] and "exit 1" in first["run"]  # fails clearly without the secret
+    setup = 15  # pip, Scrapling (3 tries), Camoufox
+    budget = setup + steps["Create or update the tables"]["timeout-minutes"] + steps["backfill"]["timeout-minutes"]
+    assert budget <= job["timeout-minutes"] <= 330
+    run = steps["backfill"]["run"]
+    assert "[ \"$minutes\" -le 300 ] || minutes=300" in run  # the command's budget fits the step
+    assert steps["backfill"]["timeout-minutes"] >= 300 + 5
+    assert 'enrich=0; [ "$SHARD" = 0 ] && enrich=1400' in run
+    assert 'dota-collector backfill-players --browser auto --shard "$SHARD/$SHARDS"' in run
+    assert "dota-collector init-db" in steps["Create or update the tables"]["run"]
+    # the same browser installs as dota-watch, Scrapling retried
+    watch = {s.get("name"): s for s in load(WORKFLOWS / "dota-watch.yml")["jobs"]["scan"]["steps"]}
+    for name in ("Browser (Scrapling)", "Browser (Camoufox, fallback)"):
+        assert steps[name]["continue-on-error"] is True
+    assert "for i in 1 2 3" in steps["Browser (Scrapling)"]["run"]
+    assert watch["Browser (Camoufox, fallback)"]["run"] == steps["Browser (Camoufox, fallback)"]["run"]
+
+    report = doc["jobs"]["report"]
+    assert report["needs"] == "backfill" and report["if"] == "always()"
+    rsteps = {s.get("id") or s.get("name"): s for s in report["steps"]}
+    assert 'backfill-status --run-tag "$RUN_TAG" --shards "$SHARDS"' in rsteps["status"]["run"]
+    opens = [s for s in report["steps"] if "alert.sh open" in s.get("run", "")]
+    closes = [s for s in report["steps"] if "alert.sh close" in s.get("run", "")]
+    assert len(opens) == 1 and "dotabackfill" in opens[0]["run"]
+    assert opens[0]["if"] == "always() && needs.backfill.result == 'failure' && steps.status.outcome == 'failure'"
+    assert len(closes) == 1 and closes[0]["if"] == "always() && steps.status.outcome == 'success'"
+    # reported by dota-status, restarted by dota-catch-up
+    assert doc["name"] in triggers(load(WORKFLOWS / "dota-status.yml"))["workflow_run"]["workflows"]

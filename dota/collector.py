@@ -813,6 +813,42 @@ def cmd_check(args) -> int:
     return 1 if health.failed(report, health.ERROR) else 0
 
 
+def cmd_backfill_players(args) -> int:
+    from . import backfill
+
+    shard = args.shard
+    with _store(args) as store:
+        store.init_schema()
+        summary = backfill.backfill_players(
+            store, _factory(args), days=args.days, active_days=args.active_days, shard=shard,
+            max_minutes=args.max_minutes, max_players=args.max_players, max_series=args.max_series,
+            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag)
+        print(backfill.summary_line(summary))
+        try:
+            text = backfill.status_text(backfill.status(store, args.active_days))
+            log.info("backfill status:\n%s", text)
+        except Exception as e:  # the report only; the run itself is recorded
+            log.warning("could not read the backfill status: %s", e)
+    if not summary["ok"]:
+        log.error("%s (%s)", BLOCKED_HINT, summary.get("blocked"))
+        return 2
+    return 0
+
+
+def cmd_backfill_status(args) -> int:
+    from . import backfill
+
+    with _store(args) as store:
+        store.init_schema()
+        print(backfill.status_text(backfill.status(store, args.active_days)))
+        if not args.run_tag:
+            return 0
+        results = backfill.run_results(store, args.run_tag, args.shards)
+    words = {True: "ok", False: "failed", None: "no record"}
+    print(f"run {args.run_tag}: " + ", ".join(f"shard {i}/{args.shards} {words[r]}" for i, r in enumerate(results)))
+    return 0 if any(r is True for r in results) else 1
+
+
 # Exported tables: file name -> query. Arrays become "a|b|c" so the CSVs stay flat.
 EXPORTS = {
     "upcoming.csv": """
@@ -983,6 +1019,32 @@ def build_parser() -> argparse.ArgumentParser:
     _common(p, browser=False)
     p.set_defaults(func=cmd_enrich)
 
+    p = sub.add_parser("backfill-players",
+                       help="store every series of the last year for every active player (resumable)")
+    p.add_argument("--days", type=int, default=365, help="walk each player's history this far back (default 365)")
+    p.add_argument("--active-days", type=int, default=60,
+                   help="active: played a stored series this recently, or on the PrizePicks board (default 60)")
+    p.add_argument("--shard", default=(0, 1), type=_shard_arg, metavar="I/N",
+                   help="this run's share of players and series, e.g. 0/2 and 1/2 in parallel (default 0/1)")
+    p.add_argument("--max-minutes", type=float, default=300, help="time budget of the whole run (default 300)")
+    p.add_argument("--max-players", type=int, default=None, help="walk at most N players this run")
+    p.add_argument("--max-series", type=int, default=None, help="scrape at most N series pages this run")
+    p.add_argument("--enrich", type=int, default=0, metavar="N",
+                   help="then OpenDota data, at most N requests per UTC day for all backfill runs (default 0 = off)")
+    p.add_argument("--refresh-after", type=float, default=7, metavar="DAYS",
+                   help="top up a completed player from page 1 after this many days (default 7)")
+    p.add_argument("--run-tag", default=None, help="recorded with the outcome (see backfill-status --run-tag)")
+    _common(p)
+    p.set_defaults(func=cmd_backfill_players)
+
+    p = sub.add_parser("backfill-status", help="progress of the one-year player backfill")
+    p.add_argument("--active-days", type=int, default=60)
+    p.add_argument("--run-tag", default=None,
+                   help="also report the shards of this backfill run; exit 1 when none of them succeeded")
+    p.add_argument("--shards", type=int, default=2, help="with --run-tag: how many shards ran (default 2)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_backfill_status)
+
     p = sub.add_parser("check", help="health report of the stored data (exit 1 on any error)")
     p.add_argument("--markdown", metavar="FILE", help="also write the report as Markdown")
     p.add_argument("--stale-hours", type=float, default=6,
@@ -1010,6 +1072,15 @@ def _schema_arg(value: str) -> str:
     except ValueError as e:
         raise argparse.ArgumentTypeError(str(e)) from None
     return value
+
+
+def _shard_arg(value: str) -> tuple[int, int]:
+    from .backfill import parse_shard
+
+    try:
+        return parse_shard(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def main(argv: list[str] | None = None) -> int:
