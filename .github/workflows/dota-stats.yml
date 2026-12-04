@@ -94,8 +94,8 @@ jobs:
                                                          UNION SELECT series_id FROM dota.game_players g2 WHERE g2.player_id = p.player_id)
                     AND (s.ended_at >= :'t'::timestamptz - interval '60 days' OR s.started_at >= :'t'::timestamptz - interval '60 days')) AS recent_series
           FROM dota.players p
-          WHERE p.player_id IN (SELECT player_id FROM bf EXCEPT SELECT player_id FROM gl
-                                UNION SELECT player_id FROM gl EXCEPT SELECT player_id FROM bf)
+          WHERE p.player_id IN ((SELECT player_id FROM bf EXCEPT SELECT player_id FROM gl)
+                                UNION (SELECT player_id FROM gl EXCEPT SELECT player_id FROM bf))
           ORDER BY side, p.nickname LIMIT 40;
           SELECT left(value, 160) AS last_backfill_summary FROM dota.scraper_state WHERE key = 'backfill_summary';
           \echo '-- games of finished series started in the year: lane data and why it is missing'
