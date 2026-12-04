@@ -295,6 +295,9 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
         if sid is None:
             fatal = fatal or error
             continue
+        ensure_open = getattr(store, "ensure_open", None)
+        if ensure_open is not None:  # minutes may have passed since the last write
+            ensure_open()
         if isinstance(error, BlockedError):
             summary["blocked"] = str(error)  # not the page's fault: attempts are not used up
             continue

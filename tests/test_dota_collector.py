@@ -726,3 +726,17 @@ def test_a_cycle_whose_only_failures_are_removed_pages_is_not_a_failed_cycle():
     # a page that fails for another reason still makes an all-failed cycle a failure
     assert not collector.cycle_ok({"blocked": None, "failed": {1: "x", 2: "404"}, "gone": 1, "scraped": 0})
     assert not collector.cycle_ok({"blocked": None, "failed": 2, "gone": 1, "scraped": 0})
+
+
+def test_the_store_connection_is_checked_before_each_series_is_saved():
+    class CheckingStore(ListingStore):
+        checks = 0
+
+        def ensure_open(self):
+            CheckingStore.checks += 1
+
+    store = CheckingStore({S1, S2})
+    summary = collector.update(store, lambda: RemovedPageFetcher(site(), {S1}), ranking_every_hours=0,
+                               retries=0, retry_wait=0)
+    assert summary["scraped"] == 1 and summary["gone"] == 1 and CheckingStore.checks == 2
+
