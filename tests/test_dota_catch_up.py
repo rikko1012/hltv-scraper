@@ -45,7 +45,8 @@ def no_sleep(_):
 
 
 def test_workflows_and_ages():
-    assert dict(catch.WORKFLOWS) == {"dota-watch.yml": 9000, "dota-backup.yml": 26 * HOUR, "dota-props.yml": 1200}
+    assert dict(catch.WORKFLOWS) == {"dota-watch.yml": 9000, "dota-backup.yml": 26 * HOUR, "dota-props.yml": 1200,
+                                     "dota-backfill.yml": 6 * HOUR}
 
 
 def test_overdue_logic():
@@ -77,16 +78,19 @@ def test_runs_on_other_branches_are_ignored():
 
 
 def test_dispatches_each_overdue_workflow_once_on_the_branch():
-    gh = FakeGh({"dota-watch.yml": [row(300)], "dota-backup.yml": [row(30 * 60)], "dota-props.yml": [row(25)]})
+    gh = FakeGh({"dota-watch.yml": [row(300)], "dota-backup.yml": [row(30 * 60)], "dota-props.yml": [row(25)],
+                 "dota-backfill.yml": [row(7 * 60)]})
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 0
     assert gh.dispatches == [["gh", "workflow", "run", "dota-watch.yml", "-R", "o/r", "--ref", "main"],
                              ["gh", "workflow", "run", "dota-backup.yml", "-R", "o/r", "--ref", "main"],
-                             ["gh", "workflow", "run", "dota-props.yml", "-R", "o/r", "--ref", "main"]]
+                             ["gh", "workflow", "run", "dota-props.yml", "-R", "o/r", "--ref", "main"],
+                             ["gh", "workflow", "run", "dota-backfill.yml", "-R", "o/r", "--ref", "main"]]
 
 
 def test_nothing_dispatched_right_after_a_run():
     """dota-watch finishing triggers the catch-up: a fresh run must never start another."""
-    gh = FakeGh({"dota-watch.yml": [row(3)], "dota-backup.yml": [row(60)], "dota-props.yml": [row(2)]})
+    gh = FakeGh({"dota-watch.yml": [row(3)], "dota-backup.yml": [row(60)], "dota-props.yml": [row(2)],
+                 "dota-backfill.yml": [row(1, "in_progress")]})
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 0
     assert gh.dispatches == []
 
@@ -95,9 +99,9 @@ def test_list_failure_never_dispatches(capsys):
     gh = FakeGh(list_rc=1)
     sleeps = []
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, sleeps.append) == 1
-    assert gh.dispatches == [] and len(gh.calls) == 9 and sleeps == [5, 10, 5, 10, 5, 10]
+    assert gh.dispatches == [] and len(gh.calls) == 12 and sleeps == [5, 10] * 4
     out = capsys.readouterr().out
-    assert out.count("::error::") == 3 and "secret-ish" not in out
+    assert out.count("::error::") == 4 and "secret-ish" not in out
 
 
 @pytest.mark.parametrize("raw", ["not json", '{"message": "x"}', '[{"status": "completed"}]'])
@@ -111,7 +115,8 @@ def test_bad_listing_is_an_error_not_overdue(raw, capsys):
 def test_dispatch_failure_is_not_retried_and_fails_the_run(capsys):
     gh = FakeGh(dispatch_rc=1)
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 1
-    assert [c[3] for c in gh.dispatches] == ["dota-watch.yml", "dota-backup.yml", "dota-props.yml"]
+    assert [c[3] for c in gh.dispatches] == ["dota-watch.yml", "dota-backup.yml", "dota-props.yml",
+                                             "dota-backfill.yml"]
     out = capsys.readouterr().out
     assert "::error::dota-watch.yml" in out and "::error::dota-backup.yml" in out and "secret-ish" not in out
 
@@ -144,6 +149,16 @@ def test_standard_library_only():
 
 def test_props_snapshot_restarted_before_the_grader_drops_it():
     """The grader ignores a Dota PrizePicks snapshot older than 30 minutes: 20 is the limit."""
-    gh = FakeGh({"dota-watch.yml": [row(3)], "dota-backup.yml": [row(60)], "dota-props.yml": [row(21)]})
+    gh = FakeGh({"dota-watch.yml": [row(3)], "dota-backup.yml": [row(60)], "dota-props.yml": [row(21)],
+                 "dota-backfill.yml": [row(60)]})
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 0
     assert [c[3] for c in gh.dispatches] == ["dota-props.yml"]
+
+
+def test_backfill_restarted_after_six_hours():
+    """dota-backfill runs until the backfill is complete (up to ~5.5 h); a missed slot is restarted."""
+    gh = FakeGh({"dota-watch.yml": [row(3)], "dota-backup.yml": [row(60)], "dota-props.yml": [row(2)],
+                 "dota-backfill.yml": [row(6 * 60 + 5)]})
+    assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 0
+    assert [c[3] for c in gh.dispatches] == ["dota-backfill.yml"]
+    assert not catch.overdue([row(5 * 60 + 50)], NOW, 6 * HOUR)

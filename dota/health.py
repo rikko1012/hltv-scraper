@@ -12,10 +12,11 @@ from datetime import datetime, timedelta, timezone
 
 from .history import ERROR_SINCE_KEY as HISTORY_ERROR_SINCE_KEY
 from .opendota import OK_STATE_KEY as OPENDOTA_OK_STATE_KEY
-from .store import LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
+from .store import BACKFILL_MAX_ATTEMPTS, LISTING_STATE_KEY, MISSING_STATS_RECHECK, UPDATE_OK_STATE_KEY, ZERO_GAME_RECHECK
 
 HISTORY_STALL = timedelta(hours=24)
 OPENDOTA_STALL = timedelta(hours=24)
+BACKFILL_STALL = timedelta(hours=48)
 
 ERROR = "error"
 WARNING = "warning"
@@ -45,6 +46,10 @@ SQL_CHECKS = [
      "games stored with some player lines but not exactly 10 (a parser or storage fault)",
      """SELECT count(*) FROM {s}.games g
         WHERE (SELECT count(*) FROM {s}.game_players p WHERE p.map_id = g.map_id) NOT IN (0, 10)"""),
+    (WARNING, "duplicate_player_lines",
+     "games where one DLTV player id is on more than one line (never stored that way since 2026-12-03)",
+     """SELECT count(*) FROM (SELECT map_id FROM {s}.game_players WHERE player_id IS NOT NULL
+                              GROUP BY map_id, player_id HAVING count(*) > 1) d"""),
     (WARNING, "games_without_stats",
      f"games still without player lines {MISSING_STATS_RECHECK} after the series ended "
      "(DLTV never published that game's stats; rechecked until then)",
@@ -157,7 +162,57 @@ def health_check(store, stale_hours: float = 6, max_attempts: int = 5, backlog_l
         WARNING, "opendota_stalled", waiting, waiting == 0,
         f"games waiting for OpenDota data while no OpenDota match was fetched for "
         f"{OPENDOTA_STALL.days * 24} h (last fetch: {_age(od_ok, now)})"))
+
+    # The one-year player backfill (dota.backfill): only once it has queued something.
+    pending, last_done, oldest = _backfill_queue(store)
+    since = last_done or oldest
+    stalled = bool(pending) and since is not None and now - since > BACKFILL_STALL
+    report.append(_row(
+        WARNING, "backfill_stalled", pending if stalled else 0, not stalled,
+        f"series queued by the player backfill while none was done for {BACKFILL_STALL.days * 24} h "
+        f"(last done: {_age(last_done, now)})"))
+
+    # Early-game numbers from the DLTV charts (games.radiant_gold_lead_10): listed only when some
+    # recent game with a Valve match id lacks them (stored before the columns, or DLTV's chart
+    # never reached 9:00). `dota-collector early-refill` fills what the page archive still has.
+    missing = _early_game_missing(store, now)
+    if missing:
+        report.append(_row(
+            WARNING, "early_game_missing", missing, False,
+            f"finished games of the last {EARLY_GAME_DAYS} days with a Valve match id but no "
+            "early-game numbers (radiant_gold_lead_10; try `dota-collector early-refill`)"))
     return report
+
+
+EARLY_GAME_DAYS = 365
+
+
+def _early_game_missing(store, now: datetime) -> int:
+    """Finished games of the last EARLY_GAME_DAYS days with a steam_match_id and a NULL
+    radiant_gold_lead_10; 0 when the column does not exist (a schema from before it)."""
+    if not _scalar(store, """SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = %(schema)s AND table_name = 'games'
+                        AND column_name = 'radiant_gold_lead_10')""", {"schema": store.schema}):
+        return 0
+    return _scalar(store, f"""
+        SELECT count(*) FROM {{s}}.games g JOIN {{s}}.series s USING (series_id)
+        WHERE s.status = 'finished' AND g.steam_match_id IS NOT NULL
+          AND g.radiant_gold_lead_10 IS NULL
+          AND COALESCE(g.started_at, s.started_at, s.ended_at, s.scraped_at)
+              > %(now)s - interval '{EARLY_GAME_DAYS} days'""", {"now": now}) or 0
+
+
+def _backfill_queue(store) -> tuple[int, datetime | None, datetime | None]:
+    """(pending, last done, oldest pending added) of the backfill queue; zeros when the table is
+    missing (a schema from before the backfill) or empty."""
+    if not _scalar(store, "SELECT to_regclass('{s}.backfill_queue') IS NOT NULL", {}):
+        return 0, None, None
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("""
+            SELECT count(*) FILTER (WHERE done_at IS NULL AND attempts < %(m)s), max(done_at),
+                   min(added_at) FILTER (WHERE done_at IS NULL AND attempts < %(m)s)
+            FROM {s}.backfill_queue"""), {"m": BACKFILL_MAX_ATTEMPTS})
+        return cur.fetchone()
 
 
 def failed(report: list[dict], severity: str | None = None) -> list[dict]:

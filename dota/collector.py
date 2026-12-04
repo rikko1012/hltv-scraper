@@ -39,6 +39,7 @@ RANKING_URL = f"{BASE_URL}/ranking"
 RANKING_STATE_KEY = "ranking_scraped_at"
 ENRICH_LIMIT = 40        # OpenDota requests at the end of an update / watch cycle (--enrich)
 ENRICH_SECONDS = 180.0   # ... and at most this long, so the scan keeps its time budget
+ENRICH_LIMIT_KEYED = 300  # with the OpenDota API key (0.1 s pacing): still well inside ENRICH_SECONDS
 
 BLOCKED_HINT = (
     "DLTV's bot check ('Checking your browser...') was not passed. The collector never solves it: "
@@ -414,6 +415,9 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
                 rollback()
     if (enrich_limit > 0 and hasattr(store, "opendota_due")
             and not (stop is not None and stop.is_set())):
+        from . import opendota
+        if opendota_client is None and opendota.key_configured():
+            enrich_limit = max(enrich_limit, ENRICH_LIMIT_KEYED)  # bounded by opendota's monthly ceiling
         summary["opendota"] = _enrich_step(store, enrich_limit, enrich_seconds, opendota_client)
     _record_cycle(store, summary)
     return summary
@@ -426,17 +430,17 @@ def _enrich_step(store, limit: int, seconds: float, client=None) -> dict:
     try:
         return opendota.enrich(store, limit=limit, time_budget=seconds, client=client)
     except Exception as e:
-        log.warning("OpenDota enrichment failed: %s", e)
+        log.warning("OpenDota enrichment failed: %s", opendota.redact(e))
         rollback = getattr(getattr(store, "con", None), "rollback", None)
         if rollback:
             rollback()
         try:
             store.set_state(opendota.SUMMARY_STATE_KEY, json.dumps(
-                {"error": str(e)[:300], "at": _utcnow().isoformat()}))
+                {"error": opendota.redact(e)[:300], "at": _utcnow().isoformat()}))
         except Exception:
             if rollback:
                 rollback()
-        return {"error": str(e)[:300]}
+        return {"error": opendota.redact(e)[:300]}
 
 
 def _utcnow() -> datetime:
@@ -759,6 +763,16 @@ def cmd_enrich(args) -> int:
     return 1 if summary["errors"] and not summary["fetched"] and not summary["missing"] else 0
 
 
+def cmd_early_refill(args) -> int:
+    from . import early
+
+    with _store(args) as store:
+        store.init_schema()
+        summary = early.refill(store, limit=args.limit)
+    print(early.summary_line(summary))
+    return 0
+
+
 def cmd_update(args) -> int:
     with _store(args) as store:
         store.init_schema()
@@ -811,6 +825,42 @@ def cmd_check(args) -> int:
         Path(args.markdown).write_text(health.markdown(report, failures), encoding="utf-8")
         log.info("wrote %s", args.markdown)
     return 1 if health.failed(report, health.ERROR) else 0
+
+
+def cmd_backfill_players(args) -> int:
+    from . import backfill
+
+    shard = args.shard
+    with _store(args) as store:
+        store.init_schema()
+        summary = backfill.backfill_players(
+            store, _factory(args), days=args.days, active_days=args.active_days, shard=shard,
+            max_minutes=args.max_minutes, max_players=args.max_players, max_series=args.max_series,
+            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag)
+        print(backfill.summary_line(summary))
+        try:
+            text = backfill.status_text(backfill.status(store, args.active_days))
+            log.info("backfill status:\n%s", text)
+        except Exception as e:  # the report only; the run itself is recorded
+            log.warning("could not read the backfill status: %s", e)
+    if not summary["ok"]:
+        log.error("%s (%s)", BLOCKED_HINT, summary.get("blocked"))
+        return 2
+    return 0
+
+
+def cmd_backfill_status(args) -> int:
+    from . import backfill
+
+    with _store(args) as store:
+        store.init_schema()
+        print(backfill.status_text(backfill.status(store, args.active_days)))
+        if not args.run_tag:
+            return 0
+        results = backfill.run_results(store, args.run_tag, args.shards)
+    words = {True: "ok", False: "failed", None: "no record"}
+    print(f"run {args.run_tag}: " + ", ".join(f"shard {i}/{args.shards} {words[r]}" for i, r in enumerate(results)))
+    return 0 if any(r is True for r in results) else 1
 
 
 # Exported tables: file name -> query. Arrays become "a|b|c" so the CSVs stay flat.
@@ -983,6 +1033,38 @@ def build_parser() -> argparse.ArgumentParser:
     _common(p, browser=False)
     p.set_defaults(func=cmd_enrich)
 
+    p = sub.add_parser("early-refill",
+                       help="10-minute gold lead / kills for stored games, re-parsed from archived pages (no network)")
+    p.add_argument("--limit", type=int, default=None, help="re-parse at most N archived pages (default: all)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_early_refill)
+
+    p = sub.add_parser("backfill-players",
+                       help="store every series of the last year for every active player (resumable)")
+    p.add_argument("--days", type=int, default=365, help="walk each player's history this far back (default 365)")
+    p.add_argument("--active-days", type=int, default=60,
+                   help="active: played a stored series this recently, or on the PrizePicks board (default 60)")
+    p.add_argument("--shard", default=(0, 1), type=_shard_arg, metavar="I/N",
+                   help="this run's share of players and series, e.g. 0/2 and 1/2 in parallel (default 0/1)")
+    p.add_argument("--max-minutes", type=float, default=300, help="time budget of the whole run (default 300)")
+    p.add_argument("--max-players", type=int, default=None, help="walk at most N players this run")
+    p.add_argument("--max-series", type=int, default=None, help="scrape at most N series pages this run")
+    p.add_argument("--enrich", type=int, default=0, metavar="N",
+                   help="then OpenDota data, at most N requests per UTC day for all backfill runs (default 0 = off)")
+    p.add_argument("--refresh-after", type=float, default=7, metavar="DAYS",
+                   help="top up a completed player from page 1 after this many days (default 7)")
+    p.add_argument("--run-tag", default=None, help="recorded with the outcome (see backfill-status --run-tag)")
+    _common(p)
+    p.set_defaults(func=cmd_backfill_players)
+
+    p = sub.add_parser("backfill-status", help="progress of the one-year player backfill")
+    p.add_argument("--active-days", type=int, default=60)
+    p.add_argument("--run-tag", default=None,
+                   help="also report the shards of this backfill run; exit 1 when none of them succeeded")
+    p.add_argument("--shards", type=int, default=2, help="with --run-tag: how many shards ran (default 2)")
+    _common(p, browser=False)
+    p.set_defaults(func=cmd_backfill_status)
+
     p = sub.add_parser("check", help="health report of the stored data (exit 1 on any error)")
     p.add_argument("--markdown", metavar="FILE", help="also write the report as Markdown")
     p.add_argument("--stale-hours", type=float, default=6,
@@ -1010,6 +1092,15 @@ def _schema_arg(value: str) -> str:
     except ValueError as e:
         raise argparse.ArgumentTypeError(str(e)) from None
     return value
+
+
+def _shard_arg(value: str) -> tuple[int, int]:
+    from .backfill import parse_shard
+
+    try:
+        return parse_shard(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def main(argv: list[str] | None = None) -> int:

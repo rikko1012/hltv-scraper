@@ -484,3 +484,104 @@ def test_cli_enrich(store, monkeypatch, capsys):
     monkeypatch.setenv("DOTA_DB_DSN", os.environ["HLTV_TEST_DSN"])
     assert collector.main(["enrich", "--limit", "60", "--schema", store.schema]) == 0
     assert "2 of 3 due games fetched (1 parsed" in capsys.readouterr().out
+
+
+def test_a_spent_time_budget_is_not_unlimited(store):
+    """time_budget=0 means no time left (nothing fetched), not "no limit"; None is no limit."""
+    store.save_series(od_series())
+    client = FakeClient()
+    summary = opendota.enrich(store, limit=60, client=client, time_budget=0)
+    assert summary["stopped"] == "time" and summary["requests"] == 0 and summary["fetched"] == 0
+    assert opendota.enrich(store, limit=60, client=FakeClient(), time_budget=None)["fetched"] > 0
+
+
+# --------------------------------------------------------------------------- API key
+
+
+@pytest.fixture(autouse=True)
+def no_real_key(monkeypatch):
+    """Tests never send (or depend on) a real OpenDota key from the environment."""
+    monkeypatch.delenv(opendota.KEY_ENV, raising=False)
+
+
+def test_key_from_the_environment_goes_only_to_the_opendota_api_over_https(monkeypatch):
+    urls = []
+
+    def opener(req, timeout):
+        urls.append(req.full_url)
+        return FakeResponse(b"{}")
+
+    monkeypatch.setenv(opendota.KEY_ENV, " k3y-abc \n")
+    c = opendota.Client(sleep=lambda s: None, opener=opener)
+    assert c.authenticated
+    c.get("/matches/1")
+    c.get("/constants/heroes?x=1")
+    assert urls == [opendota.API + "/matches/1?api_key=k3y-abc",
+                    opendota.API + "/constants/heroes?x=1&api_key=k3y-abc"]
+    # never to another host, nor over plain HTTP
+    for base in ("http://api.opendota.com/api", "https://example.org/api", "https://api.opendota.com.evil.test/api"):
+        other = opendota.Client(base=base, sleep=lambda s: None, opener=opener)
+        assert not other.authenticated
+        other.get("/matches/2")
+        assert "api_key" not in urls[-1]
+
+
+def test_no_key_means_no_key_parameter(monkeypatch):
+    urls = []
+    c = opendota.Client(sleep=lambda s: None, opener=lambda req, timeout: urls.append(req.full_url) or FakeResponse(b"{}"))
+    assert not c.authenticated
+    c.get("/matches/1")
+    assert urls == [opendota.API + "/matches/1"]
+
+
+def test_errors_never_show_the_key_in_logs_or_stored_errors(store, caplog, monkeypatch):
+    import logging
+
+    secret = "s3cr3t-key-value"
+    s = od_series()
+    store.save_series(s)
+
+    def opener(req, timeout):
+        raise OSError(f"proxy refused {req.full_url}")  # an error message that echoes the URL
+
+    monkeypatch.setenv(opendota.KEY_ENV, secret)
+    caplog.set_level(logging.INFO, logger="dota")
+    summary = opendota.enrich(store, limit=60, client=opendota.Client(sleep=lambda s: None, opener=opener))
+    assert summary["authenticated"] and summary["errors"] >= 1
+    assert secret not in caplog.text and "api_key=***" in caplog.text
+    stored = " ".join(store.frame("SELECT coalesce(last_error, '') AS e FROM opendota_status")["e"])
+    assert secret not in stored and "***" in stored
+    assert secret not in (store.get_state(opendota.SUMMARY_STATE_KEY) or "")
+    assert "requests with the API key" in caplog.text
+
+
+def test_key_speeds_up_pacing_only_with_the_key(monkeypatch):
+    assert opendota.Client().min_interval == opendota.MIN_INTERVAL == 1.1
+    monkeypatch.setenv(opendota.KEY_ENV, "k")
+    assert opendota.Client().min_interval == opendota.KEYED_MIN_INTERVAL == 0.1
+    assert opendota.Client(min_interval=2.0).min_interval == 2.0
+    # a key that would not be sent (another host) does not speed anything up either
+    assert opendota.Client(base="https://example.org/api").min_interval == 1.1
+    assert opendota.key_configured()
+
+
+def test_monthly_ceiling_bounds_paid_requests(store):
+    """With the key every request is paid: a hard ceiling per UTC month for all runs together."""
+    class PaidClient(FakeClient):
+        authenticated = True
+
+    store.save_series(od_series())
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    store.set_state(opendota.MONTH_STATE_KEY, json.dumps({"month": month, "requests": opendota.MONTHLY_CAP_KEYED - 2}))
+    client = PaidClient()
+    summary = opendota.enrich(store, limit=60, client=client)
+    assert client.requests <= 2 and summary["requests"] == client.requests
+    assert opendota.month_requests(store, month) == opendota.MONTHLY_CAP_KEYED - 2 + client.requests
+    store.set_state(opendota.MONTH_STATE_KEY, json.dumps({"month": month, "requests": opendota.MONTHLY_CAP_KEYED}))
+    client = PaidClient()
+    summary = opendota.enrich(store, limit=60, client=client)
+    assert summary["stopped"] == "monthly cap" and client.requests == 0
+    # a new month starts from zero; the free tier is never held to the paid ceiling
+    assert opendota.month_requests(store, "2099-01") == 0
+    summary = opendota.enrich(store, limit=60, client=FakeClient())
+    assert summary["stopped"] != "monthly cap"

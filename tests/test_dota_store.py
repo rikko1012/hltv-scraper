@@ -84,7 +84,8 @@ def make_series(series_id=429135, status="finished", games=2):
         game_list.append(Game(number=n, map_id=900000 + series_id * 10 + n, steam_match_id=8000000000 + n,
                               radiant_team_id=5992, dire_team_id=7797, winner_team_id=5992,
                               radiant_kills=30, dire_kills=12, duration_seconds=2400,
-                              started_at=NOW - timedelta(hours=3), players=gp, draft=draft))
+                              started_at=NOW - timedelta(hours=3), players=gp, draft=draft,
+                              radiant_gold_lead_10=1500, radiant_kills_10=6, dire_kills_10=3))
     return Series(series_id=series_id, url=f"https://dltv.org/matches/{series_id}/a-vs-b", slug="a-vs-b",
                   status=status, best_of=3, team1=t1, team2=t2,
                   score1=games if status == "finished" else 1, score2=0,
@@ -139,7 +140,7 @@ def test_tables_live_only_in_own_schema(dsn):
                       "games", "game_players", "draft", "odds", "rankings", "scrape_status",
                       "raw_pages", "scraper_state", "prematch_snapshots", "game_meta", "game_player_lanes",
                       "opendota_status", "series_lineup_snapshots", "prop_line_snapshots",
-                      "odds_snapshots"}
+                      "odds_snapshots", "player_backfill", "backfill_queue"}
     assert _public_tables(dsn) == before
 
 
@@ -478,3 +479,21 @@ def test_model_tables_added_to_an_older_schema(store):
     assert store.frame("SELECT count(first_seen_at) AS n FROM game_players")["n"][0] == 20
     assert len(store.frame("SELECT * FROM series_lineup_snapshots")) == 1
     assert store.opendota_due() and len(store.frame("SELECT * FROM game_meta")) == 0
+
+
+def test_one_player_on_two_lines_of_a_game_keeps_no_player_link(store):
+    """DLTV credited iLTW in two slots of every game of series 428702 (2026-11-10): which line is
+    his cannot be told, so neither line keeps the link (stats stay), and older rows are repaired."""
+    s = make_series(428702, games=1)
+    g = s.games[0]
+    players = list(g.players)
+    players[4] = replace(players[4], player_id=players[1].player_id, hero="Alchemist")
+    store.save_series(replace(s, games=(replace(g, players=tuple(players)),)))
+    rows = store.frame("SELECT slot, player_id, hero FROM game_players ORDER BY slot")
+    assert rows["player_id"].isna().tolist() == [False, True, False, False, True] + [False] * 5
+    assert rows["hero"][4] == "Alchemist" and len(rows) == 10  # the stats stay
+    # a row stored before the rule (written directly) is repaired by init_schema
+    with store.con, store.con.cursor() as cur:
+        cur.execute("UPDATE game_players SET player_id = 101 WHERE slot IN (2, 5)")
+    store.init_schema()
+    assert store.frame("SELECT count(*) AS n FROM game_players WHERE player_id = 101")["n"][0] == 0

@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Any, Iterable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
@@ -30,6 +31,8 @@ from .models import (
     ListedMatch,
     Odds,
     Player,
+    PlayerMatch,
+    PlayerMatchesPage,
     RankedTeam,
     Series,
     Team,
@@ -67,6 +70,17 @@ def results_url(page: int = 1) -> str:
 
 def series_url(series_id: int, slug: str | None = None) -> str:
     return f"{BASE_URL}/matches/{series_id}" + (f"/{slug}" if slug else "")
+
+
+_PLAYER_SLUG_RE = re.compile(r"[A-Za-z0-9._~%-]+")
+
+
+def player_matches_url(slug: str, page: int = 1) -> str:
+    """A player's match history, newest first: page 1 has no query, later pages ``?page=N``."""
+    slug = str(slug or "").strip().strip("/")
+    if not _PLAYER_SLUG_RE.fullmatch(slug):
+        raise ValueError(f"not a DLTV player slug: {slug!r}")
+    return f"{BASE_URL}/players/{slug}/matches" + (f"?page={int(page)}" if page > 1 else "")
 
 
 def series_id_from_url(url: str) -> int | None:
@@ -361,6 +375,81 @@ def next_page_url(html: str) -> str | None:
     return urljoin(BASE_URL + "/", a["href"]) if a and a.get("href") else None
 
 
+# --------------------------------------------------------------------------- player history
+
+_PLAYER_MATCHES_PATH = re.compile(r"/players/([^/?#]+)/matches/?$")
+_PAGE_QUERY = re.compile(r"(?:^|[?&])page=(\d+)(?:&|$)")
+
+
+def _page_number(href: str | None, slug: str) -> int | None:
+    """N from ``https://dltv.org/players/<slug>/matches?page=N`` of the same player, else None."""
+    if not href:
+        return None
+    u = urlparse(urljoin(BASE_URL + "/", href))
+    m = _PLAYER_MATCHES_PATH.search(u.path)
+    if u.netloc != urlparse(BASE_URL).netloc or not m or m.group(1) != slug:
+        return None
+    q = _PAGE_QUERY.search(u.query)
+    return int(q.group(1)) if q else 1
+
+
+def parse_player_matches(html: str) -> PlayerMatchesPage:
+    """One page of ``dltv.org/players/<slug>/matches``: the series the player played, newest first.
+
+    Only rows of the ``div.table.head__to-head`` table count: the sidebars carry other
+    ``data-datetime-source`` times (news, a birth date). Each row's first cell holds the series
+    START time. Live / upcoming rows can head page 1; the caller keeps the ones in the past.
+    The player's own page without the table (no series at all: a debutant, or past the last page)
+    is an empty last page. Raises ParseError on anything that is not a player's match history
+    (bot gate, team page, ...).
+    """
+    _check_gate(html)
+    soup = _soup(html)
+    canonical = _canonical(soup) or ""
+    m = _PLAYER_MATCHES_PATH.search(urlparse(canonical).path) if canonical else None
+    table = soup.select_one("div.table.head__to-head")
+    if table is None and m is not None and soup.select_one("section.profile__card") is not None \
+            and soup.select_one("form.jsFiltersForm") is not None:
+        # The player's own match-history page with no table: no series on this page at all (a
+        # debutant's page 1, or a page past the end). Not an error: an empty, last page.
+        q = _PAGE_QUERY.search(urlparse(canonical).query)
+        page = int(q.group(1)) if q else 1
+        return PlayerMatchesPage(slug=m.group(1), page=page, rows=(), next_page=None, last_page=None)
+    if table is None or (canonical and m is None):
+        raise ParseError("not a DLTV player match-history page")
+    slug = m.group(1) if m else ""
+    rows: list[PlayerMatch] = []
+    seen: set[int] = set()
+    for row in table.select(".table__body .table__body-row"):
+        link = row.select_one('a[href*="/matches/"]')
+        sid = series_id_from_url(link.get("href")) if link is not None else None
+        if sid is None or sid in seen:
+            continue
+        seen.add(sid)
+        when = row.select_one(".cell__num[data-datetime-source]")
+        names = [_text(n) for n in row.select(".match .team .cell__name")]
+        event = row.select_one(".cell__two-lines") or row.select_one(".cell__text")
+        rows.append(PlayerMatch(
+            series_id=sid,
+            url=urljoin(BASE_URL + "/", link["href"].split("#", 1)[0]),
+            started_at=_dt(when.get("data-datetime-source")) if when is not None else None,
+            team1=names[0] if names else "",
+            team2=names[1] if len(names) > 1 else "",
+            event=_text(event),
+        ))
+    current = soup.select_one('ul.pagination li[aria-current="page"]')
+    page = _int(_text(current)) if current is not None else None
+    page = page or 1
+    nxt = soup.select_one('ul.pagination a[rel="next"]')
+    next_page = _page_number(nxt.get("href"), slug) if nxt is not None and slug else None
+    if next_page is not None and next_page <= page:
+        next_page = None  # never walk backwards or in a loop
+    numbers = [_page_number(a.get("href"), slug) for a in soup.select('ul.pagination a[href*="matches?page="]')]
+    numbers = [n for n in numbers if n is not None] + [page]
+    return PlayerMatchesPage(slug=slug, page=page, rows=tuple(rows), next_page=next_page,
+                             last_page=max(numbers))
+
+
 # --------------------------------------------------------------------------- heroes
 
 
@@ -436,13 +525,22 @@ def parse_series(html: str, url: str | None = None, heroes: Heroes | None = None
 
     hero_names = _hero_lookup(si, heroes)
     blocks = {b.get("id"): b for b in soup.select("div.map__finished-v2")}
+    finished_charts = {_int(d.get("map_id")): d for d in mods.get("map-finished") or [] if isinstance(d, dict)}
     games: list[Game] = []
     played = [m for m in si.get("maps") or [] if _int(m.get("status")) == 1]
     for n, m in enumerate(played, 1):
         try:
-            games.append(_game(m, n, team1.team_id, blocks.get(f"n_map_{m.get('id')}"), hero_names))
+            game = _game(m, n, team1.team_id, blocks.get(f"n_map_{m.get('id')}"), hero_names)
         except Exception as e:  # keep the rest of the series
             log.warning("series %s map %s: %s", sid, m.get("id"), e)
+            continue
+        try:
+            early = early_game(m, finished_charts.get(game.map_id))
+        except Exception as e:  # the early-game numbers are optional
+            log.warning("series %s map %s early game: %s", sid, m.get("id"), e)
+            early = (None, None, None)
+        games.append(replace(game, radiant_gold_lead_10=early[0], radiant_kills_10=early[1],
+                             dire_kills_10=early[2]))
 
     score1, score2 = _html_score(soup)
     if (score1 is None or (status == "finished" and score1 + (score2 or 0) == 0)) and games:
@@ -631,6 +729,104 @@ def _game(m: dict, number: int, first_team_id: int | None, block: Tag | None, he
         players=players,
         draft=tuple(draft),
     )
+
+
+# --------------------------------------------------------------------------- early game
+
+EARLY_GAME_SECONDS = 600       # 10:00 of the game clock
+EARLY_GAME_MIN_SECONDS = 540   # the last chart point at or before 10:00 must be at 9:00 or later
+
+
+def _clock_seconds(label: Any) -> int | None:
+    """A chart label of the game clock ("m:ss", "h:mm:ss", "-0:30") in seconds; None when odd."""
+    if isinstance(label, bool):
+        return None
+    if isinstance(label, (int, float)):
+        return int(label)
+    text = str(label or "").strip()
+    m = re.fullmatch(r"(-)?(\d+)(?::(\d{1,2}))?(?::(\d{1,2}))?", text)
+    if not m:
+        return None
+    parts = [int(p) for p in m.group(2, 3, 4) if p is not None]
+    seconds = 0
+    for p in parts:
+        seconds = seconds * 60 + p
+    return -seconds if m.group(1) else seconds
+
+
+def _chart_series(charts: Any, kind: str) -> list[tuple[Any, Any]] | None:
+    """(label, value) pairs of one ``series_item.maps[].map_charts`` entry, or None."""
+    if not isinstance(charts, list):
+        return None
+    for c in charts:
+        if isinstance(c, dict) and c.get("type") == kind:
+            data = c.get("data")
+            if isinstance(data, dict) and data:
+                return list(data.items())
+            if isinstance(data, list) and data:
+                return [tuple(x) for x in data if isinstance(x, (list, tuple)) and len(x) == 2]
+    return None
+
+
+def _module_series(finished: dict | None) -> tuple[list | None, list | None]:
+    """(gold, kills) pairs from a ``map-finished`` module: gold_labels / gold_values and
+    kills_radiant / kills_dire, all on the same labels."""
+    if not isinstance(finished, dict):
+        return None, None
+    labels = finished.get("gold_labels")
+    if not isinstance(labels, list) or not labels:
+        return None, None
+    gold = kills = None
+    values = finished.get("gold_values")
+    if isinstance(values, list) and len(values) == len(labels):
+        gold = list(zip(labels, values))
+    kr, kd = finished.get("kills_radiant"), finished.get("kills_dire")
+    if isinstance(kr, list) and isinstance(kd, list) and len(kr) == len(kd) == len(labels):
+        kills = [(t, {"r": r, "d": d}) for t, r, d in zip(labels, kr, kd)]
+    return gold, kills
+
+
+def _window(pairs: list[tuple[Any, Any]] | None) -> list[tuple[int, Any]] | None:
+    """Points at or before 10:00, in clock order; None unless the last one is at 9:00 or later.
+    Labels that are not a clock time make the chart unusable (None)."""
+    if not pairs:
+        return None
+    points = []
+    for label, value in pairs:
+        t = _clock_seconds(label)
+        if t is None:
+            return None
+        points.append((t, value))
+    points = sorted((p for p in points if p[0] <= EARLY_GAME_SECONDS), key=lambda p: p[0])
+    if not points or points[-1][0] < EARLY_GAME_MIN_SECONDS:
+        return None
+    return points
+
+
+def early_game(m: dict, finished: dict | None = None) -> tuple[int | None, int | None, int | None]:
+    """(radiant_gold_lead_10, radiant_kills_10, dire_kills_10) of one played map.
+
+    DLTV's ``map_charts`` (fallback: the ``map-finished`` module) put game-clock labels on
+    ``gold`` = radiant minus dire net worth (positive = radiant ahead) and ``kills`` =
+    ``{"r": n, "d": n}`` kills in the interval since the previous point (the "0:00" point holds
+    kills before the horn). The gold lead is the value at the last point at or before 10:00 and
+    the kills are summed over the points at or before 10:00 - each only when that last point is at
+    9:00 or later, so a chart with a gap (or a game shorter than 9 minutes) gives None. The kills
+    are therefore kills by that point, not at 10:00 exactly: kills after it and DLTV's ~10-25 s
+    lag on kill points make them 0-2 lower per side than OpenDota's count at 600 s."""
+    mod_gold, mod_kills = _module_series(finished)
+    charts = m.get("map_charts")
+    gold = _window(_chart_series(charts, "gold")) or _window(mod_gold)
+    kills = _window(_chart_series(charts, "kills")) or _window(mod_kills)
+
+    lead = _int(gold[-1][1]) if gold else None
+    radiant = dire = None
+    if kills:
+        r_values = [_int((v or {}).get("r")) if isinstance(v, dict) else None for _, v in kills]
+        d_values = [_int((v or {}).get("d")) if isinstance(v, dict) else None for _, v in kills]
+        if None not in r_values and None not in d_values:
+            radiant, dire = sum(r_values), sum(d_values)
+    return lead, radiant, dire
 
 
 def _game_player(r: dict) -> GamePlayer:

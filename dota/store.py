@@ -9,6 +9,7 @@ every statement names the schema explicitly, so nothing here can create or chang
 from __future__ import annotations
 
 import gzip
+from dataclasses import replace
 import hashlib
 import json
 import logging
@@ -49,6 +50,8 @@ MISSING_STATS_RECHECK = "3 days"   # DLTV sometimes stores a game's player lines
 MISSING_STATS_EVERY = "6 hours"    # ... so such a series is fetched again this often, for that long
 GIVEN_UP_RETRY = "1 day"       # a series past --max-attempts is still tried this often ...
 GIVEN_UP_RETRY_FOR = "14 days"  # ... while it is younger than this (by end / last listing time)
+
+BACKFILL_MAX_ATTEMPTS = 4   # dota.backfill: a queued series is given up after this many tries
 
 # OpenDota enrichment (dota.opendota): when a match is fetched again. A match OpenDota has not
 # parsed yet is retried every OD_UNPARSED_EVERY for OD_RETRY_FOR after the first try; one it does
@@ -97,6 +100,23 @@ def _player_key(player_id, slot) -> tuple:
     return ("player", player_id) if player_id is not None else ("slot", slot)
 
 
+def _unique_player_ids(series_id: int, game) -> list:
+    """A game's player lines, with no DLTV player id on two lines. DLTV sometimes credits one
+    player in two slots (series 428702, 2026-11-10: iLTW twice in every game, with different
+    heroes and stats). Which line is really his cannot be told, so both keep their stats but lose
+    the player link; his history then never counts another player's game."""
+    counts: dict = {}
+    for p in game.players:
+        if p.player_id is not None:
+            counts[p.player_id] = counts.get(p.player_id, 0) + 1
+    twice = {pid for pid, n in counts.items() if n > 1}
+    if not twice:
+        return list(game.players)
+    log.warning("series %s game %s: DLTV lists player id(s) %s on more than one line - stored without "
+                "a player link", series_id, game.number, sorted(twice))
+    return [replace(p, player_id=None) if p.player_id in twice else p for p in game.players]
+
+
 def _list(values) -> list:
     """psycopg2 sends a tuple as a record, a list as an array."""
     return list(values) if values else []
@@ -139,6 +159,9 @@ class DotaStore:
     def init_schema(self) -> None:
         sql = SCHEMA_FILE.read_text().replace("{schema}", self.schema)
         with self.con, self.con.cursor() as cur:
+            # Runs side by side (two backfill shards, a scan) must not race on CREATE ... IF NOT
+            # EXISTS (unique violations in the catalogs): one at a time, until commit.
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{self.schema}.init_schema",))
             # CREATE SCHEMA IF NOT EXISTS needs the CREATE right on the database even when the
             # schema exists, and a Dota login in a database shared with HLTV has only its own
             # schema (python -m dota.db_setup creates it), so skip the statement then.
@@ -211,26 +234,34 @@ class DotaStore:
                 updated_at = now()
         """), list(rows.values()))
 
-    def _upsert_players(self, cur, players) -> None:
+    def _upsert_players(self, cur, players, seen_at=None) -> None:
+        """``seen_at``: when the page showed these players (a series' start, None = now). The
+        current identity (nickname, team, role) only moves forward in time: an older page (the
+        one-year backfill stores series newest first) never overwrites what a newer one set."""
         rows = {p.player_id: (p.player_id, p.nickname, p.slug, p.team_id, p.role, p.steam_id,
-                              p.full_name, p.country)
+                              p.full_name, p.country, seen_at)
                 for p in players if p.player_id is not None and p.nickname}
         if not rows:
             return
+        newer = "(p.identity_at IS NULL OR EXCLUDED.identity_at >= p.identity_at)"
         # A stand-in's team on one series is not his team: keep the team a roster gave him.
-        execute_values(cur, self._q("""
-            INSERT INTO {s}.players AS p (player_id, nickname, slug, team_id, role, steam_id,
-                full_name, country) VALUES %s
+        execute_values(cur, self._q(f"""
+            INSERT INTO {{s}}.players AS p (player_id, nickname, slug, team_id, role, steam_id,
+                full_name, country, identity_at) VALUES %s
             ON CONFLICT (player_id) DO UPDATE SET
-                nickname = EXCLUDED.nickname,
+                nickname = CASE WHEN {newer} THEN EXCLUDED.nickname ELSE p.nickname END,
                 slug = COALESCE(EXCLUDED.slug, p.slug),
-                team_id = COALESCE(EXCLUDED.team_id, p.team_id),
-                role = COALESCE(EXCLUDED.role, p.role),
+                team_id = CASE WHEN {newer} THEN COALESCE(EXCLUDED.team_id, p.team_id)
+                               ELSE COALESCE(p.team_id, EXCLUDED.team_id) END,
+                role = CASE WHEN {newer} THEN COALESCE(EXCLUDED.role, p.role)
+                            ELSE COALESCE(p.role, EXCLUDED.role) END,
                 steam_id = COALESCE(EXCLUDED.steam_id, p.steam_id),
                 full_name = COALESCE(EXCLUDED.full_name, p.full_name),
                 country = COALESCE(EXCLUDED.country, p.country),
+                identity_at = GREATEST(p.identity_at, EXCLUDED.identity_at),
                 updated_at = now()
-        """), list(rows.values()))
+        """), list(rows.values()),
+            template="(%s, %s, %s, %s, %s, %s, %s, %s, LEAST(COALESCE(%s::timestamptz, now()), now()))")
 
     def _upsert_event_ref(self, cur, event: EventRef) -> None:
         slug = event.slug
@@ -261,7 +292,7 @@ class DotaStore:
         s, ev = series, series.event
         with self.con, self.con.cursor() as cur:
             self._upsert_teams(cur, [s.team1, s.team2])
-            self._upsert_players(cur, s.players)
+            self._upsert_players(cur, s.players, s.started_at or s.ended_at)
             self._upsert_event_ref(cur, ev)
             if s.status == 'upcoming':
                 import hashlib
@@ -325,13 +356,15 @@ class DotaStore:
                     INSERT INTO {s}.games (map_id, series_id, number, steam_match_id,
                         radiant_team_id, dire_team_id, winner_team_id, radiant_kills, dire_kills,
                         duration_seconds, started_at, first_blood_team_id, mvp_player_id,
-                        first_seen_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        first_seen_at, radiant_gold_lead_10, radiant_kills_10, dire_kills_10)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """), (g.map_id, s.series_id, g.number, g.steam_match_id, g.radiant_team_id,
                        g.dire_team_id, g.winner_team_id, g.radiant_kills, g.dire_kills,
                        g.duration_seconds, g.started_at, g.first_blood_team_id, g.mvp_player_id,
-                       game_seen[g.map_id] if g.map_id in game_seen else now))
-                if g.players:
+                       game_seen[g.map_id] if g.map_id in game_seen else now,
+                       g.radiant_gold_lead_10, g.radiant_kills_10, g.dire_kills_10))
+                players = _unique_player_ids(s.series_id, g)
+                if players:
                     execute_values(cur, self._q("""
                         INSERT INTO {s}.game_players (map_id, slot, series_id, player_id, nickname,
                             slug, team_id, hero, hero_id, role, level, kills, deaths, assists,
@@ -346,7 +379,7 @@ class DotaStore:
                             p.neutral_item, p.scepter, p.shard,
                             player_seen[key] if (key := (g.map_id, _player_key(p.player_id, i)))
                             in player_seen else now)
-                           for i, p in enumerate(g.players, 1)])
+                           for i, p in enumerate(players, 1)])
                 draft = {d.order: d for d in g.draft}
                 if draft:
                     execute_values(cur, self._q("""

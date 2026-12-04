@@ -102,6 +102,11 @@ dota-collector watch --once
 
 dota-collector enrich                           # OpenDota lanes / 10-minute numbers for stored games
 dota-collector enrich --limit 20                # (at most N OpenDota requests; default 60)
+dota-collector early-refill [--limit N]         # 10-minute gold lead / kills for older games, from raw_pages
+
+dota-collector backfill-players                 # a year of series for every active player (resumable)
+dota-collector backfill-players --shard 0/2 --max-minutes 300 --enrich 1400
+dota-collector backfill-status                  # its progress
 
 dota-collector check                            # health report (exit 1 if an error-level check fails)
 dota-collector check --markdown health.md --stale-hours 6 --max-attempts 5
@@ -184,6 +189,8 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stale_ranking` | warning | no ranking, or the latest is more than 8 days old |
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
 | `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
+| `backfill_stalled` | warning | the one-year player backfill has queued series pending and none was done for 48 h (only once its queue has rows) |
+| `early_game_missing` | warning | finished games of the last 365 days with a `steam_match_id` but NULL `radiant_gold_lead_10` (only listed when there are any; see "Early game at 10:00") |
 | `opendota_stalled` | warning | games wait for OpenDota data and no OpenDota match was fetched for 24 h (`opendota_ok_at` in `scraper_state`; before the first fetch ever: games first stored more than 24 h ago still wait) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
@@ -218,6 +225,7 @@ releases.
 | `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90 --enrich 40` cycle (tried twice, the second try with `--enrich 0`; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
 | `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
 | `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
+| `dota-backfill.yml` | every 6 hours at :41 (`41 */6 * * *`), manual (`days`, `shards`, `max_minutes`), or a push to a `claude/dota-backfill*` branch | Needs `DOTA_DB_DSN`. `init-db`, then two shards of `backfill-players --shard i/2 --max-minutes 300` side by side (shard 0 with `--enrich 1400`), then `backfill-status`. See "One-year player backfill". |
 | `dota-restore.yml` | manual | Puts a `dota-backup-*` release (default: the newest) back into the `DOTA_DB_DSN` database: drops the `dota` schema and restores it in one transaction (a failed restore leaves the old schema); the next scan's `init-db` adds tables newer than the backup. Waits for a running scan (same concurrency group). |
 
 The scan schedule never overlaps HLTV's watch (`7 */2 * * *`, even hours). The jobs are kept
@@ -276,6 +284,7 @@ must never show up there.
 | `dotascan` | `dota-watch`, `dota-backup` | the scan failed twice (bot check on every backend, every series page failing after a layout change), ran out of time or could not start (including the `dota-data` branch being unreachable); or `dota-backup` found no successful scan for 8 hours |
 | `dotahealth` | `dota-watch` | `dota-collector check` found an error-level problem; the issue body is `health.md` |
 | `dotalive` | `dota-live-check` | a scheduled or manual live check failed (a push only fails the run) |
+| `dotabackfill` | `dota-backfill` | no shard of a backfill run succeeded (blocked by the bot check for the whole run, a setup step failed, or the database was unreachable) |
 | `dotabackup` | `dota-backup`, `dota-watch` | the daily backup could not be made or saved; in repo mode, the scan's database could not be saved to `dota-data` |
 
 The label and the kinds never match HLTV's (`scraper-alert`; `scan`, `health`, `live`, ...), so a
@@ -320,7 +329,7 @@ connection (in that one step only) and goes on. The setup:
 - makes it the owner of the `dota` schema, and of nothing else. It has no rights on any HLTV
   table and cannot create anything in `public`. The setup warns if `PUBLIC` grants would still
   let it reach a table outside `dota`;
-- caps it at 4 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
+- caps it at 8 connections, a 2-minute statement timeout and a 1-minute idle-in-transaction
   timeout, so a stuck Dota run can never hold locks or connections the HLTV scraper needs;
 - makes the HLTV user a member of the Dota role. That is what keeps HLTV's workflows working
   unchanged: its daily backup `pg_dump`s the whole database and its restore `pg_restore`s the
@@ -341,8 +350,9 @@ What sharing means for HLTV, all checked against a rehearsal with non-superuser 
   HLTV user. The next `dota-watch` run notices the login lost access, runs the setup again
   (which hands the schema back) and carries on; series scraped since that backup are fetched
   again as they come up.
-- **Load.** One connection, one series page at a time, at most 100 series pages per run, every
-  2 hours.
+- **Load.** The scan: one connection, one series page at a time, at most 100 series pages per
+  run, every 2 hours. While the one-year player backfill runs (`dota-backfill.yml`), two more
+  connections, each writing one series page about every 8 seconds; it stores no page HTML.
 
 `dota-backup.yml` and `dota-restore.yml` dump and restore only the `dota` schema, as the Dota
 login, so they never touch HLTV data.
@@ -353,6 +363,76 @@ To run the setup by hand (for example from your own computer):
 ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m dota.db_setup
 ```
 
+## One-year player backfill
+
+**What.** `dota-collector backfill-players` stores every series of the last `--days` (365) for
+every active player, so the grader has a year of per-game lines (kills, deaths, assists, heroes,
+and OpenDota lanes) for each player on the board. The scan only stores what /results shows from
+now on, and its own history walk (`dota/history.py`) only indexes six months of result dates.
+
+- **Active players:** a DLTV slug, and a stored series that started or ended in the last
+  `--active-days` (60), or a name on the latest PrizePicks Dota board (`prizepicks_board_v1`)
+  that matches exactly one stored player's nickname (NFKC + casefold, as the grader matches).
+  A board name without a stored player, or with two, is skipped: slugs are never guessed.
+  Board players are walked first, then the most recently active.
+- **Walk:** each player's DLTV match history (`dltv.org/players/<slug>/matches?page=N`, 30
+  series a page, newest first) from its checkpoint until a series older than the cutoff or the
+  last page. Upcoming rows are skipped. After every page its series go into `backfill_queue`
+  and only then does `player_backfill.next_page` move, so a run can stop anywhere. A player
+  completed more than `--refresh-after` (7) days ago is topped up from page 1 and stops at the
+  first series it already has that is older than 2 days. A longer `--days` reopens a completed
+  player where it stopped.
+- **Drain:** after each player, the queued series of this shard, newest first, through the same
+  path as `update` (series page, `parse_series`, `save_series`, `scrape_status`), without
+  keeping the page HTML (a year of pages would bloat a database shared with HLTV). A series
+  already stored finished with a game is marked done without a request; one that is not
+  finished yet (live) is retried by a later run; each is tried once per run and given up after
+  4 attempts (`last_error` kept).
+- **Bot check:** the browser is closed and a fresh one starts after 90 s, then 180 s, ... up to
+  10 minutes, for as long as the time budget allows. The check is never solved. A run blocked
+  from start to end exits 2.
+- **Shards and budget:** `--shard i/n` splits players and queued series by a stable hash of the
+  id; each shard uses one browser and one database connection. `--max-minutes` (300) is the
+  budget of the whole command; `--max-players` / `--max-series` cap a (test) run.
+- **OpenDota:** `--enrich N` (default 0) then fetches OpenDota data for the stored games, at most
+  N requests per UTC day for all backfill runs together (`backfill_opendota_day`), paced like
+  `enrich` and stopped by a long Retry-After. The free tier allows about 2000 requests a day and
+  each `dota-watch` scan uses up to 40 (480 a day), so the workflow passes 1400, in shard 0 only.
+  Expect the OpenDota part to take more days than the DLTV part: a year is roughly 2-3 games per
+  series.
+
+**How long.** Measured 2026-12-03 (local run, Scrapling): about 7.5 s per history page and 8 s
+per series page; one year was 3-4 history pages per player (one tier-1 player: 115 series,
+another 70). Players of one team share their series. For 100 active players (about 20 teams)
+expect roughly 350 history pages and 1,100-1,500 series pages, about 3-4 hours of browser
+time; 500 players (100 teams) about 1,750 pages and 5,000-6,000 series, about 15 hours, i.e.
+two shards for two to three 5-hour runs, more when DLTV's bot check forces cool-downs. Once
+complete, a run only tops players up and takes a few minutes plus its OpenDota share.
+
+**Start and watch it.**
+
+```bash
+dota-collector backfill-players --max-players 2 --max-series 10 --max-minutes 10   # a small try
+dota-collector backfill-players --shard 0/2 & dota-collector backfill-players --shard 1/2
+dota-collector backfill-status
+```
+
+On GitHub, `dota-backfill.yml` runs it: manually (Actions, dota-backfill, Run workflow), every
+6 hours, restarted by `dota-catch-up` when its newest run is older than 6 hours, and on a push
+to a `claude/dota-backfill*` branch. Each shard logs one line per page and series and a summary;
+the final job prints `backfill-status` and opens the `dotabackfill` alert only when no shard
+succeeded. `check` warns (`backfill_stalled`) when queued series wait and none was done for
+48 hours. `python -m dota.db_setup` allows the Dota login 8 connections: the two shards, the
+scan, the props snapshot, the projections, a backup, a restore and a manual run.
+
+A run fails (and counts toward the alert) when DLTV's bot check stopped it before any progress,
+or when the history pages of all (or most) walked players failed to parse. A player whose
+history page is DLTV's empty match list (a debutant) is complete, not an error. `dota-restore`
+holds an advisory lock while it replaces the schema; a backfill run checks it before every page
+and series and stops cleanly (`stopped: restore`), the next run goes on. Backfilled series never
+overwrite a player's current nickname, team or role: `players.identity_at` keeps the time of
+the series (or roster) that set them, and only a newer one changes them.
+
 ## Database layout (schema `dota`)
 
 | Table | Key | What |
@@ -360,7 +440,7 @@ ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m 
 | `listed_matches` | series_id | Every row seen on /matches and /results. Columns: status (`upcoming`/`live`/`finished`, never goes backwards), `scheduled_at` (planned start), `ended_at` (end time from results), score, format, stage, `live_map`. |
 | `series` | series_id | Series page: status, best_of, teams, score, event (id, slug, name, tier, stage, group), `started_at`, `ended_at`. |
 | `series_players` | series_id, slot | Series lineups (role 1-5, stand-in). |
-| `games` | map_id | One row per finished game. Aborted or remade games are left out. Columns: number, Valve `steam_match_id`, radiant/dire/winner team ids, kills, duration, first blood, MVP. |
+| `games` | map_id | One row per finished game. Aborted or remade games are left out. Columns: number, Valve `steam_match_id`, radiant/dire/winner team ids, kills, duration, first blood, MVP, and the 10-minute `radiant_gold_lead_10` / `radiant_kills_10` / `dire_kills_10` (see "Early game at 10:00"). |
 | `game_players` | map_id, slot | Per-player line: hero, K/D/A, net worth, LH/DN, GPM/XPM, damage, heal, KP%, items, backpack, neutral item, scepter, shard. |
 | `draft` | map_id, pick_order | Picks and bans in order: side, team, hero. |
 | `odds` | series_id, platform_id, market_code | Bookmaker odds DLTV shows. |
@@ -368,7 +448,8 @@ ADMIN_DSN="<the HLTV connection>" DOTA_DB_DSN="<the Dota connection>" python -m 
 | `rankings` | ranked_on, rank | Weekly DLTV ranking. |
 | `scrape_status` | series_id | Attempts, last error, last success. |
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
-| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
+| `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, `backfill_summary`, `backfill_run_shard_<i>`, `backfill_opendota_day`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
+| `player_backfill`, `backfill_queue` | player_id; series_id | The one-year player backfill: each player's history cursor, and the series it found (see "One-year player backfill"). |
 | `game_meta`, `game_player_lanes`, `opendota_status` | map_id; map_id, account_id; steam_match_id | OpenDota data per game, see Model data. |
 | `series_lineup_snapshots`, `odds_snapshots`, `prop_line_snapshots` | see Model data | Append-only history of lineups, odds and PrizePicks lines. |
 
@@ -437,6 +518,82 @@ JOIN game_meta m ON m.map_id = sl.map_id
 WHERE sl.lane_role = 1 AND m.od_parsed;
 ```
 
+### Early game at 10:00 (from DLTV, no OpenDota): `games.radiant_gold_lead_10`, `radiant_kills_10`, `dire_kills_10`
+
+Every game gets an early-game signal from the DLTV match page itself, so it does not wait for
+OpenDota (or for OpenDota to parse the replay). The page's `series_item.maps[].map_charts` holds
+two charts keyed by the **game clock** (`"m:ss"`, keys not in order; the `map-finished` module has
+the same points as `gold_labels` / `gold_values` / `kills_radiant` / `kills_dire` and is the
+fallback). `dltv.early_game` turns them into:
+
+- `radiant_gold_lead_10` (int, gold): radiant net worth minus dire net worth at the **last chart
+  point at or before 10:00**. **Positive = radiant ahead**, negative = dire ahead; same scale as
+  OpenDota's `radiant_gold_adv` (not normalized). To get a team's lead, flip the sign when the team
+  is `dire_team_id`.
+- `radiant_kills_10`, `dire_kills_10` (int): kills by each side **up to the last chart point
+  between 9:00 and 10:00** (the same point as the gold lead), not an exact 10:00 count. The
+  `kills` chart values `{"r": n, "d": n}` are **kills in the interval since the previous point**
+  (not running totals: they go back to 0, and all of them add up to the final score), so these are
+  the sums over the points at or before 10:00. The `0:00` point holds kills before the horn.
+  Two things make them **undercount, never overcount**, against OpenDota's kills at or before
+  600 s: kills after that last point (e.g. 9:11) up to 10:00 are not in it, and DLTV's kill
+  points lag the game by about 10-25 s (a kill at 9:40-9:58 shows up in the point at 10:09-10:24).
+  Expect 0-2 fewer per side; graders should read them as "kills by about 9-10 minutes".
+- All three are NULL unless the last point at or before 10:00 is at **9:00 or later** (a game
+  shorter than 9 minutes, a chart with a gap such as 8:25 -> 10:03, a chart DLTV never filled, or
+  labels that are not clock times). The same rule for kills keeps them "up to 10:00": with a gap,
+  the kills of the gap would only show up in the point after 10:00.
+
+The points are about a minute apart and do not fall on 10:00 exactly, so the value is the lead at
+9:00-10:00, not at 10:00 to the second.
+
+**Checked against OpenDota (2026-12-03)**, 12 games: the 6 of the two fixture pages
+(`tests/fixtures/dota/match_finished*.html`) and 6 of four series finished that day
+(429133, 429172, 429173, 429175), each against `https://api.opendota.com/api/matches/<steam_match_id>`:
+
+- Sign: of the chart points where OpenDota's interpolated `radiant_gold_adv` is beyond +-1000,
+  503 of 521 have the same sign; the best time shift between the two curves is 0 s (mean absolute
+  difference over the first 25 minutes 574 gold, against 590 / 592 shifted by -15 / +15 s and
+  770 / 784 by -60 / +60 s), so the labels are the game clock.
+- `radiant_gold_lead_10` vs OpenDota `radiant_gold_adv[10]` (11 games with a value): same sign in
+  10 of 11, median absolute difference 431 gold, Pearson r 0.95 (e.g. 9113504055: -3894 vs -3332;
+  9114793831: 3391 vs 4062). The one sign miss (9113302630: +974 at 9:33 vs -305) is a spike in
+  DLTV's live feed: its points at 9:10 and 10:33 are -442 and -257.
+- Kills: the values go back to 0 between points, so they are not running totals; summed over the
+  whole game they give the final score (16 games of the six series: exact in 8, one side off by 1
+  in 7, by 3 in one - DLTV's feed sometimes counts a kill twice). Summed to 10:00 they match
+  OpenDota's `kills_log` (kills at or before 600 s) exactly for both sides in 5 of 11 games and
+  are within 1 per side in 5 more (one game: radiant +2, dire -1).
+- A second check on 5 more games (series 429174, 429170, 429164), stored value vs OpenDota kills
+  at or before 600 s: 9114865220 6/7 = 6/7, 9114529527 0/1 = 0/1, 9114793790 4/3 vs 5/4,
+  9114258304 6/7 vs 6/9 (dire -2), 9114444607 4/3 vs 6/3 (radiant -2: last point 9:11, two kills
+  at 9:11-10:00). In 9114793790 and 9114258304 the point at 9:58 / 9:54 adds 0 kills while
+  OpenDota has kills at 9:40-9:58 that DLTV only records at 10:09-10:24, so the shortfall comes
+  from both the window ending before 10:00 and the feed's lag. Gold on the same games: sign agrees
+  (9114444607 +1788 at 9:11 vs `radiant_gold_adv[9]` +2181 / `[10]` +2556; 9114865220 -2169 vs
+  -1974).
+- One fixture game (9113404637) has no point between 8:25 and 10:03, so all three are NULL.
+
+New pages store the three columns with the series. Games stored before the columns were added are
+NULL until `dota-collector early-refill [--limit N]` re-parses their archived page from `raw_pages`
+(no network; `--limit` counts pages, newest first). A page it has parsed (or failed to parse) is
+marked in `raw_pages.early_checked_at` and not parsed again until it is re-archived, so pages whose
+games have no 10-minute data are reported as `skipped` instead of using up `--limit` on every run.
+Its summary also says how many games **could
+not be refilled because no archived page is left** (`raw_pages` keeps 30 days); getting those pages
+again is left to the collector's normal refetch paths. `check` warns (`early_game_missing`) while
+finished games of the last 365 days that have a `steam_match_id` lack `radiant_gold_lead_10`.
+
+```sql
+-- 10-minute gold lead and kills from each team's point of view
+SELECT g.map_id, t.team_id,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.radiant_gold_lead_10 ELSE -g.radiant_gold_lead_10 END AS gold_lead_10,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.radiant_kills_10 ELSE g.dire_kills_10 END AS kills_10,
+       CASE WHEN t.team_id = g.radiant_team_id THEN g.dire_kills_10 ELSE g.radiant_kills_10 END AS deaths_10
+FROM games g CROSS JOIN LATERAL (VALUES (g.radiant_team_id), (g.dire_team_id)) t(team_id)
+WHERE g.radiant_gold_lead_10 IS NOT NULL;
+```
+
 ### First-seen times
 
 `series.first_seen_at`, `games.first_seen_at` and `game_players.first_seen_at` are set when the
@@ -461,6 +618,18 @@ NULL (unknown); nothing is back-filled with a made-up time.
   changed: `pp_player_id`, `player_name`, `stat_type`, `period` (PrizePicks' duration, e.g.
   "Maps 1-2"), `game_id` and the projection's `raw` JSON. A failure there (or a table `init-db`
   has not created yet) is printed and never fails the board snapshot.
+
+
+**OpenDota API key (optional).** With the repository secret `OPENDOTA_API_KEY` set, the scan's and
+the backfill's enrichment steps send it as `api_key` on requests to `https://api.opendota.com`
+only (never to another host or over plain HTTP); it is scrubbed from every logged and stored
+error, and each run's summary records `authenticated: true/false`. With the key (owner's go,
+2026-12-03): requests are paced 0.1 s apart (at most ~600 a minute, a fifth of the paid tier's
+3000), a scan enriches up to 300 games (`ENRICH_LIMIT_KEYED`) instead of 40, and the backfill's
+daily share is 20000 (`DAILY_KEYED`) instead of 1400. Every keyed request is paid, so
+`opendota.enrich` keeps a hard ceiling of 100000 requests per UTC month for all runs together
+(`MONTHLY_CAP_KEYED`, counted in `scraper_state` key `opendota_month`; about $10 a month at most):
+at the ceiling enrichment stops until the next month. Without the key nothing changes.
 
 ## Example queries
 

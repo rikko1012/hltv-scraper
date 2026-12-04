@@ -10,7 +10,7 @@ import psycopg2
 import pytest
 from psycopg2.extensions import make_dsn, parse_dsn
 
-from dota.db_setup import SetupError, setup
+from dota.db_setup import CONNECTION_LIMIT, SetupError, setup
 from dota.store import DotaStore
 from test_dota_store import make_series
 
@@ -84,7 +84,7 @@ def test_dota_login_owns_its_schema_and_nothing_else(shared):
         cur.execute("SHOW statement_timeout")
         assert cur.fetchone()[0] == "2min"
         cur.execute("SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user")
-        assert cur.fetchone()[0] == 4
+        assert cur.fetchone()[0] == CONNECTION_LIMIT == 10
     con.close()
 
     # the HLTV user still reads everything (its whole-database backup and restore)
@@ -149,7 +149,7 @@ def test_hltv_readers_can_read_dota_tables_and_nothing_more(shared):
         assert cur.fetchone()[0] == 20
         # the model-data tables (OpenDota lanes, snapshots) and the first-seen columns too
         for table in ("game_meta", "game_player_lanes", "opendota_status", "series_lineup_snapshots",
-                      "prop_line_snapshots", "odds_snapshots"):
+                      "prop_line_snapshots", "odds_snapshots", "player_backfill", "backfill_queue"):
             cur.execute(f"SELECT count(*) FROM {shared['schema']}.{table}")
         cur.execute(f"SELECT count(first_seen_at) FROM {shared['schema']}.game_players")
         assert cur.fetchone()[0] == 20

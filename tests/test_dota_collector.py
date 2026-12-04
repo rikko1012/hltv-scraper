@@ -656,3 +656,27 @@ def test_cli_rejects_reserved_schema(schema, capsys):
     assert e.value.code == 2
     with pytest.raises(SystemExit):
         collector.main(["init-db", "--schema", schema])
+
+
+@pytest.fixture(autouse=True)
+def no_real_opendota_key(monkeypatch):
+    """A key in the developer's environment never changes these tests."""
+    monkeypatch.delenv("OPENDOTA_API_KEY", raising=False)
+
+
+@pytest.mark.parametrize("keyed", [False, True])
+def test_scan_enrichment_rises_only_with_the_api_key(monkeypatch, keyed):
+    class EnrichingStore(ListingStore):
+        def opendota_due(self, limit=None):
+            return []
+
+    if keyed:
+        monkeypatch.setenv("OPENDOTA_API_KEY", "k")
+    seen = []
+    monkeypatch.setattr(collector, "_enrich_step",
+                        lambda st, limit, seconds, client=None: seen.append(limit) or {"requests": 0})
+    store = EnrichingStore({S1, S2})
+    collector.update(store, factory_for(site(), []), pages=1, ranking_every_hours=0, retries=0,
+                     retry_wait=0, now=datetime(2026, 12, 1, 20, 0, tzinfo=UTC), sleep=lambda s: None,
+                     enrich_limit=40)
+    assert seen == [collector.ENRICH_LIMIT_KEYED if keyed else 40]

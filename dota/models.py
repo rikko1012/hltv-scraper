@@ -133,6 +133,14 @@ class Game:
     mvp_player_id: int | None = None
     players: tuple[GamePlayer, ...] = ()
     draft: tuple[DraftAction, ...] = ()
+    # Early game from DLTV's per-game charts (see COLLECTOR.md, "Early game at 10:00"): radiant net
+    # worth minus dire net worth (positive = radiant ahead) at the last chart point at or before
+    # 10:00 of the game clock, and each side's kills up to that same point (9:00-10:00; DLTV's kill
+    # points also lag ~10-25 s, so 0-2 fewer per side than at 10:00 exactly). None when the chart
+    # has no point between 9:00 and 10:00.
+    radiant_gold_lead_10: int | None = None
+    radiant_kills_10: int | None = None
+    dire_kills_10: int | None = None
 
 
 @dataclass(frozen=True)
@@ -207,3 +215,33 @@ class Heroes:
 
     by_dltv_id: dict[int, str] = field(default_factory=dict)
     by_steam_id: dict[int, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PlayerMatch:
+    """One row of a player's match history (dltv.org/players/<slug>/matches): a series he played.
+
+    ``started_at`` is the series START (UTC). The page lists the player's team first, so
+    team1/team2 are not the series page's order; the series page decides everything else."""
+
+    series_id: int
+    url: str
+    started_at: datetime | None
+    team1: str = ""
+    team2: str = ""
+    event: str = ""
+
+
+@dataclass(frozen=True)
+class PlayerMatchesPage:
+    """One page of a player's match history, newest first (about 30 rows)."""
+
+    slug: str
+    page: int
+    rows: tuple[PlayerMatch, ...]
+    next_page: int | None = None     # None on the last page
+    last_page: int | None = None     # highest page number the pagination shows
+
+    @property
+    def has_next(self) -> bool:
+        return self.next_page is not None

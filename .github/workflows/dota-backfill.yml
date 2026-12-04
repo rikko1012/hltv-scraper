@@ -1,0 +1,134 @@
+# One-year player backfill for the Dota collector (dota/backfill.py, see dota/COLLECTOR.md,
+# "One-year player backfill"): every series of the last year for every active player, so the
+# grader has a year of per-game lines for each player on the board.
+#
+# Four shards run side by side (`backfill-players --shard i/4`, each on its own runner), each with
+# one browser and one database connection (the Dota login allows 10), for up to 300 minutes.
+# Everything is resumable: the next run (cron every 6 h, restarted by dota-catch-up when GitHub
+# drops the schedule) goes on where this one stopped. Once the backfill is complete a run only tops
+# up and takes about a minute, plus shard 0's OpenDota share: 1400 requests per UTC day without
+# the OPENDOTA_API_KEY secret (free tier); with it 20000 a day at 0.1 s pacing, bounded by a hard
+# ceiling of 100000 paid requests per month for all Dota runs (dota/opendota.py).
+#
+# Needs the repository secret DOTA_DB_DSN (an external database; repo mode keeps its data on a
+# branch that two parallel shards could not share). Never uses the HLTV database. Problems open a
+# "dotabackfill" alert (dota/alert.sh) only when no shard of a run succeeded.
+name: dota-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Walk each active player's history this many days back"
+        default: "365"
+      shards:
+        description: "Parallel shards (1, 2 or 4)"
+        default: "4"
+      max_minutes:
+        description: "Time budget per shard, minutes (at most 300)"
+        default: "300"
+  push:
+    branches: ["claude/dota-backfill**"]
+  schedule:
+    - cron: "41 */6 * * *"
+
+concurrency:
+  group: dota-backfill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write  # alerts
+
+env:
+  DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
+  GH_TOKEN: ${{ github.token }}
+  SHARDS: ${{ inputs.shards == '1' && 1 || inputs.shards == '2' && 2 || 4 }}
+  RUN_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # above the sum of the step budgets (setup ~15, init-db 5, backfill 305), so a slow run fails
+    # its step instead of the whole job being cancelled
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards == '1' && '[0]' || inputs.shards == '2' && '[0, 1]' || '[0, 1, 2, 3]') }}
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$DOTA_DB_DSN" ]; then
+            echo "::error::the repository secret DOTA_DB_DSN is not set: the backfill needs the external Dota database"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install .
+
+      - name: Browser (Scrapling)
+        # as in dota-watch: apt mirrors sometimes fail for a few minutes, so retry
+        continue-on-error: true
+        run: |
+          pip install -q "scrapling[fetchers]"
+          for i in 1 2 3; do
+            scrapling install && python -m patchright install chromium && exit 0
+            echo "scrapling install failed (attempt $i), retrying in 60 s"
+            sleep 60
+          done
+          echo "::warning::Scrapling could not be installed - the backfill falls back to Camoufox"
+          exit 1
+
+      - name: Browser (Camoufox, fallback)
+        continue-on-error: true
+        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
+
+      - name: Create or update the tables
+        timeout-minutes: 5
+        run: dota-collector init-db
+
+      - name: Backfill
+        id: backfill
+        timeout-minutes: 305
+        env:
+          SHARD: ${{ matrix.shard }}
+          OPENDOTA_API_KEY: ${{ secrets.OPENDOTA_API_KEY }}  # optional; only sent to api.opendota.com
+          DAYS: ${{ inputs.days }}
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+        run: |
+          set -euo pipefail
+          days="${DAYS:-365}"; minutes="${MAX_MINUTES:-300}"
+          case "$days" in ''|*[!0-9]*) echo "::error::days must be a whole number"; exit 1 ;; esac
+          case "$minutes" in ''|*[!0-9]*) echo "::error::max_minutes must be a whole number"; exit 1 ;; esac
+          [ "$minutes" -le 300 ] || minutes=300  # the step's own timeout is 305
+          # OpenDota in shard 0 only: a per-day cap for all backfill runs together
+          enrich=0; [ "$SHARD" = 0 ] && enrich=1400
+          dota-collector backfill-players --browser auto --shard "$SHARD/$SHARDS" --days "$days" \
+            --max-minutes "$minutes" --enrich "$enrich" --run-tag "$RUN_TAG"
+
+  report:
+    needs: backfill
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Backfill status
+        id: status
+        # exit 1 when no shard of this run recorded success (or the database is unreachable)
+        run: dota-collector backfill-status --run-tag "$RUN_TAG" --shards "$SHARDS"
+      - name: Alert when every shard failed
+        if: always() && needs.backfill.result == 'failure' && steps.status.outcome == 'failure'
+        run: |
+          echo "No shard of the one-year Dota player backfill succeeded: DLTV's bot check may have blocked every browser for the whole run, a setup step failed, or the database was unreachable. See the run log; the next run (every 6 h) goes on where the last one stopped." > body.md
+          bash dota/alert.sh open dotabackfill "Dota collector: player backfill failed" body.md
+      - name: Close the backfill alert
+        if: always() && steps.status.outcome == 'success'
+        run: bash dota/alert.sh close dotabackfill
