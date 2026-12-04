@@ -326,7 +326,7 @@ def test_a_deleted_series_page_fails_alone_and_the_scan_goes_on():
     assert not summary.get("blocked")
     assert summary["scraped"] == 1 and list(summary["failed"]) == [S1]
     assert "HTTP 404" in summary["failed"][S1] and "PageGone" in summary["failed"][S1]
-    assert store.failures == {S1: 1}
+    assert store.failures == {S1: 5}  # given up at once (max_attempts), looked at again daily
     assert sum(f.requested.count(S1_URL) for f in inners) == 1  # no retry of a 404
     assert slept == []  # no backoff, no browser cool-down
     assert collector.cycle_ok(summary)
