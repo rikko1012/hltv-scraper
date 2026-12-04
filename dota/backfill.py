@@ -389,16 +389,16 @@ def walk_player(store, session: Session, player, cutoff: date, now: datetime, st
                 cur.execute(store._q("""
                     UPDATE {s}.player_backfill SET slug = %s, pages = pages + 1,
                         series_found = series_found + %s, last_error = NULL,
-                        updated_at = CASE WHEN %s THEN now() ELSE updated_at END
+                        updated_at = CASE WHEN %s THEN %s ELSE updated_at END
                     WHERE player_id = %s
-                """), (slug, new, done, pid))
+                """), (slug, new, done, now, pid))
             else:
                 cur.execute(store._q("""
                     UPDATE {s}.player_backfill SET slug = %s, cutoff = %s, next_page = %s,
                         pages = pages + 1, complete = %s, series_found = series_found + %s,
-                        last_error = NULL, updated_at = now()
+                        last_error = NULL, updated_at = %s
                     WHERE player_id = %s
-                """), (slug, cutoff, page if done or not got.next_page else got.next_page, done, new, pid))
+                """), (slug, cutoff, page if done or not got.next_page else got.next_page, done, new, now, pid))
         stats.queued += new
         log.info("player %s page %d%s: %d rows, %d in range, %d newly queued%s", slug, page,
                  f"/{got.last_page}" if got.last_page else "", len(got.rows), len(keep), new,
