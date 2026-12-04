@@ -321,3 +321,46 @@ def test_auto_wraps_every_backend_it_moves_to(monkeypatch):
         with pytest.raises(PageNotFound):
             f.get("https://dltv.org/matches/1/x")
     assert len(made) == 1 and made[0]._dltv_fast_404 and slept == []
+
+
+class _Driver:
+    def __init__(self, status, html, title="DLTV"):
+        self.status, self.page_source, self.title = status, html, title
+
+    def get(self, url):
+        pass
+
+    def execute_script(self, script):
+        assert "responseStatus" in script
+        if isinstance(self.status, Exception):
+            raise self.status
+        return self.status
+
+
+@pytest.mark.parametrize("status,expect", [(404, "gone"), (200, "page"), (None, "page"),
+                                           (RuntimeError("no API"), "page")])
+def test_selenium_backends_read_the_page_status(monkeypatch, status, expect):
+    pytest.importorskip("selenium")
+    from dota.hltv_bridge import PageNotFound, _fast_404
+
+    monkeypatch.setattr(browser.time, "sleep", lambda s: None)
+    f = browser.SeleniumFirefoxFetcher(BrowserOptions(backend="selenium-firefox", delay=(0, 0)))
+    f._driver = _Driver(status, PAGE)
+    fetcher = DltvFetcher(_fast_404(f), retry_wait=0)
+    if expect == "gone":
+        with pytest.raises(PageNotFound):
+            fetcher.get("https://dltv.org/matches/1/x")
+    else:  # unknown status: exactly as before
+        assert fetcher.get("https://dltv.org/results") == PAGE
+
+
+def test_selenium_404_behind_a_challenge_title_is_page_not_found(monkeypatch):
+    """uc's own wait gives up on a challenge-looking title; a 404 status still wins."""
+    pytest.importorskip("selenium")
+    from dota.hltv_bridge import PageNotFound, _fast_404
+
+    monkeypatch.setattr(browser.time, "sleep", lambda s: None)
+    f = browser.SeleniumFirefoxFetcher(BrowserOptions(backend="selenium-firefox", delay=(0, 0), timeout=0.01))
+    f._driver = _Driver(404, GATE, title="Just a moment...")
+    with pytest.raises(PageNotFound):
+        DltvFetcher(_fast_404(f), retry_wait=0).get("https://dltv.org/matches/1/x")

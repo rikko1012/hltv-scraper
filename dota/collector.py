@@ -456,9 +456,18 @@ def _set_state(store, key: str, value: str) -> None:
         set_state(key, value)
 
 
+NOT_FOUND_TOLERATED = 3  # deleted-but-listed pages a cycle may hit with nothing scraped and stay OK
+
+
 def _real_failures(summary: dict) -> set:
-    """Failed series other than pages DLTV answered 404 for (deleted but still listed)."""
-    return set(summary.get("failed") or ()) - set(summary.get("not_found") or ())
+    """Failed series other than pages DLTV answered 404 for (deleted but still listed). More than
+    NOT_FOUND_TOLERATED 404s in a cycle that scraped nothing is not a few deleted matches any
+    more (a URL scheme change, or DLTV down behind 404s): then they all count, and the cycle fails
+    and alerts like any other cycle whose every series page failed."""
+    failed, gone = set(summary.get("failed") or ()), set(summary.get("not_found") or ())
+    if len(gone) > NOT_FOUND_TOLERATED and not summary.get("scraped"):
+        return failed
+    return failed - gone
 
 
 def cycle_ok(summary: dict) -> bool:

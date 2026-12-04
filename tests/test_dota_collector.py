@@ -339,6 +339,12 @@ def test_a_cycle_whose_only_failures_are_deleted_pages_is_still_ok():
                                    "not_found": [S2], "scraped": 0})
     from dota.hltv_bridge import DltvFetcher
 
+    many = list(range(1, collector.NOT_FOUND_TOLERATED + 2))  # every due page 404: an outage, not deletions
+    assert not collector.cycle_ok({"blocked": None, "failed": dict.fromkeys(many, "PageNotFound"),
+                                   "not_found": many, "scraped": 0})
+    assert collector.cycle_ok({"blocked": None, "failed": dict.fromkeys(many, "PageNotFound"),
+                               "not_found": many, "scraped": 1})
+
     store = ListingStore({S1})
     summary = collector.update(store, lambda: DltvFetcher(DeletedPageInner(site()), retry_wait=0),
                                retries=2, retry_wait=0, sleep=lambda s: None)

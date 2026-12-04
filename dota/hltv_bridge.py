@@ -22,6 +22,7 @@ from hltv_scraper.browser import (  # noqa: F401  (re-exported for the collector
     BrowserOptions,
     CamoufoxFetcher,
     FallbackFetcher,
+    _SeleniumFetcher,
     make_fetcher,
 )
 
@@ -53,13 +54,16 @@ def _not_found(error: BaseException, url: str) -> PageNotFound | None:
 def _fast_404(fetcher):
     """Make a backend's own page load (``_get``) raise PageNotFound on a 404, so HLTV's
     _BaseFetcher.get does not reload a deleted page ``challenge_retries`` times (5 + 10 s of
-    sleep) as if it were a Cloudflare challenge. Camoufox never looks at the HTTP status: the
-    main-frame response is recorded here, and a 404 is PageNotFound too. Works on the instance
+    sleep) as if it were a Cloudflare challenge. Camoufox and the Selenium backends (uc,
+    selenium-firefox) never look at the HTTP status: Camoufox's main-frame response is recorded
+    here and the Selenium driver is asked for the navigation status, so a 404 is PageNotFound
+    there too. Works on the instance
     only; hltv_scraper is not modified. Anything without ``_get`` (a test fake) is left alone."""
     load = getattr(fetcher, "_get", None)
     if load is None or getattr(fetcher, "_dltv_fast_404", False):
         return fetcher
     camoufox = isinstance(fetcher, CamoufoxFetcher)
+    selenium = isinstance(fetcher, _SeleniumFetcher)
 
     def _get(url: str, wait_for: str | None = None) -> str:
         if camoufox:
@@ -69,16 +73,35 @@ def _fast_404(fetcher):
             html = load(url, wait_for)
         except BlockedError as e:
             gone = _not_found(e, url)
+            if gone is None and selenium and _selenium_status(fetcher) == 404:
+                gone = PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
             if gone is not None:
                 raise gone from None
             raise
-        if camoufox and getattr(fetcher, "_dltv_status", None) == 404:
+        status = (getattr(fetcher, "_dltv_status", None) if camoufox
+                  else _selenium_status(fetcher) if selenium else None)
+        if status == 404:
             raise PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
         return html
 
     fetcher._get = _get
     fetcher._dltv_fast_404 = True
     return fetcher
+
+
+_NAVIGATION_STATUS = ("var e = performance.getEntriesByType('navigation')[0];"
+                      " return e ? e.responseStatus : null;")
+
+
+def _selenium_status(fetcher) -> int | None:
+    """The current page's HTTP status from the browser's navigation timing (Chrome 109+,
+    Firefox 117+); None when unknown, and then a 404 is handled as before."""
+    try:
+        status = fetcher._driver.execute_script(_NAVIGATION_STATUS)
+    except Exception as e:
+        log.debug("cannot read the page status: %s", e)
+        return None
+    return status if isinstance(status, int) and status > 0 else None
 
 
 def _watch_status(fetcher) -> None:
