@@ -136,3 +136,43 @@ def test_browser_args_round_trip(tmp_path):
     assert opts.backend == "scrapling" and not opts.headless
     assert opts.delay == (0.0, 1.0) and opts.timeout == 10.0
     assert opts.proxies == ["1.2.3.4:8080"] and opts.flaresolverr_url == "http://fs:8191/v1"
+
+
+NOT_FOUND = "<html><head><title>404 - Page not found</title></head><body>Not found</body></html>"
+
+
+def test_a_removed_page_is_page_gone_not_a_block(fake_backends, monkeypatch):
+    """2026-12-04: DLTV removed an open qualifier's series pages; the 404 was read as a bot
+    check, every backend was tried and the whole scan ended as blocked."""
+    from dota.hltv_bridge import PageGone
+
+    def missing(self, url, wait_for=None):
+        FakeBackend.log.append(("get", self.name))
+        raise browser.NotFoundError(f"HTTP 404 / Cloudflare challenge for {url}", NOT_FOUND)
+
+    monkeypatch.setattr(FakeBackend, "get", missing)
+    with DltvFallbackFetcher(BrowserOptions(backend="auto")) as f:
+        with pytest.raises(PageGone, match="HTTP 404"):
+            f.get("https://dltv.org/matches/429255/x")
+        assert f.name == "scrapling"  # the backend is fine: it was not switched
+    assert [e for e in FakeBackend.log if e[0] == "start"] == [("start", "scrapling")]
+    with pytest.raises(PageGone):
+        DltvFetcher(FakeBackend(BrowserOptions(backend="scrapling"))).get("https://dltv.org/matches/1/x")
+
+
+def test_a_404_that_shows_the_gate_is_still_a_block(fake_backends, monkeypatch):
+    def gated(self, url, wait_for=None):
+        raise browser.NotFoundError(f"HTTP 404 / Cloudflare challenge for {url}", GATE)
+
+    monkeypatch.setattr(FakeBackend, "get", gated)
+    with DltvFallbackFetcher(BrowserOptions(backend="auto")) as f:
+        with pytest.raises(BlockedError, match="no browser backend could get through"):
+            f.get("https://dltv.org/matches/429255/x")
+    with pytest.raises(BlockedError):
+        DltvFetcher(FakeBackend(BrowserOptions(backend="scrapling"))).get("https://dltv.org/matches/1/x")
+
+
+def test_not_found_error_is_a_blocked_error_for_hltv():
+    """The HLTV scans catch BlockedError and must keep treating a 404 as before."""
+    e = browser.NotFoundError("HTTP 404 / Cloudflare challenge for u", NOT_FOUND)
+    assert isinstance(e, browser.BlockedError) and e.html == NOT_FOUND

@@ -22,7 +22,7 @@ from typing import Callable
 from urllib.parse import urljoin, urlparse
 
 from . import dltv
-from .hltv_bridge import BlockedError, add_browser_args, options_from_args
+from .hltv_bridge import BlockedError, PageGone, add_browser_args, options_from_args
 from .hltv_bridge import fetcher_factory as _bridge_factory
 from .models import BASE_URL, Heroes, ListedMatch, RankedTeam, Series
 from .store import (
@@ -204,7 +204,7 @@ def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock
             with lock:
                 _merge_heroes(heroes, html)
             return series, html
-        except BlockedError:
+        except (BlockedError, PageGone):  # PageGone: a removed page stays removed, no retry
             raise
         except Exception as e:
             if stop is not None and stop.is_set():
@@ -317,7 +317,13 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
                 if rollback:
                     rollback()
         message = f"{type(error).__name__}: {error}"
-        log.error("series %s (%s) failed: %s", sid, url, message)
+        if isinstance(error, PageGone):
+            # DLTV removed or renamed the page: this series fails (and uses up an attempt), the
+            # cycle goes on, and it does not count towards "every series page failed"
+            summary["gone"] = summary.get("gone", 0) + 1
+            log.warning("series %s (%s): %s", sid, url, message)
+        else:
+            log.error("series %s (%s) failed: %s", sid, url, message)
         summary["failed"][sid] = message
         store.mark_failure(sid, message)
     for t in threads:
@@ -351,7 +357,7 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
     now = now or datetime.now(timezone.utc)
     sleep = sleep or time.sleep
     summary: dict = {"listed": 0, "saved_listing": 0, "due": 0, "scraped": 0, "finished": 0,
-                     "failed": {}, "ranking": None, "blocked": None,
+                     "failed": {}, "gone": 0, "ranking": None, "blocked": None,
                      "stopped": False}
     heroes = Heroes()
     with fetcher_factory() as fetcher:
@@ -454,8 +460,11 @@ def _set_state(store, key: str, value: str) -> None:
 
 
 def cycle_ok(summary: dict) -> bool:
-    """Not blocked, and not a cycle whose every series page failed."""
-    return not summary.get("blocked") and not (summary.get("failed") and not summary.get("scraped"))
+    """Not blocked, and not a cycle whose every series page failed. Pages DLTV has removed
+    (HTTP 404, ``gone``) are not counted: they say nothing about the parser or a block."""
+    failed = summary.get("failed") or 0
+    broken = (failed if isinstance(failed, int) else len(failed)) - (summary.get("gone") or 0)
+    return not summary.get("blocked") and not (broken > 0 and not summary.get("scraped"))
 
 
 def _record_cycle(store, summary: dict) -> None:
@@ -507,6 +516,7 @@ def _summary_line(s: dict) -> str:
     od = s.get("opendota") or {}
     return (f"listed {s['listed']}, due {s['due']}, scraped {s['scraped']} "
             f"({s['finished']} finished), failed {len(s['failed'])}"
+            + (f" ({s['gone']} removed by DLTV)" if s.get("gone") else "")
             + (f", ranking {s['ranking']} teams" if s.get("ranking") else "")
             + (f", OpenDota {od['fetched']} games ({od['parsed']} parsed)" if "fetched" in od else "")
             + (", OpenDota failed" if "error" in od else ""))

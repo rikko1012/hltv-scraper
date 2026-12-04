@@ -4,7 +4,12 @@ DLTV is not behind Cloudflare but has its own bot gate ("Checking your browser..
 "Please confirm you are human"). The HLTV fetchers only recognise Cloudflare's titles, so they
 would hand the gate page back as if it were the real page. The wrappers here turn a gate page
 into a ``BlockedError``, which makes ``auto`` move on to the next backend exactly like a
-Cloudflare block does on HLTV. Nothing in ``hltv_scraper`` is modified.
+Cloudflare block does on HLTV.
+
+A page DLTV has removed (HTTP 404 with an ordinary "not found" page, no gate) is not a block:
+it is raised as ``PageGone`` so the collector fails that one series and goes on, instead of
+ending the whole cycle as blocked (2026-12-04: an open qualifier's series pages were removed
+between two scans).
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from hltv_scraper.browser import (  # noqa: F401  (re-exported for the collector
     BlockedError,
     BrowserOptions,
     FallbackFetcher,
+    NotFoundError,
     make_fetcher,
 )
 
@@ -46,6 +52,17 @@ def _is_gate(html: str) -> bool:
     return any(t in title for t in _GATE_TITLES) or 'id="challenge-data"' in lower
 
 
+class PageGone(Exception):
+    """DLTV answered HTTP 404 with a normal page (no bot check): the page no longer exists."""
+
+
+def _gone(error: BlockedError, url: str) -> PageGone | None:
+    """PageGone for a 404 whose body is not DLTV's gate; None for a real block."""
+    if isinstance(error, NotFoundError) and not _is_gate(error.html):
+        return PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
+    return None
+
+
 class DltvFetcher:
     """Wraps any HLTV fetcher; a DLTV gate page is retried ``retries`` times, then raises
     ``BlockedError`` instead of being returned as content."""
@@ -64,7 +81,13 @@ class DltvFetcher:
 
     def get(self, url: str, wait_for: str | None = None) -> str:
         for attempt in range(self.retries + 1):
-            html = self.inner.get(url, wait_for)
+            try:
+                html = self.inner.get(url, wait_for)
+            except BlockedError as e:
+                gone = _gone(e, url)
+                if gone is None:
+                    raise
+                raise gone from e
             if not _is_gate(html):
                 return html
             if attempt < self.retries:
@@ -90,6 +113,9 @@ class DltvFallbackFetcher(FallbackFetcher):
                     raise BlockedError(f"DLTV bot check on {url}")
                 return html
             except BlockedError as e:
+                gone = _gone(e, url)
+                if gone is not None:  # the page is missing, the backend is fine: keep it
+                    raise gone from e
                 log.warning("%s blocked on %s (%s) - switching backend", self.name, url, e)
                 self._advance()  # raises BlockedError once every backend has failed
 

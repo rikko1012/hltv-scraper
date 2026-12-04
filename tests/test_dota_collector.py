@@ -680,3 +680,49 @@ def test_scan_enrichment_rises_only_with_the_api_key(monkeypatch, keyed):
                      retry_wait=0, now=datetime(2026, 12, 1, 20, 0, tzinfo=UTC), sleep=lambda s: None,
                      enrich_limit=40)
     assert seen == [collector.ENRICH_LIMIT_KEYED if keyed else 40]
+
+
+class RemovedPageFetcher(FakeFetcher):
+    """DLTV answers 404 for one series page (removed between two scans)."""
+
+    def __init__(self, pages, gone):
+        super().__init__(pages)
+        self.gone = gone
+
+    def get(self, url, wait_for=None):
+        if any(f"/matches/{sid}/" in url for sid in self.gone):
+            from dota.hltv_bridge import PageGone
+            self.requested.append(url)
+            raise PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
+        return super().get(url, wait_for)
+
+
+def test_a_removed_series_page_fails_alone_and_the_cycle_goes_on():
+    """2026-12-04: the first due series page was a 404; the scan ended as blocked twice and
+    scraped nothing. The removed page uses an attempt, is not retried, and the rest is scraped."""
+    from dota.store import UPDATE_OK_STATE_KEY
+
+    store = ListingStore({S1, S2})
+    made = []
+
+    def make():
+        made.append(RemovedPageFetcher(site(), {S1}))
+        return made[-1]
+
+    summary = collector.update(store, make, ranking_every_hours=0, retries=2, retry_wait=0)
+    assert not summary["blocked"] and summary["scraped"] == 1 and summary["gone"] == 1
+    assert list(summary["failed"]) == [S1] and "HTTP 404" in summary["failed"][S1]
+    assert store.failures == {S1: 1}
+    assert sum(u == S1_URL for f in made for u in f.requested) == 1  # no retries, no cool-downs
+    assert UPDATE_OK_STATE_KEY in store.state and collector.cycle_ok(summary)
+    assert "1 removed by DLTV" in collector._summary_line(summary)
+
+
+def test_a_cycle_whose_only_failures_are_removed_pages_is_not_a_failed_cycle():
+    store = ListingStore({S1})
+    summary = collector.update(store, lambda: RemovedPageFetcher(site(), {S1}), ranking_every_hours=0,
+                               retries=0, retry_wait=0)
+    assert summary["scraped"] == 0 and summary["gone"] == 1 and collector.cycle_ok(summary)
+    # a page that fails for another reason still makes an all-failed cycle a failure
+    assert not collector.cycle_ok({"blocked": None, "failed": {1: "x", 2: "404"}, "gone": 1, "scraped": 0})
+    assert not collector.cycle_ok({"blocked": None, "failed": 2, "gone": 1, "scraped": 0})
