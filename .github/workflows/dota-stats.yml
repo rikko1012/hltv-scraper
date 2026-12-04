@@ -56,6 +56,14 @@ jobs:
           SELECT count(*) FILTER (WHERE q.done_at IS NOT NULL AND s.first_seen_at >= q.added_at) AS scraped_by_backfill,
                  count(*) FILTER (WHERE q.done_at IS NOT NULL AND (s.first_seen_at < q.added_at OR s.first_seen_at IS NULL)) AS already_stored_skipped
           FROM dota.backfill_queue q LEFT JOIN dota.series s USING (series_id);
+          \echo '== coverage of finished games, last 365 days'
+          SELECT count(*) AS games,
+                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM dota.game_meta m WHERE m.map_id = g.map_id)) AS with_opendota,
+                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM dota.game_player_lanes l WHERE l.map_id = g.map_id AND l.gold_10 IS NOT NULL)) AS with_lane_numbers,
+                 count(*) FILTER (WHERE g.radiant_gold_lead_10 IS NOT NULL) AS with_early_game,
+                 count(*) FILTER (WHERE (SELECT count(*) FROM dota.game_players p WHERE p.map_id = g.map_id) = 10) AS with_10_player_lines
+          FROM dota.games g JOIN dota.series s USING (series_id)
+          WHERE s.status = 'finished' AND s.started_at >= now() - interval '365 days';
           \echo '== totals'
           SELECT (SELECT count(*) FROM dota.series) AS series_all,
                  (SELECT count(*) FROM dota.series WHERE status='finished') AS series_finished,
