@@ -56,6 +56,73 @@ jobs:
           SELECT count(*) FILTER (WHERE q.done_at IS NOT NULL AND s.first_seen_at >= q.added_at) AS scraped_by_backfill,
                  count(*) FILTER (WHERE q.done_at IS NOT NULL AND (s.first_seen_at < q.added_at OR s.first_seen_at IS NULL)) AS already_stored_skipped
           FROM dota.backfill_queue q LEFT JOIN dota.series s USING (series_id);
+          SELECT now() AS t \gset
+          \echo '== reconciliation (one cutoff: the report time below; windows measured from it)'
+          SELECT :'t'::timestamptz AS report_at, (:'t'::timestamptz - interval '365 days') AS year_from,
+                 (:'t'::timestamptz - interval '60 days') AS active_from;
+          \echo '-- active players: the backfill definition (game lines OR lineups, series started OR ended in 60 days, with a DLTV slug) vs players with finished game lines in series started in 60 days'
+          WITH bf AS (
+            SELECT DISTINCT x.player_id FROM (
+              SELECT player_id, series_id FROM dota.game_players WHERE player_id IS NOT NULL
+              UNION SELECT player_id, series_id FROM dota.series_players WHERE player_id IS NOT NULL) x
+            JOIN dota.series s USING (series_id) JOIN dota.players p ON p.player_id = x.player_id
+            WHERE (s.ended_at >= :'t'::timestamptz - interval '60 days' OR s.started_at >= :'t'::timestamptz - interval '60 days')
+              AND p.slug IS NOT NULL AND p.slug <> ''),
+          gl AS (
+            SELECT DISTINCT gp.player_id FROM dota.game_players gp JOIN dota.series s USING (series_id)
+            WHERE gp.player_id IS NOT NULL AND s.status = 'finished'
+              AND s.started_at >= :'t'::timestamptz - interval '60 days')
+          SELECT (SELECT count(*) FROM bf) AS backfill_definition_without_board,
+                 (SELECT count(*) FROM gl) AS with_finished_game_lines,
+                 (SELECT count(*) FROM bf WHERE player_id NOT IN (SELECT player_id FROM gl)) AS only_in_backfill_definition,
+                 (SELECT count(*) FROM gl WHERE player_id NOT IN (SELECT player_id FROM bf)) AS only_with_game_lines;
+          WITH bf AS (
+            SELECT DISTINCT x.player_id FROM (
+              SELECT player_id, series_id FROM dota.game_players WHERE player_id IS NOT NULL
+              UNION SELECT player_id, series_id FROM dota.series_players WHERE player_id IS NOT NULL) x
+            JOIN dota.series s USING (series_id) JOIN dota.players p ON p.player_id = x.player_id
+            WHERE (s.ended_at >= :'t'::timestamptz - interval '60 days' OR s.started_at >= :'t'::timestamptz - interval '60 days')
+              AND p.slug IS NOT NULL AND p.slug <> ''),
+          gl AS (
+            SELECT DISTINCT gp.player_id FROM dota.game_players gp JOIN dota.series s USING (series_id)
+            WHERE gp.player_id IS NOT NULL AND s.status = 'finished'
+              AND s.started_at >= :'t'::timestamptz - interval '60 days')
+          SELECT p.player_id, p.nickname, p.slug IS NOT NULL AS has_slug,
+                 CASE WHEN p.player_id IN (SELECT player_id FROM bf) THEN 'backfill only' ELSE 'game lines only' END AS side,
+                 (SELECT string_agg(DISTINCT s.status || ' ' || s.started_at::date, ', ')
+                  FROM dota.series s WHERE s.series_id IN (SELECT series_id FROM dota.series_players sp WHERE sp.player_id = p.player_id
+                                                         UNION SELECT series_id FROM dota.game_players g2 WHERE g2.player_id = p.player_id)
+                    AND (s.ended_at >= :'t'::timestamptz - interval '60 days' OR s.started_at >= :'t'::timestamptz - interval '60 days')) AS recent_series
+          FROM dota.players p
+          WHERE p.player_id IN (SELECT player_id FROM bf EXCEPT SELECT player_id FROM gl
+                                UNION SELECT player_id FROM gl EXCEPT SELECT player_id FROM bf)
+          ORDER BY side, p.nickname LIMIT 40;
+          SELECT left(value, 160) AS last_backfill_summary FROM dota.scraper_state WHERE key = 'backfill_summary';
+          \echo '-- games of finished series started in the year: lane data and why it is missing'
+          SELECT count(*) AS games,
+                 count(*) FILTER (WHERE m.map_id IS NOT NULL) AS with_opendota_meta,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND g.steam_match_id IS NULL) AS missing_no_valve_match_id,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND g.steam_match_id IS NOT NULL AND o.steam_match_id IS NULL) AS missing_never_tried,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND o.state = 'missing') AS missing_opendota_404,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND o.state = 'unparsed') AS missing_not_parsed_yet,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND o.state = 'error') AS missing_error,
+                 count(*) FILTER (WHERE m.map_id IS NULL AND o.state NOT IN ('missing','unparsed','error')) AS missing_other_state
+          FROM dota.games g JOIN dota.series s USING (series_id)
+          LEFT JOIN dota.game_meta m ON m.map_id = g.map_id
+          LEFT JOIN dota.opendota_status o ON o.steam_match_id = g.steam_match_id
+          WHERE s.status = 'finished' AND s.started_at >= :'t'::timestamptz - interval '365 days';
+          \echo '-- the collector due count (all time, only games due now) vs the year window'
+          SELECT count(*) AS due_all_time_with_valve_id,
+                 count(*) FILTER (WHERE s.started_at >= :'t'::timestamptz - interval '365 days') AS of_which_in_year,
+                 count(*) FILTER (WHERE s.started_at < :'t'::timestamptz - interval '365 days' OR s.started_at IS NULL) AS of_which_older_or_undated
+          FROM dota.games g JOIN dota.series s USING (series_id)
+          LEFT JOIN dota.game_meta m ON m.map_id = g.map_id
+          WHERE g.steam_match_id IS NOT NULL AND m.map_id IS NULL;
+          \echo '-- early game in the year'
+          SELECT count(*) AS games, count(*) FILTER (WHERE radiant_gold_lead_10 IS NOT NULL) AS with_early_game,
+                 count(*) FILTER (WHERE radiant_gold_lead_10 IS NULL AND radiant_kills_10 IS NULL AND dire_kills_10 IS NULL) AS all_three_null
+          FROM dota.games g JOIN dota.series s USING (series_id)
+          WHERE s.status = 'finished' AND s.started_at >= :'t'::timestamptz - interval '365 days';
           \echo '== coverage of finished games, last 365 days'
           SELECT count(*) AS games,
                  count(*) FILTER (WHERE EXISTS (SELECT 1 FROM dota.game_meta m WHERE m.map_id = g.map_id)) AS with_opendota,
