@@ -626,14 +626,17 @@ class DotaStore:
             cur.execute(sql, params)
             return [(r[0], r[1]) for r in cur.fetchall()]
 
-    def mark_failure(self, series_id: int, error: str) -> None:
+    def mark_failure(self, series_id: int, error: str, at_least: int = 1) -> None:
+        """Count a failed try. ``at_least`` raises the count to that many at once: a page DLTV
+        has removed is given up straight away (``at_least`` = --max-attempts) and then only
+        looked at again every GIVEN_UP_RETRY, instead of on each of the next scans."""
         with self.con, self.con.cursor() as cur:
             cur.execute(self._q("""
                 INSERT INTO {s}.scrape_status AS st (series_id, attempts, last_error, last_attempt_at)
-                VALUES (%s, 1, %s, now())
-                ON CONFLICT (series_id) DO UPDATE SET attempts = st.attempts + 1,
+                VALUES (%s, %s, %s, now())
+                ON CONFLICT (series_id) DO UPDATE SET attempts = GREATEST(st.attempts + 1, EXCLUDED.attempts),
                     last_error = EXCLUDED.last_error, last_attempt_at = now()
-            """), (series_id, (error or "")[:2000]))
+            """), (series_id, max(1, at_least), (error or "")[:2000]))
 
     def mark_success(self, series_id: int) -> None:
         with self.con, self.con.cursor() as cur:

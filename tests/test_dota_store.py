@@ -538,3 +538,12 @@ def test_a_connection_the_server_closed_is_replaced_before_the_next_write(store)
     assert store.frame("SHOW TIME ZONE").iloc[0, 0] == "UTC"
     assert store.frame("SELECT current_schema() AS s")["s"][0] == store.schema
 
+
+
+def test_a_removed_page_is_given_up_at_once_and_counts_on_from_there(store):
+    store.mark_failure(7, "timeout")
+    store.mark_failure(7, "PageGone: HTTP 404", 5)   # removed by DLTV: straight to --max-attempts
+    store.mark_failure(8, "PageGone: HTTP 404", 5)   # also on a first try
+    store.mark_failure(8, "PageGone: HTTP 404", 5)   # the daily look: counts on, never back down
+    rows = store.frame("SELECT series_id, attempts FROM scrape_status WHERE series_id IN (7, 8) ORDER BY 1")
+    assert list(rows.itertuples(index=False, name=None)) == [(7, 5), (8, 6)]
