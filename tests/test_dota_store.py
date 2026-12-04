@@ -140,7 +140,7 @@ def test_tables_live_only_in_own_schema(dsn):
                       "games", "game_players", "draft", "odds", "rankings", "scrape_status",
                       "raw_pages", "scraper_state", "prematch_snapshots", "game_meta", "game_player_lanes",
                       "opendota_status", "series_lineup_snapshots", "prop_line_snapshots",
-                      "odds_snapshots", "player_backfill", "backfill_queue"}
+                      "odds_snapshots", "player_backfill", "backfill_queue", "early_refetch"}
     assert _public_tables(dsn) == before
 
 

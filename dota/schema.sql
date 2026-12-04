@@ -404,6 +404,21 @@ CREATE TABLE IF NOT EXISTS {schema}.backfill_queue (
 CREATE INDEX IF NOT EXISTS backfill_queue_pending_idx
     ON {schema}.backfill_queue (started_at DESC) WHERE done_at IS NULL;
 
+-- Early-game refetch (dota/backfill.py, after the queue drain; COLLECTOR.md, "Early-game refetch"):
+-- finished series of the last --days whose games were stored before the early-game columns
+-- (games.radiant_gold_lead_10, radiant_kills_10, dire_kills_10 all NULL) and have no archived page.
+-- Their DLTV page is fetched again and only those three columns are filled. result: 'filled N',
+-- 'no data', 'no matching games' or 'already filled'; given up after 4 attempts.
+CREATE TABLE IF NOT EXISTS {schema}.early_refetch (
+    series_id       bigint PRIMARY KEY,
+    queued_at       timestamptz NOT NULL DEFAULT now(),
+    attempts        integer NOT NULL DEFAULT 0,
+    last_attempt_at timestamptz,
+    done_at         timestamptz,
+    result          text,
+    last_error      text
+);
+
 -- players.identity_at (added with the backfill): nickname, team and role are only changed by a
 -- page at least as new as the one that set them, so year-old backfilled series never overwrite
 -- a player's current identity. Players stored before the column get the start of their newest

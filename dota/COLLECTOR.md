@@ -388,6 +388,9 @@ now on, and its own history walk (`dota/history.py`) only indexes six months of 
   already stored finished with a game is marked done without a request; one that is not
   finished yet (live) is retried by a later run; each is tried once per run and given up after
   4 attempts (`last_error` kept).
+- **Early-game refetch:** once this shard's drain has gone through its whole queue (every pending
+  series tried this run), in what is left of the DLTV budget (the OpenDota reserve stays
+  untouched). See "Early-game refetch" below.
 - **Bot check:** the browser is closed and a fresh one starts after 90 s, then 180 s, ... up to
   10 minutes, for as long as the time budget allows. The check is never solved. A run blocked
   from start to end exits 2.
@@ -400,6 +403,44 @@ now on, and its own history walk (`dota/history.py`) only indexes six months of 
   each `dota-watch` scan uses up to 40 (480 a day), so the workflow passes 1400, in shard 0 only.
   Expect the OpenDota part to take more days than the DLTV part: a year is roughly 2-3 games per
   series.
+
+### Early-game refetch
+
+Games stored before the early-game columns existed have `games.radiant_gold_lead_10`,
+`radiant_kills_10` and `dire_kills_10` all NULL, and most no longer have an archived page
+(`raw_pages` keeps 30 days), so `early-refill` cannot help them. Each backfill run therefore goes
+**walk -> main drain -> early refetch -> OpenDota**:
+
+1. **Archived pages first:** this shard's finished series of the last `--days` (365, by
+   `series.started_at`) with a game whose three columns are all NULL and that still have a page in
+   `raw_pages` go through `early.refill` (no network).
+2. **Queue:** the rest (no archived page) go into `early_refetch` (`INSERT ... ON CONFLICT DO
+   NOTHING`, so a series is queued once; a done or given-up one is never queued again). Live or
+   upcoming series are not queued.
+3. **Fetch:** this shard's not-done rows, newest series first, through the same browser session as
+   the drain (same bot-check cool-downs of 90 s doubling to 10 minutes, same time budget, same 2
+   retries a page). Right before its request a series whose games got their numbers meanwhile (the
+   scan, `early-refill`) is marked done `already filled` without a request. The page is parsed with
+   `dltv.parse_series` and **only the three columns** are written, only for games already stored
+   and only where all three are still NULL
+   (`UPDATE games SET ... WHERE series_id = .. AND map_id = .. AND <all three NULL>`): no
+   `save_series`, nothing in `series`, `players`, `series_players`, `game_players`, `draft`, `odds`,
+   `raw_pages` or `scrape_status` changes.
+4. **Result** (`early_refetch.result`, with `done_at`): `filled N` (games filled), `no data` (the
+   page has no 10-minute chart point for any of the missing games: DLTV never had it),
+   `no matching games` (none of the stored map ids is on the page) or `already filled`. A failed
+   page (or one that is no longer finished) adds 1 to `attempts` with `last_error`; at 4 it is
+   given up.
+
+It is resumable like the rest: a run stops at its time budget (`early.stopped: time`) and the next
+one goes on with the rows that are not done. `--max-early N` caps the pages a run fetches (0 turns
+it off). DLTV load: one series page per queued series, about 8.5 s each per shard (4 shards: about
+1,700 pages an hour together), once; after that only series stored later without numbers are
+queued. `check`'s `early_game_missing` leaves out series whose refetch is done (filled or no data
+on DLTV); pending and given-up ones still count. The run summary (logged and stored per shard in
+`backfill_run_shard_<i>`) has `early`: queued, refilled from archived pages, fetched, done, filled
+games, no data, no matching games, already filled, failed, given up; `backfill-status` prints an
+`early-game refetch:` line with the totals.
 
 **How long.** Measured 2026-12-03 (local run, Scrapling): about 7.5 s per history page and 8 s
 per series page; one year was 3-4 history pages per player (one tier-1 player: 115 series,
@@ -450,6 +491,7 @@ the series (or roster) that set them, and only a newer one changes them.
 | `raw_pages` | url | Gzipped HTML (`series --save --archive`), for re-parsing without fetching again. |
 | `scraper_state` | key | Collector state: `ranking_scraped_at`, `listing_saved_at`, `update_finished_at`, `update_succeeded_at`, `update_summary`, `history_backfill_v1`, `history_error_since`, `opendota_ok_at`, `opendota_summary`, `backfill_summary`, `backfill_run_shard_<i>`, `backfill_opendota_day`, and `prizepicks_board_v1` (the latest complete PrizePicks board, from `dota/props.py`). |
 | `player_backfill`, `backfill_queue` | player_id; series_id | The one-year player backfill: each player's history cursor, and the series it found (see "One-year player backfill"). |
+| `early_refetch` | series_id | The backfill's early-game refetch: series whose page is fetched again for the three early-game columns, with attempts, result and `done_at` (see "Early-game refetch"). |
 | `game_meta`, `game_player_lanes`, `opendota_status` | map_id; map_id, account_id; steam_match_id | OpenDota data per game, see Model data. |
 | `series_lineup_snapshots`, `odds_snapshots`, `prop_line_snapshots` | see Model data | Append-only history of lineups, odds and PrizePicks lines. |
 
@@ -581,8 +623,9 @@ marked in `raw_pages.early_checked_at` and not parsed again until it is re-archi
 games have no 10-minute data are reported as `skipped` instead of using up `--limit` on every run.
 Its summary also says how many games **could
 not be refilled because no archived page is left** (`raw_pages` keeps 30 days); getting those pages
-again is left to the collector's normal refetch paths. `check` warns (`early_game_missing`) while
-finished games of the last 365 days that have a `steam_match_id` lack `radiant_gold_lead_10`.
+again is the player backfill's early-game refetch (see "Early-game refetch"). `check` warns
+(`early_game_missing`) while finished games of the last 365 days that have a `steam_match_id` lack
+`radiant_gold_lead_10`, except series whose early refetch is done.
 
 ```sql
 -- 10-minute gold lead and kills from each team's point of view

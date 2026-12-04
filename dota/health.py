@@ -174,13 +174,15 @@ def health_check(store, stale_hours: float = 6, max_attempts: int = 5, backlog_l
 
     # Early-game numbers from the DLTV charts (games.radiant_gold_lead_10): listed only when some
     # recent game with a Valve match id lacks them (stored before the columns, or DLTV's chart
-    # never reached 9:00). `dota-collector early-refill` fills what the page archive still has.
+    # never reached 9:00). `dota-collector early-refill` fills what the page archive still has, the
+    # backfill's early refetch the rest; series it is done with are not counted.
     missing = _early_game_missing(store, now)
     if missing:
         report.append(_row(
             WARNING, "early_game_missing", missing, False,
             f"finished games of the last {EARLY_GAME_DAYS} days with a Valve match id but no "
-            "early-game numbers (radiant_gold_lead_10; try `dota-collector early-refill`)"))
+            "early-game numbers and no finished early refetch (radiant_gold_lead_10; try "
+            "`dota-collector early-refill`, the player backfill refetches the rest)"))
     return report
 
 
@@ -189,15 +191,21 @@ EARLY_GAME_DAYS = 365
 
 def _early_game_missing(store, now: datetime) -> int:
     """Finished games of the last EARLY_GAME_DAYS days with a steam_match_id and a NULL
-    radiant_gold_lead_10; 0 when the column does not exist (a schema from before it)."""
+    radiant_gold_lead_10, except series the early refetch is done with (dota/backfill.py); 0 when
+    the column does not exist (a schema from before it)."""
     if not _scalar(store, """SELECT EXISTS (SELECT 1 FROM information_schema.columns
                       WHERE table_schema = %(schema)s AND table_name = 'games'
                         AND column_name = 'radiant_gold_lead_10')""", {"schema": store.schema}):
         return 0
+    # a series the backfill's early refetch has finished with (filled, or DLTV has no 10-minute
+    # data for it) is not counted: nothing more can be fetched for it
+    refetched = ("AND NOT EXISTS (SELECT 1 FROM {s}.early_refetch e WHERE e.series_id = g.series_id "
+                 "AND e.done_at IS NOT NULL)"
+                 if _scalar(store, "SELECT to_regclass('{s}.early_refetch') IS NOT NULL", {}) else "")
     return _scalar(store, f"""
         SELECT count(*) FROM {{s}}.games g JOIN {{s}}.series s USING (series_id)
         WHERE s.status = 'finished' AND g.steam_match_id IS NOT NULL
-          AND g.radiant_gold_lead_10 IS NULL
+          AND g.radiant_gold_lead_10 IS NULL {refetched}
           AND COALESCE(g.started_at, s.started_at, s.ended_at, s.scraped_at)
               > %(now)s - interval '{EARLY_GAME_DAYS} days'""", {"now": now}) or 0
 

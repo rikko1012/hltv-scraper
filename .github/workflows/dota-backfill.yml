@@ -9,6 +9,9 @@
 # up and takes about a minute, plus shard 0's OpenDota share: 1400 requests per UTC day without
 # the OPENDOTA_API_KEY secret (free tier); with it 20000 a day at 0.1 s pacing, bounded by a hard
 # ceiling of 100000 paid requests per month for all Dota runs (dota/opendota.py).
+# After a shard's queue is drained, the rest of its DLTV budget (never the OpenDota reserve) goes to
+# the early-game refetch: finished series of the last --days whose games lack the 10-minute numbers
+# and have no archived page get their series page again (~8.5 s each), resumable, three columns only.
 #
 # Needs the repository secret DOTA_DB_DSN (an external database; repo mode keeps its data on a
 # branch that two parallel shards could not share). Never uses the HLTV database. Problems open a

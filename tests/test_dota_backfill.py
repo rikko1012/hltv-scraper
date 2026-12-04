@@ -238,6 +238,7 @@ def run(store, pages, **kw):
 
     kw.setdefault("now", NOW)
     kw.setdefault("max_players", 1)
+    kw.setdefault("max_early", 0)  # the early-game refetch has its own tests (test_dota_backfill_early.py)
     summary = backfill.backfill_players(store, factory, sleep=lambda s: None, **kw)
     return summary, [u for f in fetchers for u in f.requested]
 

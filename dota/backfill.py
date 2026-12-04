@@ -13,6 +13,11 @@ before its page cursor moves), a series is marked done once stored finished, and
 cleanly at its time budget. ``--shard i/n`` splits players and queued series by a stable hash
 so ``n`` runs (one browser and one database connection each) share the work.
 
+After the queue is drained, the early-game refetch (``early_refetch``) fetches the series page
+again for finished series of the last ``--days`` whose games were stored before the early-game
+columns existed and have no archived page, and fills only ``games.radiant_gold_lead_10`` /
+``radiant_kills_10`` / ``dire_kills_10``. Then OpenDota, in its reserved time.
+
 Active players: a known DLTV slug, and either a series stored in the last ``--active-days``
 or the only player whose nickname matches a name on the current PrizePicks Dota board (the
 grader's NFKC + casefold normalisation). Slugs are never guessed.
@@ -26,11 +31,12 @@ import logging
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Callable
 
 from . import dltv
+from . import early as early_refill
 from .collector import _enrich_step, _scrape_with_retries
 from .hltv_bridge import BlockedError
 from .models import Heroes, PlayerMatch, PlayerMatchesPage
@@ -57,6 +63,7 @@ BOARD_KEY = "prizepicks_board_v1"          # dota/props.py writes the board snap
 OPENDOTA_DAY_KEY = "backfill_opendota_day"  # OpenDota requests made by backfill runs today
 SUMMARY_KEY = "backfill_summary"            # the last run's summary (any shard)
 RUN_KEY = "backfill_run_shard_{}"           # per shard: the last run's tag and outcome
+EARLY_MAX_ATTEMPTS = 4    # an early-refetch series is given up after this many failed attempts
 
 
 def norm_name(name) -> str:
@@ -506,6 +513,160 @@ def drain(store, session: Session, stats: Stats, budget: Budget, *, shard=(0, 1)
     return None
 
 
+# --------------------------------------------------------------------------- early-game refetch
+
+_EARLY_MISSING = "g.radiant_gold_lead_10 IS NULL AND g.radiant_kills_10 IS NULL AND g.dire_kills_10 IS NULL"
+
+
+@dataclass
+class EarlyStats:
+    queued: int = 0          # series newly queued for a refetch this run
+    refilled: int = 0        # games filled from archived pages (raw_pages, no network)
+    fetched: int = 0         # series pages fetched
+    done: int = 0            # series marked done this run (any result)
+    filled: int = 0          # games filled from fetched pages
+    no_data: int = 0         # done: the page has no 10-minute numbers for any missing game
+    no_matching: int = 0     # done: none of the stored games' map ids is on the page
+    already: int = 0         # done without a fetch: the games got their numbers meanwhile
+    failed: int = 0          # attempts that failed this run
+    given_up: int = 0        # ... and reached EARLY_MAX_ATTEMPTS
+    stopped: str | None = None  # "time" | "early cap"
+
+
+def _early_candidates(store, days: int, now: datetime, shard: tuple[int, int]) -> list[tuple[int, bool]]:
+    """(series_id, has an archived page) of this shard's finished series that started within
+    ``days`` of ``now`` and have a stored game with all three early-game columns NULL."""
+    i, n = shard
+    rows = _rows(store, f"""
+        SELECT s.series_id, EXISTS (SELECT 1 FROM {{s}}.raw_pages r WHERE r.series_id = s.series_id)
+        FROM {{s}}.series s
+        WHERE s.status = 'finished' AND s.started_at >= %(since)s AND s.started_at <= %(now)s
+          AND EXISTS (SELECT 1 FROM {{s}}.games g WHERE g.series_id = s.series_id AND {_EARLY_MISSING})
+    """, {"since": now - timedelta(days=days), "now": now})
+    return [(sid, page) for sid, page in rows if shard_of(sid, n) == i]
+
+
+def enqueue_early(store, days: int, now: datetime, shard: tuple[int, int], early: EarlyStats) -> None:
+    """Archived pages first (dota.early.refill for this shard's series, no network), then every
+    candidate still without an archived page goes into early_refetch (kept when already there)."""
+    with_page = [sid for sid, page in _early_candidates(store, days, now, shard) if page]
+    if with_page:
+        got = early_refill.refill(store, series_ids=with_page)
+        early.refilled += got["games"]
+    rest = [sid for sid, page in _early_candidates(store, days, now, shard) if not page]
+    with store.con, store.con.cursor() as cur:
+        for sid in rest:
+            cur.execute(store._q("""
+                INSERT INTO {s}.early_refetch (series_id) VALUES (%s)
+                ON CONFLICT (series_id) DO NOTHING RETURNING 1"""), (sid,))
+            early.queued += len(cur.fetchall())
+
+
+def pending_early(store, shard: tuple[int, int] = (0, 1)) -> list[tuple[int, str | None, str | None]]:
+    """(series_id, url, status) of this shard's early refetches not done and not given up, newest first."""
+    i, n = shard
+    rows = _rows(store, """
+        SELECT e.series_id, s.url, s.status FROM {s}.early_refetch e
+        LEFT JOIN {s}.series s USING (series_id)
+        WHERE e.done_at IS NULL AND e.attempts < %s
+        ORDER BY s.started_at DESC NULLS LAST, e.series_id DESC
+    """, (EARLY_MAX_ATTEMPTS,))
+    return [r for r in rows if shard_of(r[0], n) == i]
+
+
+def _early_missing_games(store, series_id: int) -> set[int]:
+    return {r[0] for r in _rows(store, f"""
+        SELECT g.map_id FROM {{s}}.games g WHERE g.series_id = %s AND {_EARLY_MISSING}""", (series_id,))}
+
+
+def _early_done(cur, store, series_id: int, result: str, attempted: bool) -> None:
+    cur.execute(store._q("""
+        UPDATE {s}.early_refetch SET done_at = now(), result = %s, last_error = NULL,
+            last_attempt_at = CASE WHEN %s THEN now() ELSE last_attempt_at END
+        WHERE series_id = %s"""), (result, attempted, series_id))
+
+
+def _early_failure(store, series_id: int, message: str, early: EarlyStats) -> None:
+    early.failed += 1
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("""
+            UPDATE {s}.early_refetch SET attempts = attempts + 1, last_attempt_at = now(), last_error = %s
+            WHERE series_id = %s RETURNING attempts"""), (message[:2000], series_id))
+        row = cur.fetchone()
+    if row and row[0] >= EARLY_MAX_ATTEMPTS:
+        early.given_up += 1
+
+
+def refetch_early(store, session: Session, budget: Budget, early: EarlyStats, *, shard=(0, 1),
+                  max_pages: int | None = None, heroes: Heroes | None = None,
+                  sleep: Callable[[float], None] = time.sleep) -> str | None:
+    """Fetch this shard's queued early refetches through ``session`` and fill the three early-game
+    columns of games already stored where all three are NULL. Nothing else is written: no
+    save_series, no series / players / game_players / draft / odds rows. Returns why it stopped
+    early ("time", "early cap"), or None when nothing is left."""
+    heroes = heroes if heroes is not None else Heroes()
+    lock = threading.Lock()
+    for sid, url, status in pending_early(store, shard):
+        if url is None:  # the series row is gone (a restore): nothing to fill
+            with store.con, store.con.cursor() as cur:
+                _early_done(cur, store, sid, "no matching games", False)
+            early.done += 1
+            early.no_matching += 1
+            continue
+        if status != "finished":  # never queued so, but a later scrape may have changed it
+            continue
+        missing = _early_missing_games(store, sid)
+        if not missing:  # filled meanwhile (the scan, early-refill): no request
+            with store.con, store.con.cursor() as cur:
+                _early_done(cur, store, sid, "already filled", False)
+            early.done += 1
+            early.already += 1
+            continue
+        if max_pages is not None and early.fetched + early.failed >= max_pages:
+            return "early cap"
+        if budget.left() < PAGE_SECONDS:
+            return "time"
+        _check_restore(store)
+        try:
+            series, _html = _scrape_with_retries(session, url, heroes, lock, SERIES_RETRIES,
+                                                 RETRY_WAIT, sleep)
+        except BlockedError:
+            raise
+        except Exception as e:
+            _rollback(store)
+            message = f"{type(e).__name__}: {e}"
+            log.error("early refetch of series %s (%s) failed: %s", sid, url, message)
+            _early_failure(store, sid, message, early)
+            continue
+        early.fetched += 1
+        if not series.finished:
+            _early_failure(store, sid, f"series page shows {series.status}, not finished", early)
+            continue
+        on_page = {g.map_id: g for g in series.games}
+        matching = [m for m in sorted(missing) if m in on_page]
+        filled = 0
+        with store.con, store.con.cursor() as cur:
+            for m in matching:
+                g = on_page[m]
+                if g.radiant_gold_lead_10 is None and g.radiant_kills_10 is None and g.dire_kills_10 is None:
+                    continue
+                cur.execute(store._q("""
+                    UPDATE {s}.games SET radiant_gold_lead_10 = %s, radiant_kills_10 = %s, dire_kills_10 = %s
+                    WHERE series_id = %s AND map_id = %s AND radiant_gold_lead_10 IS NULL
+                      AND radiant_kills_10 IS NULL AND dire_kills_10 IS NULL"""),
+                    (g.radiant_gold_lead_10, g.radiant_kills_10, g.dire_kills_10, sid, m))
+                filled += cur.rowcount
+            result = (f"filled {filled}" if filled else "no data" if matching else "no matching games")
+            _early_done(cur, store, sid, result, True)
+        early.done += 1
+        early.filled += filled
+        early.no_data += result == "no data"
+        early.no_matching += result == "no matching games"
+        log.info("early refetch series %s: %s (%d games without numbers, %d on the page)", sid, result,
+                 len(missing), len(matching))
+    return None
+
+
 # --------------------------------------------------------------------------- the command
 
 
@@ -526,9 +687,10 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
                      refresh_after_days: float = REFRESH_AFTER_DAYS, now: datetime | None = None,
                      sleep: Callable[[float], None] = time.sleep,
                      clock: Callable[[], float] = time.monotonic, opendota_client=None,
-                     run_tag: str | None = None) -> dict:
+                     run_tag: str | None = None, max_early: int | None = None) -> dict:
     """One backfill run of shard ``shard``; see the module docstring. ``enrich`` is a per-UTC-day
-    cap of OpenDota requests for all backfill runs together (0 = no enrichment)."""
+    cap of OpenDota requests for all backfill runs together (0 = no enrichment). ``max_early``
+    caps the early-game refetch's page requests (0 = off, None = as many as the budget allows)."""
     now = now or datetime.now(timezone.utc)
     from . import opendota
     if enrich > 0 and opendota_client is None and opendota.key_configured():
@@ -541,6 +703,7 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
     work = Budget(max_minutes * 60 - reserve, clock)
     cutoff = (now - timedelta(days=days)).date()
     stats = Stats()
+    early = EarlyStats()
     summary: dict = {"shard": f"{shard[0]}/{shard[1]}", "cutoff": cutoff.isoformat(), "tag": run_tag}
     session = Session(fetcher_factory, work, sleep)
     ok = False
@@ -575,6 +738,15 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
                 why = drain(store, session, stats, work, shard=shard, max_series=max_series,
                             heroes=heroes, sleep=sleep)
                 stats.stopped = why or stats.stopped
+            # the shard's queue is drained (every pending series was tried this run): early-game
+            # refetch in what is left of the DLTV budget; the OpenDota reserve stays untouched
+            if stats.stopped is None and max_early != 0:
+                _check_restore(store)
+                enqueue_early(store, days, now, shard, early)
+                early.stopped = refetch_early(store, session, work, early, shard=shard,
+                                              max_pages=max_early, heroes=heroes, sleep=sleep)
+                if early.stopped == "time":
+                    stats.stopped = "time"
         except BlockedError as e:
             stats.stopped, stats.blocked = "blocked", str(e)
             log.error("backfill stopped by DLTV's bot check: %s", e)
@@ -597,7 +769,8 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
             except Exception as e:
                 _rollback(store)
                 log.warning("could not record today's OpenDota requests: %s", e)
-        progress = stats.pages + stats.scraped + stats.skipped + stats.unfinished
+        progress = (stats.pages + stats.scraped + stats.skipped + stats.unfinished
+                    + early.fetched + early.refilled + early.already)
         # Every walked player failing (or most of them) means the history pages no longer parse
         # (markup change, an error page): a failed run, so the alert opens even with nothing queued.
         history_broken = stats.walked > 0 and (
@@ -609,6 +782,7 @@ def backfill_players(store, fetcher_factory, *, days: int = DAYS, active_days: i
         ok = not ((stats.blocked and progress == 0) or history_broken)
     finally:
         summary.update({k: v for k, v in vars(stats).items() if k not in ("failures", "tried")})
+        summary["early"] = asdict(early)
         summary.update(failed_series=len(stats.failures), seconds=round(total.elapsed()),
                        blocked_cooldown_seconds=round(session.waited), ok=ok,
                        at=datetime.now(timezone.utc).isoformat())
@@ -630,15 +804,26 @@ def summary_line(s: dict) -> str:
             f"{s['failed']} failed, {s['player_errors']} player errors, {s['seconds'] / 60:.1f} min"
             + (f", oldest series reached {s['oldest_seen']:%Y-%m-%d}" if isinstance(s.get("oldest_seen"), datetime)
                else f", oldest series reached {str(s['oldest_seen'])[:10]}" if s.get("oldest_seen") else "")
+            + _early_line(s.get("early"))
             + (f", OpenDota {od['fetched']} games / {od['requests']} requests" if "fetched" in od else "")
             + (f", stopped: {s['stopped']}" if s.get("stopped") else ""))
+
+
+def _early_line(e: dict | None) -> str:
+    if not e or not any(e.get(k) for k in ("queued", "refilled", "fetched", "done", "failed")):
+        return ""
+    return (f", early game: {e['queued']} series queued, {e['refilled']} games from archived pages, "
+            f"{e['fetched']} pages fetched, {e['filled']} games filled, {e['done']} done "
+            f"({e['no_data']} no data, {e['no_matching']} no matching games, {e['already']} already filled), "
+            f"{e['failed']} failed, {e['given_up']} given up")
 
 
 # --------------------------------------------------------------------------- status
 
 
 def status(store, active_days: int = ACTIVE_DAYS, now: datetime | None = None) -> dict:
-    """Players active / tracked / complete, queue pending / done / given up, oldest stored series."""
+    """Players active / tracked / complete, queue pending / done / given up, oldest stored series,
+    and the early-game refetch (``early``: queued / pending / done / games filled / no data / given up)."""
     now = now or datetime.now(timezone.utc)
     active = active_players(store, active_days, now)
     (tracked, complete, errors, pages, found), = _rows(store, """
@@ -653,6 +838,15 @@ def status(store, active_days: int = ACTIVE_DAYS, now: datetime | None = None) -
                count(*) FILTER (WHERE done_at IS NULL AND attempts >= %(m)s),
                max(done_at), min(added_at) FILTER (WHERE done_at IS NULL AND attempts < %(m)s)
         FROM {s}.backfill_queue""", {"m": BACKFILL_MAX_ATTEMPTS})
+    (e_queued, e_pending, e_done, e_filled, e_no_data, e_no_match, e_already, e_given_up), = _rows(store, """
+        SELECT count(*), count(*) FILTER (WHERE done_at IS NULL AND attempts < %(m)s),
+               count(*) FILTER (WHERE done_at IS NOT NULL),
+               COALESCE(sum(substring(result FROM '^filled ([0-9]+)$')::int), 0),
+               count(*) FILTER (WHERE result = 'no data'),
+               count(*) FILTER (WHERE result = 'no matching games'),
+               count(*) FILTER (WHERE result = 'already filled'),
+               count(*) FILTER (WHERE done_at IS NULL AND attempts >= %(m)s)
+        FROM {s}.early_refetch""", {"m": EARLY_MAX_ATTEMPTS})
     (oldest_series, oldest_finished, stored), = _rows(store, """
         SELECT min(started_at), min(started_at) FILTER (WHERE status = 'finished'), count(*)
         FROM {s}.series""")
@@ -661,7 +855,10 @@ def status(store, active_days: int = ACTIVE_DAYS, now: datetime | None = None) -
             "pages": pages, "series_found": found, "queued": queued, "pending": pending, "done": done,
             "given_up": given_up, "last_done_at": last_done, "oldest_pending_added_at": oldest_pending,
             "stored_series": stored, "oldest_series": oldest_series,
-            "oldest_finished_series": oldest_finished}
+            "oldest_finished_series": oldest_finished,
+            "early": {"queued": e_queued, "pending": e_pending, "done": e_done, "filled_games": e_filled,
+                      "no_data": e_no_data, "no_matching": e_no_match, "already": e_already,
+                      "given_up": e_given_up}}
 
 
 def status_text(st: dict) -> str:
@@ -676,7 +873,11 @@ def status_text(st: dict) -> str:
         f"after {BACKFILL_MAX_ATTEMPTS} attempts); last done {day(st['last_done_at'])}",
         f"stored: {st['stored_series']} series, oldest started {day(st['oldest_series'])} "
         f"(finished: {day(st['oldest_finished_series'])})",
-    ])
+    ] + ([
+        f"early-game refetch: {e['queued']} series ({e['pending']} pending, {e['done']} done, "
+        f"{e['given_up']} given up after {EARLY_MAX_ATTEMPTS} attempts); {e['filled_games']} games filled, "
+        f"{e['no_data']} without data on DLTV, {e['no_matching']} with no matching games, "
+        f"{e['already']} filled meanwhile"] if (e := st.get("early")) else []))
 
 
 def run_results(store, tag: str, shards: int) -> list[bool | None]:

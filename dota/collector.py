@@ -836,7 +836,8 @@ def cmd_backfill_players(args) -> int:
         summary = backfill.backfill_players(
             store, _factory(args), days=args.days, active_days=args.active_days, shard=shard,
             max_minutes=args.max_minutes, max_players=args.max_players, max_series=args.max_series,
-            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag)
+            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag,
+            max_early=args.max_early)
         print(backfill.summary_line(summary))
         try:
             text = backfill.status_text(backfill.status(store, args.active_days))
@@ -1053,6 +1054,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="then OpenDota data, at most N requests per UTC day for all backfill runs (default 0 = off)")
     p.add_argument("--refresh-after", type=float, default=7, metavar="DAYS",
                    help="top up a completed player from page 1 after this many days (default 7)")
+    p.add_argument("--max-early", type=int, default=None, metavar="N",
+                   help="early-game refetch after the queue: at most N series pages this run "
+                        "(default: as many as the budget allows; 0 = off)")
     p.add_argument("--run-tag", default=None, help="recorded with the outcome (see backfill-status --run-tag)")
     _common(p)
     p.set_defaults(func=cmd_backfill_players)
