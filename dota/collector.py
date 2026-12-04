@@ -462,7 +462,11 @@ def _set_state(store, key: str, value: str) -> None:
         set_state(key, value)
 
 
-NOT_FOUND_TOLERATED = 3  # removed pages a cycle may hit with nothing scraped and still be OK
+# Removed pages a cycle may hit with nothing scraped and still be OK. DLTV removes whole events:
+# 2026-12-04 an open qualifier's series (7 due, all 404) were the only due pages. More than this
+# with nothing scraped looks like a URL change or an outage behind 404s; a smaller run of those is
+# still caught by the failed_series health check after --max-attempts cycles.
+NOT_FOUND_TOLERATED = 20
 
 
 def cycle_ok(summary: dict) -> bool:
