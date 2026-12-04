@@ -190,8 +190,8 @@ EARLY_GAME_DAYS = 365
 
 
 def _early_game_missing(store, now: datetime) -> int:
-    """Finished games of the last EARLY_GAME_DAYS days with a steam_match_id and a NULL
-    radiant_gold_lead_10, except series the early refetch is done with (dota/backfill.py); 0 when
+    """Finished games of series started in the last EARLY_GAME_DAYS days with a steam_match_id and
+    all three early-game columns NULL, except series the early refetch is done with (dota/backfill.py); 0 when
     the column does not exist (a schema from before it)."""
     if not _scalar(store, """SELECT EXISTS (SELECT 1 FROM information_schema.columns
                       WHERE table_schema = %(schema)s AND table_name = 'games'
@@ -202,12 +202,16 @@ def _early_game_missing(store, now: datetime) -> int:
     refetched = ("AND NOT EXISTS (SELECT 1 FROM {s}.early_refetch e WHERE e.series_id = g.series_id "
                  "AND e.done_at IS NOT NULL)"
                  if _scalar(store, "SELECT to_regclass('{s}.early_refetch') IS NOT NULL", {}) else "")
+    # the same games the early refetch queues (all three columns NULL, series started within the
+    # window): a game DLTV only has part of the numbers for (gold chart gap) is not refetchable and
+    # must not warn forever
     return _scalar(store, f"""
         SELECT count(*) FROM {{s}}.games g JOIN {{s}}.series s USING (series_id)
         WHERE s.status = 'finished' AND g.steam_match_id IS NOT NULL
-          AND g.radiant_gold_lead_10 IS NULL {refetched}
-          AND COALESCE(g.started_at, s.started_at, s.ended_at, s.scraped_at)
-              > %(now)s - interval '{EARLY_GAME_DAYS} days'""", {"now": now}) or 0
+          AND g.radiant_gold_lead_10 IS NULL AND g.radiant_kills_10 IS NULL
+          AND g.dire_kills_10 IS NULL {refetched}
+          AND s.started_at > %(now)s - interval '{EARLY_GAME_DAYS} days'
+          AND s.started_at <= %(now)s""", {"now": now}) or 0
 
 
 def _backfill_queue(store) -> tuple[int, datetime | None, datetime | None]:

@@ -503,6 +503,9 @@ def drain(store, session: Session, stats: Stats, budget: Budget, *, shard=(0, 1)
                 cur.execute(store._q("""
                     UPDATE {s}.backfill_queue SET done_at = now(), last_error = NULL WHERE series_id = %s
                 """), (sid,))
+                # this page was just parsed with the early-game charts: a game still without the
+                # numbers has none on DLTV, so the early refetch never asks for the page again
+                _early_no_data(cur, store, [sid])
             stats.scraped += 1
         else:  # live or still upcoming: the scan follows it; tried again by a later run
             stats.unfinished += 1
@@ -546,13 +549,44 @@ def _early_candidates(store, days: int, now: datetime, shard: tuple[int, int]) -
     return [(sid, page) for sid, page in rows if shard_of(sid, n) == i]
 
 
+def _early_no_data(cur, store, series_ids: list[int]) -> int:
+    """Mark these series done 'no data' in early_refetch when they still have a game with all three
+    early-game columns NULL although their current page was parsed with the early-game charts (the
+    drain just stored it, or early-refill parsed the archived page the series row was stored from).
+    A row already done is kept. Returns how many series were marked."""
+    if not series_ids:
+        return 0
+    cur.execute(store._q(f"""
+        INSERT INTO {{s}}.early_refetch (series_id, attempts, last_attempt_at, done_at, result)
+        SELECT s.series_id, 0, now(), now(), 'no data' FROM {{s}}.series s
+        WHERE s.series_id = ANY(%s)
+          AND EXISTS (SELECT 1 FROM {{s}}.games g WHERE g.series_id = s.series_id AND {_EARLY_MISSING})
+        ON CONFLICT (series_id) DO UPDATE SET done_at = EXCLUDED.done_at, result = EXCLUDED.result,
+            last_error = NULL, last_attempt_at = EXCLUDED.last_attempt_at
+        WHERE {{s}}.early_refetch.done_at IS NULL
+        RETURNING 1"""), (list(series_ids),))
+    return len(cur.fetchall())
+
+
 def enqueue_early(store, days: int, now: datetime, shard: tuple[int, int], early: EarlyStats) -> None:
-    """Archived pages first (dota.early.refill for this shard's series, no network), then every
+    """Archived pages first (dota.early.refill for this shard's series, no network); a series whose
+    archived page is the one its row was stored from (same save) and was parsed with the charts but
+    gave nothing is done 'no data' (never fetched again, also after the page is pruned). Then every
     candidate still without an archived page goes into early_refetch (kept when already there)."""
     with_page = [sid for sid, page in _early_candidates(store, days, now, shard) if page]
     if with_page:
         got = early_refill.refill(store, series_ids=with_page)
         early.refilled += got["games"]
+        parsed = [r[0] for r in _rows(store, """
+            SELECT s.series_id FROM {s}.series s
+            JOIN LATERAL (SELECT r.fetched_at, r.early_checked_at FROM {s}.raw_pages r
+                          WHERE r.series_id = s.series_id ORDER BY r.fetched_at DESC LIMIT 1) r ON true
+            WHERE s.series_id = ANY(%s) AND r.fetched_at >= s.scraped_at
+              AND r.early_checked_at >= r.fetched_at""", (with_page,))]
+        with store.con, store.con.cursor() as cur:
+            marked = _early_no_data(cur, store, parsed)
+        early.done += marked
+        early.no_data += marked
     rest = [sid for sid, page in _early_candidates(store, days, now, shard) if not page]
     with store.con, store.con.cursor() as cur:
         for sid in rest:
@@ -606,6 +640,7 @@ def refetch_early(store, session: Session, budget: Budget, early: EarlyStats, *,
     early ("time", "early cap"), or None when nothing is left."""
     heroes = heroes if heroes is not None else Heroes()
     lock = threading.Lock()
+    requests = 0  # page requests this call, each counted once (the --max-early cap)
     for sid, url, status in pending_early(store, shard):
         if url is None:  # the series row is gone (a restore): nothing to fill
             with store.con, store.con.cursor() as cur:
@@ -622,11 +657,12 @@ def refetch_early(store, session: Session, budget: Budget, early: EarlyStats, *,
             early.done += 1
             early.already += 1
             continue
-        if max_pages is not None and early.fetched + early.failed >= max_pages:
+        if max_pages is not None and requests >= max_pages:
             return "early cap"
         if budget.left() < PAGE_SECONDS:
             return "time"
         _check_restore(store)
+        requests += 1
         try:
             series, _html = _scrape_with_retries(session, url, heroes, lock, SERIES_RETRIES,
                                                  RETRY_WAIT, sleep)

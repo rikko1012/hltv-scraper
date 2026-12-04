@@ -190,7 +190,7 @@ check on the listings themselves aborts the cycle before anything is recorded.
 | `stuck_upcoming` | warning | listed series still "upcoming" 12 hours after their start time |
 | `history_stalled` | warning | the six-month history backfill has failed on every cycle for more than 24 h (`history_error_since` in `scraper_state`) |
 | `backfill_stalled` | warning | the one-year player backfill has queued series pending and none was done for 48 h (only once its queue has rows) |
-| `early_game_missing` | warning | finished games of the last 365 days with a `steam_match_id` but NULL `radiant_gold_lead_10` (only listed when there are any; see "Early game at 10:00") |
+| `early_game_missing` | warning | finished games of series started in the last 365 days with a `steam_match_id` and all three early-game columns NULL, except series whose early refetch is done (only listed when there are any; see "Early game at 10:00") |
 | `opendota_stalled` | warning | games wait for OpenDota data and no OpenDota match was fetched for 24 h (`opendota_ok_at` in `scraper_state`; before the first fetch ever: games first stored more than 24 h ago still wait) |
 
 The exit code is 1 when any error-level check fails; warnings alone exit 0. `--markdown FILE`
@@ -413,7 +413,11 @@ Games stored before the early-game columns existed have `games.radiant_gold_lead
 
 1. **Archived pages first:** this shard's finished series of the last `--days` (365, by
    `series.started_at`) with a game whose three columns are all NULL and that still have a page in
-   `raw_pages` go through `early.refill` (no network).
+   `raw_pages` go through `early.refill` (no network). A series whose archived page is the one its
+   row was stored from (`raw_pages.fetched_at >= series.scraped_at`) and that still has such a game
+   after the parse is marked done `no data` in `early_refetch` right away, so it is never fetched
+   once its page is pruned. Likewise the main drain marks a finished series it just stored that
+   still has such a game (its page was parsed with the charts): no second request for that page.
 2. **Queue:** the rest (no archived page) go into `early_refetch` (`INSERT ... ON CONFLICT DO
    NOTHING`, so a series is queued once; a done or given-up one is never queued again). Live or
    upcoming series are not queued.
@@ -433,10 +437,11 @@ Games stored before the early-game columns existed have `games.radiant_gold_lead
    given up.
 
 It is resumable like the rest: a run stops at its time budget (`early.stopped: time`) and the next
-one goes on with the rows that are not done. `--max-early N` caps the pages a run fetches (0 turns
-it off). DLTV load: one series page per queued series, about 8.5 s each per shard (4 shards: about
+one goes on with the rows that are not done. `--max-early N` caps the page requests a run makes,
+each request counted once whatever its outcome (0 turns it off). DLTV load: one series page per queued series, about 8.5 s each per shard (4 shards: about
 1,700 pages an hour together), once; after that only series stored later without numbers are
-queued. `check`'s `early_game_missing` leaves out series whose refetch is done (filled or no data
+queued. `check`'s `early_game_missing` counts the same games the refetch queues (all three
+columns NULL, series started in the window) and leaves out series whose refetch is done (filled or no data
 on DLTV); pending and given-up ones still count. The run summary (logged and stored per shard in
 `backfill_run_shard_<i>`) has `early`: queued, refilled from archived pages, fetched, done, filled
 games, no data, no matching games, already filled, failed, given up; `backfill-status` prints an
@@ -625,7 +630,8 @@ Its summary also says how many games **could
 not be refilled because no archived page is left** (`raw_pages` keeps 30 days); getting those pages
 again is the player backfill's early-game refetch (see "Early-game refetch"). `check` warns
 (`early_game_missing`) while finished games of the last 365 days that have a `steam_match_id` lack
-`radiant_gold_lead_10`, except series whose early refetch is done.
+all three early-game columns (a game with only part of them is what DLTV has), except series
+whose early refetch is done.
 
 ```sql
 -- 10-minute gold lead and kills from each team's point of view

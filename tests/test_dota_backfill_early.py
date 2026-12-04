@@ -278,3 +278,68 @@ def test_status_and_run_summary(store, dsn, monkeypatch, capsys):
     assert collector.main(["backfill-status"]) == 0
     out = capsys.readouterr().out
     assert "early-game refetch: 3 series (1 pending, 2 done, 0 given up after 4 attempts); 2 games filled" in out
+
+
+def test_series_the_drain_just_stored_is_not_fetched_again(store):
+    """The drain parses the page with the charts: a game still without numbers (1082660538) has
+    none on DLTV, so the early refetch does not ask for the same page a second time."""
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("INSERT INTO {s}.backfill_queue (series_id, url, started_at) VALUES (%s, %s, %s)"),
+                    (S1, S1_URL, NOW))
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [S1_URL]
+    assert refetch_rows(store) == {S1: (0, True, "no data", False)}
+    assert early_of(store, S1) == S1_EARLY
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [] and refetch_rows(store)[S1] == (0, True, "no data", False)
+
+
+def test_archived_page_without_data_is_never_fetched_after_pruning(store):
+    stored_page(store, "match_finished.html", html=True, null=False)  # the scan's page, parsed with charts
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [] and refetch_rows(store) == {S1: (0, True, "no data", False)}
+    assert summary["early"]["no_data"] == 1
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("DELETE FROM {s}.raw_pages"))
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [] and refetch_rows(store)[S1] == (0, True, "no data", False)
+
+
+def test_archived_page_older_than_the_series_row_is_not_trusted(store):
+    """An archived page from before the stored row (a live page, the row since stored by the drain
+    without a page) says nothing: the series is not marked done; once pruned it is refetched."""
+    stored_page(store, "match_finished.html", html=True, null=False)
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("UPDATE {s}.raw_pages SET fetched_at = fetched_at - interval '1 day'"))
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [] and refetch_rows(store) == {}
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("DELETE FROM {s}.raw_pages"))
+    summary, requested = run(store, {S1_URL: load("dota/match_finished.html")})
+    assert requested == [S1_URL] and refetch_rows(store)[S1][1:3] == (True, "no data")
+
+
+def test_early_cap_counts_each_request_once(store):
+    """A page that is not finished is one request, not two: --max-early 2 still reaches S2."""
+    stored_page(store, "match_finished.html")
+    stored_page(store, "match_finished2.html")
+    pages = {S1_URL: load("dota/match_upcoming.html"), S2_URL: load("dota/match_finished2.html")}
+    summary, requested = run(store, pages, max_early=2)
+    assert sorted(requested) == sorted([S1_URL, S2_URL])
+    assert summary["early"]["fetched"] == 2 and summary["early"]["failed"] == 1
+    # S1 still pending (upcoming page) and S2 pending again with blank games: the cap stops after one
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("UPDATE {s}.early_refetch SET done_at = NULL, result = NULL WHERE series_id = %s"), (S2,))
+        cur.execute(store._q("UPDATE {s}.games SET radiant_gold_lead_10 = NULL, radiant_kills_10 = NULL, "
+                             "dire_kills_10 = NULL WHERE series_id = %s"), (S2,))
+    summary, requested = run(store, pages, max_early=1)
+    assert len(requested) == 1 and summary["early"]["stopped"] == "early cap"
+
+
+def test_health_ignores_games_with_part_of_the_numbers(store):
+    """A gap in DLTV's gold chart (kills set, gold NULL) is never queued, so it is not counted."""
+    old_series(store, 9, games=1, null=False)
+    with store.con, store.con.cursor() as cur:
+        cur.execute(store._q("UPDATE {s}.games SET radiant_gold_lead_10 = NULL WHERE series_id = 9"))
+    run(store, {})
+    assert refetch_rows(store) == {} and health._early_game_missing(store, NOW) == 0

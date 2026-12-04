@@ -252,8 +252,8 @@ def test_health_warns_about_missing_early_game(store):
     assert missing() is None
     s = make_series(2, games=2)
     g1, g2 = s.games
-    store.save_series(replace(s, games=(replace(g1, radiant_gold_lead_10=None),
-                                        replace(g2, radiant_gold_lead_10=None, steam_match_id=None))))
+    none = dict(radiant_gold_lead_10=None, radiant_kills_10=None, dire_kills_10=None)
+    store.save_series(replace(s, games=(replace(g1, **none), replace(g2, **none, steam_match_id=None))))
     row = missing()
     assert row == {"severity": "warning", "check": "early_game_missing", "count": 1, "ok": False,
                    "description": row["description"]}
@@ -262,7 +262,10 @@ def test_health_warns_about_missing_early_game(store):
     old = make_series(3, games=1)
     store.save_series(replace(old, started_at=now - timedelta(days=400), ended_at=now - timedelta(days=400),
                               games=(replace(old.games[0], started_at=now - timedelta(days=400),
-                                             radiant_gold_lead_10=None),)))
+                                             **none),)))
     live = make_series(4, status="live", games=1)
-    store.save_series(replace(live, games=(replace(live.games[0], radiant_gold_lead_10=None),)))
+    store.save_series(replace(live, games=(replace(live.games[0], **none),)))
+    # only part of the numbers (a gap in DLTV's gold chart): nothing to refetch, not counted
+    part = make_series(5, games=1)
+    store.save_series(replace(part, games=(replace(part.games[0], radiant_gold_lead_10=None),)))
     assert missing()["count"] == 1
