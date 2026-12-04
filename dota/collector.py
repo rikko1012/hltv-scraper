@@ -318,6 +318,8 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
                 if rollback:
                     rollback()
         message = f"{type(error).__name__}: {error}"
+        if isinstance(error, PageNotFound):  # DLTV deleted it but still lists it: not a layout change
+            summary.setdefault("not_found", []).append(sid)
         log.error("series %s (%s) failed: %s", sid, url, message)
         summary["failed"][sid] = message
         store.mark_failure(sid, message)
@@ -352,7 +354,7 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
     now = now or datetime.now(timezone.utc)
     sleep = sleep or time.sleep
     summary: dict = {"listed": 0, "saved_listing": 0, "due": 0, "scraped": 0, "finished": 0,
-                     "failed": {}, "ranking": None, "blocked": None,
+                     "failed": {}, "not_found": [], "ranking": None, "blocked": None,
                      "stopped": False}
     heroes = Heroes()
     with fetcher_factory() as fetcher:
@@ -454,9 +456,15 @@ def _set_state(store, key: str, value: str) -> None:
         set_state(key, value)
 
 
+def _real_failures(summary: dict) -> set:
+    """Failed series other than pages DLTV answered 404 for (deleted but still listed)."""
+    return set(summary.get("failed") or ()) - set(summary.get("not_found") or ())
+
+
 def cycle_ok(summary: dict) -> bool:
-    """Not blocked, and not a cycle whose every series page failed."""
-    return not summary.get("blocked") and not (summary.get("failed") and not summary.get("scraped"))
+    """Not blocked, and not a cycle whose every series page failed (a page DLTV answers 404 for
+    is that series' own failure, never a sign of a layout change)."""
+    return not summary.get("blocked") and not (_real_failures(summary) and not summary.get("scraped"))
 
 
 def _record_cycle(store, summary: dict) -> None:
@@ -464,7 +472,8 @@ def _record_cycle(store, summary: dict) -> None:
     at = _utcnow().isoformat()
     _set_state(store, UPDATE_STATE_KEY, at)
     _set_state(store, UPDATE_SUMMARY_STATE_KEY, json.dumps(
-        {**summary, "failed": len(summary["failed"]), "at": at}, default=str))
+        {**summary, "failed": len(summary["failed"]),
+         "not_found": len(summary.get("not_found") or ()), "at": at}, default=str))
     if cycle_ok(summary):
         _set_state(store, UPDATE_OK_STATE_KEY, at)
 
@@ -508,6 +517,7 @@ def _summary_line(s: dict) -> str:
     od = s.get("opendota") or {}
     return (f"listed {s['listed']}, due {s['due']}, scraped {s['scraped']} "
             f"({s['finished']} finished), failed {len(s['failed'])}"
+            + (f" ({len(s['not_found'])} not on DLTV any more)" if s.get("not_found") else "")
             + (f", ranking {s['ranking']} teams" if s.get("ranking") else "")
             + (f", OpenDota {od['fetched']} games ({od['parsed']} parsed)" if "fetched" in od else "")
             + (", OpenDota failed" if "error" in od else ""))
@@ -782,7 +792,7 @@ def cmd_update(args) -> int:
     if summary["blocked"]:
         log.error("%s (%s)", BLOCKED_HINT, summary["blocked"])
         return 2
-    return 1 if summary["failed"] and not summary["scraped"] else 0
+    return 1 if _real_failures(summary) and not summary["scraped"] else 0
 
 
 def cmd_watch(args) -> int:
@@ -1119,6 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except BlockedError as e:
         log.error("%s - %s", e, BLOCKED_HINT)
+    except PageNotFound as e:
+        log.error("%s", e)
     except ConfigError as e:
         log.error("%s", e)
     except dltv.ParseError as e:

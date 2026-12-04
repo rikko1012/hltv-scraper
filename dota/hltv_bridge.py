@@ -20,6 +20,7 @@ from hltv_scraper.browser import (  # noqa: F401  (re-exported for the collector
     BACKENDS,
     BlockedError,
     BrowserOptions,
+    CamoufoxFetcher,
     FallbackFetcher,
     make_fetcher,
 )
@@ -47,6 +48,58 @@ def _not_found(error: BaseException, url: str) -> PageNotFound | None:
     if _NOT_FOUND.match(str(error)):
         return PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
     return None
+
+
+def _fast_404(fetcher):
+    """Make a backend's own page load (``_get``) raise PageNotFound on a 404, so HLTV's
+    _BaseFetcher.get does not reload a deleted page ``challenge_retries`` times (5 + 10 s of
+    sleep) as if it were a Cloudflare challenge. Camoufox never looks at the HTTP status: the
+    main-frame response is recorded here, and a 404 is PageNotFound too. Works on the instance
+    only; hltv_scraper is not modified. Anything without ``_get`` (a test fake) is left alone."""
+    load = getattr(fetcher, "_get", None)
+    if load is None or getattr(fetcher, "_dltv_fast_404", False):
+        return fetcher
+    camoufox = isinstance(fetcher, CamoufoxFetcher)
+
+    def _get(url: str, wait_for: str | None = None) -> str:
+        if camoufox:
+            _watch_status(fetcher)
+            fetcher._dltv_status = None
+        try:
+            html = load(url, wait_for)
+        except BlockedError as e:
+            gone = _not_found(e, url)
+            if gone is not None:
+                raise gone from None
+            raise
+        if camoufox and getattr(fetcher, "_dltv_status", None) == 404:
+            raise PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
+        return html
+
+    fetcher._get = _get
+    fetcher._dltv_fast_404 = True
+    return fetcher
+
+
+def _watch_status(fetcher) -> None:
+    """Record the status of each main-frame navigation response of a Camoufox page (once per
+    page). Never fails a fetch: without the record a 404 is handled as before."""
+    page = getattr(fetcher, "_page", None)
+    if page is None or getattr(fetcher, "_dltv_watched", None) is page:
+        return
+
+    def on_response(response):
+        try:
+            if response.request.is_navigation_request() and response.frame == page.main_frame:
+                fetcher._dltv_status = response.status
+        except Exception:  # pragma: no cover - a closing page
+            pass
+
+    try:
+        page.on("response", on_response)
+        fetcher._dltv_watched = page
+    except Exception as e:  # pragma: no cover
+        log.debug("cannot watch response status: %s", e)
 
 
 def _is_gate(html: str) -> bool:
@@ -104,6 +157,10 @@ class DltvFallbackFetcher(FallbackFetcher):
     def __init__(self, options: BrowserOptions, order: list[str] | None = None):
         super().__init__(options, order or DLTV_ORDER)
 
+    def _advance(self) -> None:
+        super()._advance()
+        _fast_404(self.current)
+
     def get(self, url: str, wait_for: str | None = None) -> str:
         if self.current is None:  # every backend failed on an earlier page
             self._advance()
@@ -124,7 +181,7 @@ class DltvFallbackFetcher(FallbackFetcher):
 def make_dltv_fetcher(options: BrowserOptions):
     if options.backend == "auto":
         return DltvFallbackFetcher(options)
-    return DltvFetcher(make_fetcher(options))
+    return DltvFetcher(_fast_404(make_fetcher(options)))
 
 
 def fetcher_factory(options: BrowserOptions) -> Callable[[], object]:

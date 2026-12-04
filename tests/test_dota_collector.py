@@ -331,6 +331,32 @@ def test_a_deleted_series_page_fails_alone_and_the_scan_goes_on():
     assert collector.cycle_ok(summary)
 
 
+def test_a_cycle_whose_only_failures_are_deleted_pages_is_still_ok():
+    """Not 'every series page failed - a layout change': the pages are simply gone."""
+    assert collector.cycle_ok({"blocked": None, "failed": {S1: "PageNotFound"}, "not_found": [S1],
+                               "scraped": 0})
+    assert not collector.cycle_ok({"blocked": None, "failed": {S1: "x", S2: "PageNotFound"},
+                                   "not_found": [S2], "scraped": 0})
+    from dota.hltv_bridge import DltvFetcher
+
+    store = ListingStore({S1})
+    summary = collector.update(store, lambda: DltvFetcher(DeletedPageInner(site()), retry_wait=0),
+                               retries=2, retry_wait=0, sleep=lambda s: None)
+    assert summary["scraped"] == 0 and summary["not_found"] == [S1]
+    assert collector.cycle_ok(summary) and "1 not on DLTV any more" in collector._summary_line(summary)
+
+
+def test_cli_page_not_found_is_a_clean_error(monkeypatch, caplog):
+    from dota.hltv_bridge import PageNotFound
+
+    def boom(args):
+        raise PageNotFound("DLTV has no page at https://dltv.org/teams/x (HTTP 404): removed or renamed")
+
+    monkeypatch.setattr(collector, "cmd_update", boom)  # build_parser binds it at call time
+    assert collector.main(["update"]) == 2
+    assert "HTTP 404" in caplog.text
+
+
 class TiredSessionFetcher(FakeFetcher):
     """DLTV flags a browser after many pages; a fresh browser goes through (runner, 2026-12-01)."""
 

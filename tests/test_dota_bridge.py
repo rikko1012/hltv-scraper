@@ -202,3 +202,122 @@ def test_auto_does_not_switch_backend_on_a_404(fake_backends, monkeypatch):
         f.get("https://dltv.org/matches/1/x")
     assert [e for e in FakeBackend.log if e[0] == "get"] == [("get", "scrapling")]
     assert f.name == "scrapling"  # the backend stays for the next page
+
+
+def _scrapling_404(monkeypatch):
+    class Page:
+        status, body = 404, b"<html><head><title>404</title></head></html>"
+
+    class Session:
+        calls = 0
+
+        def fetch(self, url, **kw):
+            Session.calls += 1
+            return Page()
+
+    slept = []
+    monkeypatch.setattr(browser.time, "sleep", slept.append)
+    f = browser.ScraplingFetcher(BrowserOptions(backend="scrapling", delay=(0, 0)))
+    f._session = Session()
+    return f, Session, slept
+
+
+def test_without_the_bridge_hltv_reloads_a_404_with_sleeps(monkeypatch):
+    """What production did before: HLTV's _BaseFetcher.get takes the 404 for a challenge."""
+    f, session, slept = _scrapling_404(monkeypatch)
+    with pytest.raises(BlockedError):
+        f.get("https://dltv.org/matches/1/x")
+    assert session.calls == f.options.challenge_retries + 1 and slept == [5, 10]
+
+
+def test_a_404_through_the_real_hltv_fetcher_is_one_load_and_no_sleep(monkeypatch):
+    from dota.hltv_bridge import PageNotFound, _fast_404
+
+    f, session, slept = _scrapling_404(monkeypatch)
+    with pytest.raises(PageNotFound):
+        DltvFetcher(_fast_404(f), retry_wait=0).get("https://dltv.org/matches/1/x")
+    assert session.calls == 1 and slept == []
+    assert _fast_404(f) is f and f._get.__name__ == "_get"  # wrapped once, on the instance only
+    assert "_get" not in vars(browser.ScraplingFetcher) or browser.ScraplingFetcher._get is not f._get
+
+
+def test_flaresolverr_404_wording_is_recognised_too(monkeypatch):
+    from dota.hltv_bridge import _not_found
+
+    f = browser.FlareSolverrFetcher(BrowserOptions(backend="flaresolverr", delay=(0, 0)))
+    f._session, f._pages = "s1", 0
+    monkeypatch.setattr(f, "_call", lambda payload: {
+        "solution": {"status": 404, "response": "<html><head><title>404</title></head></html>"}})
+    with pytest.raises(BlockedError) as e:
+        f._get("https://dltv.org/matches/1/x")
+    assert _not_found(e.value, "https://dltv.org/matches/1/x") is not None
+
+
+class _Response:
+    def __init__(self, page, status):
+        self.status, self.frame = status, page.main_frame
+        self.request = type("Req", (), {"is_navigation_request": lambda self: True})()
+
+
+class _Page:
+    """Enough of a Playwright page for CamoufoxFetcher._get."""
+
+    def __init__(self, status, html):
+        self.status, self.html, self.handlers, self.main_frame = status, html, [], object()
+
+    def on(self, event, handler):
+        assert event == "response"
+        self.handlers.append(handler)
+
+    def goto(self, url, **kw):
+        for h in self.handlers:
+            h(_Response(self, self.status))
+
+    def title(self):
+        return "DLTV"
+
+    def content(self):
+        return self.html
+
+
+@pytest.mark.parametrize("status", [404, 200])
+def test_camoufox_404_is_page_not_found(monkeypatch, status):
+    from dota.hltv_bridge import PageNotFound, _fast_404
+
+    monkeypatch.setattr(browser.time, "sleep", lambda s: None)
+    f = browser.CamoufoxFetcher(BrowserOptions(backend="camoufox", delay=(0, 0)))
+    f._page = _Page(status, GATE if status == 404 else PAGE)
+    fetcher = DltvFetcher(_fast_404(f), retry_wait=0)
+    if status == 404:  # DLTV's 404 looked like its gate to camoufox (2026-12-04): not a block
+        with pytest.raises(PageNotFound):
+            fetcher.get("https://dltv.org/matches/1/x")
+    else:
+        assert fetcher.get("https://dltv.org/results") == PAGE
+        assert fetcher.get("https://dltv.org/matches") == PAGE
+    assert len(f._page.handlers) == 1  # one listener per page
+
+
+def test_auto_wraps_every_backend_it_moves_to(monkeypatch):
+    made = []
+
+    class Backend(browser._BaseFetcher):
+        def start(self):
+            made.append(self)
+
+        def close(self):
+            pass
+
+        def _get(self, url, wait_for=None):
+            raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+
+    for name in DLTV_ORDER:
+        monkeypatch.setitem(browser.BACKENDS, name, Backend)
+    monkeypatch.setattr(DltvFallbackFetcher, "_available", lambda self, name: True)
+    slept = []
+    monkeypatch.setattr(browser.time, "sleep", slept.append)
+    from dota.hltv_bridge import PageNotFound
+
+    with DltvFallbackFetcher(BrowserOptions(delay=(0, 0))) as f:
+        with pytest.raises(PageNotFound):
+            f.get("https://dltv.org/matches/1/x")
+    assert len(made) == 1 and made[0]._dltv_fast_404 and slept == []

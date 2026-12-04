@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import dltv
 from .collector import RANKING_URL, scrape_series
-from .hltv_bridge import BlockedError, add_browser_args, make_dltv_fetcher, options_from_args
+from .hltv_bridge import BlockedError, PageNotFound, add_browser_args, make_dltv_fetcher, options_from_args
 from .models import Heroes
 
 log = logging.getLogger("dota.live_check")
@@ -48,8 +48,12 @@ def _save(out: Path | None, name: str, html: str | None = None, parsed=None) -> 
 
 
 def _page(fetcher, url: str, name: str, parse, out: Path | None, problems: list[str]):
-    """Fetch and parse one page; a parse error is a problem, a block is raised."""
-    html = fetcher.get(url)
+    """Fetch and parse one page; a parse error or a 404 is a problem, a block is raised."""
+    try:
+        html = fetcher.get(url)
+    except PageNotFound as e:
+        problems.append(f"{name}: {e}")
+        return None
     try:
         parsed = parse(html)
     except dltv.ParseError as e:
@@ -95,6 +99,9 @@ def run(fetcher, out: Path | None = None, series_tries: int = SERIES_TRIES) -> l
                 series, html = scrape_series(fetcher, m.url, heroes)
             except dltv.ParseError as e:
                 log.warning("series %s did not parse: %s", m.url, e)
+                continue
+            except PageNotFound as e:  # DLTV deleted it but still lists it: try the next one
+                log.warning("series %s skipped: %s", m.url, e)
                 continue
             full = [g for g in series.games if len(g.players) == 10]
             log.info("series %s: %s, %d games, %d with 10 players",

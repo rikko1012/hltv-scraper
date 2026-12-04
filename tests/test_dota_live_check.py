@@ -64,3 +64,40 @@ def test_live_check_blocked_exits_2():
             raise BlockedError("gate")
 
     assert live_check.main([], fetcher=Blocked({})) == 2
+
+
+S2_URL = "https://dltv.org/matches/429152/red-john-vs-troll-division-esports-pro-circuit-season-4"
+
+
+class DeletedFirst(FakeFetcher):
+    """The newest finished series is one DLTV deleted but still lists (2026-12-04)."""
+
+    def get(self, url, wait_for=None):
+        if url == S1_URL:
+            self.requested.append(url)
+            raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+        return super().get(url, wait_for)
+
+
+def test_live_check_skips_a_deleted_series_and_passes_on_the_next(capsys):
+    from dota.hltv_bridge import DltvFetcher
+
+    pages = site()
+    pages[S2_URL] = load("dota/match_finished.html")
+    inner = DeletedFirst(pages)
+    assert live_check.main([], fetcher=DltvFetcher(inner, retry_wait=0)) == 0
+    assert "passed" in capsys.readouterr().out
+    assert inner.requested[-2:] == [S1_URL, S2_URL]
+
+
+def test_live_check_reports_a_404_listing_page_as_a_problem():
+    from dota.hltv_bridge import DltvFetcher
+
+    class RankingGone(FakeFetcher):
+        def get(self, url, wait_for=None):
+            if url == RANKING:
+                raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+            return super().get(url, wait_for)
+
+    problems = live_check.run(DltvFetcher(RankingGone(site()), retry_wait=0))
+    assert len(problems) == 1 and problems[0].startswith("ranking: ") and "HTTP 404" in problems[0]
