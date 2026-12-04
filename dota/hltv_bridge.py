@@ -4,14 +4,18 @@ DLTV is not behind Cloudflare but has its own bot gate ("Checking your browser..
 "Please confirm you are human"). The HLTV fetchers only recognise Cloudflare's titles, so they
 would hand the gate page back as if it were the real page. The wrappers here turn a gate page
 into a ``BlockedError``, which makes ``auto`` move on to the next backend exactly like a
-Cloudflare block does on HLTV. Nothing in ``hltv_scraper`` is modified.
+Cloudflare block does on HLTV.
+
+A page DLTV has removed (HTTP 404 with an ordinary "not found" page, no gate) is not a block:
+it is raised as ``PageGone`` so the collector fails that one series and goes on, instead of
+ending the whole cycle as blocked (2026-12-04: an open qualifier's series pages were removed
+between two scans).
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
-import re
 import time
 from typing import Callable
 
@@ -22,6 +26,7 @@ from hltv_scraper.browser import (  # noqa: F401  (re-exported for the collector
     BrowserOptions,
     CamoufoxFetcher,
     FallbackFetcher,
+    NotFoundError,
     _SeleniumFetcher,
     make_fetcher,
 )
@@ -33,32 +38,45 @@ DLTV_ORDER = ["scrapling", "flaresolverr", "camoufox", "uc"]
 
 _GATE_TITLES = ("checking your browser", "please confirm you are human")
 
-# HLTV's scrapling and FlareSolverr fetchers raise BlockedError("HTTP <status> / Cloudflare
-# challenge for <url>") for every status >= 400. A plain 404 is DLTV saying the page does not
-# exist (a match it deleted but still lists, 2026-12-04): Cloudflare and DLTV's own gate answer
-# 403 / 503, never 404. Treating it as a block ended whole scans after two 90 s cool-downs.
-_NOT_FOUND = re.compile(r"HTTP 404 / ")
+
+def _is_gate(html: str) -> bool:
+    """dota.dltv.is_gate, imported lazily so this module works while the parser is absent;
+    falls back to the same title/marker check."""
+    try:
+        from .dltv import is_gate
+    except ImportError:
+        is_gate = None
+    if is_gate is not None:
+        return is_gate(html)
+    lower = html[:20000].lower()
+    start = lower.find("<title")
+    title = lower[start: lower.find("</title>", start)] if start != -1 else ""
+    return any(t in title for t in _GATE_TITLES) or 'id="challenge-data"' in lower
 
 
-class PageNotFound(Exception):
-    """DLTV answered HTTP 404 for this page: the page's own failure (counted towards its
-    attempts), not a bot check. Deliberately not a BlockedError."""
+class PageGone(Exception):
+    """DLTV answered HTTP 404 with a normal page (no bot check): the page no longer exists."""
 
 
-def _not_found(error: BaseException, url: str) -> PageNotFound | None:
-    if _NOT_FOUND.match(str(error)):
-        return PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
+def _gone(error: BlockedError, url: str) -> PageGone | None:
+    """PageGone for a 404 whose body is not DLTV's gate; None for a real block."""
+    if isinstance(error, NotFoundError) and not _is_gate(error.html):
+        return PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
     return None
 
 
+def _removed(url: str) -> PageGone:
+    return PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
+
+
 def _fast_404(fetcher):
-    """Make a backend's own page load (``_get``) raise PageNotFound on a 404, so HLTV's
-    _BaseFetcher.get does not reload a deleted page ``challenge_retries`` times (5 + 10 s of
-    sleep) as if it were a Cloudflare challenge. Camoufox and the Selenium backends (uc,
-    selenium-firefox) never look at the HTTP status: Camoufox's main-frame response is recorded
-    here and the Selenium driver is asked for the navigation status, so a 404 is PageNotFound
-    there too. Works on the instance
-    only; hltv_scraper is not modified. Anything without ``_get`` (a test fake) is left alone."""
+    """Make a backend's own page load (``_get``) raise PageGone for a removed page, so HLTV's
+    _BaseFetcher.get does not reload it ``challenge_retries`` times with 5 + 10 s of sleep as if
+    it were a Cloudflare challenge. Camoufox and the Selenium backends (uc, selenium-firefox)
+    never look at the HTTP status: Camoufox's main-frame response is recorded here and the
+    Selenium driver is asked for the navigation status, so a 404 that is not DLTV's gate is
+    PageGone there too. Works on the instance only (HLTV's classes and scans are unchanged);
+    anything without ``_get`` (a test fake) is left alone."""
     load = getattr(fetcher, "_get", None)
     if load is None or getattr(fetcher, "_dltv_fast_404", False):
         return fetcher
@@ -72,16 +90,17 @@ def _fast_404(fetcher):
         try:
             html = load(url, wait_for)
         except BlockedError as e:
-            gone = _not_found(e, url)
-            if gone is None and selenium and _selenium_status(fetcher) == 404:
-                gone = PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
+            gone = _gone(e, url)
+            if gone is None and selenium and _selenium_status(fetcher) == 404 \
+                    and not _is_gate(_page_source(fetcher)):
+                gone = _removed(url)
             if gone is not None:
-                raise gone from None
+                raise gone from e
             raise
         status = (getattr(fetcher, "_dltv_status", None) if camoufox
                   else _selenium_status(fetcher) if selenium else None)
-        if status == 404:
-            raise PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
+        if status == 404 and not _is_gate(html):
+            raise _removed(url)
         return html
 
     fetcher._get = _get
@@ -102,6 +121,13 @@ def _selenium_status(fetcher) -> int | None:
         log.debug("cannot read the page status: %s", e)
         return None
     return status if isinstance(status, int) and status > 0 else None
+
+
+def _page_source(fetcher) -> str:
+    try:
+        return fetcher._driver.page_source or ""
+    except Exception:
+        return ""
 
 
 def _watch_status(fetcher) -> None:
@@ -125,21 +151,6 @@ def _watch_status(fetcher) -> None:
         log.debug("cannot watch response status: %s", e)
 
 
-def _is_gate(html: str) -> bool:
-    """dota.dltv.is_gate, imported lazily so this module works while the parser is absent;
-    falls back to the same title/marker check."""
-    try:
-        from .dltv import is_gate
-    except ImportError:
-        is_gate = None
-    if is_gate is not None:
-        return is_gate(html)
-    lower = html[:20000].lower()
-    start = lower.find("<title")
-    title = lower[start: lower.find("</title>", start)] if start != -1 else ""
-    return any(t in title for t in _GATE_TITLES) or 'id="challenge-data"' in lower
-
-
 class DltvFetcher:
     """Wraps any HLTV fetcher; a DLTV gate page is retried ``retries`` times, then raises
     ``BlockedError`` instead of being returned as content."""
@@ -161,10 +172,10 @@ class DltvFetcher:
             try:
                 html = self.inner.get(url, wait_for)
             except BlockedError as e:
-                gone = _not_found(e, url)
-                if gone is not None:
-                    raise gone from None
-                raise
+                gone = _gone(e, url)
+                if gone is None:
+                    raise
+                raise gone from e
             if not _is_gate(html):
                 return html
             if attempt < self.retries:
@@ -194,9 +205,9 @@ class DltvFallbackFetcher(FallbackFetcher):
                     raise BlockedError(f"DLTV bot check on {url}")
                 return html
             except BlockedError as e:
-                gone = _not_found(e, url)
-                if gone is not None:  # the page is gone: another backend would not find it either
-                    raise gone from None
+                gone = _gone(e, url)
+                if gone is not None:  # the page is missing, the backend is fine: keep it
+                    raise gone from e
                 log.warning("%s blocked on %s (%s) - switching backend", self.name, url, e)
                 self._advance()  # raises BlockedError once every backend has failed
 

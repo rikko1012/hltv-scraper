@@ -22,7 +22,7 @@ from typing import Callable
 from urllib.parse import urljoin, urlparse
 
 from . import dltv
-from .hltv_bridge import BlockedError, PageNotFound, add_browser_args, options_from_args
+from .hltv_bridge import BlockedError, PageGone, add_browser_args, options_from_args
 from .hltv_bridge import fetcher_factory as _bridge_factory
 from .models import BASE_URL, Heroes, ListedMatch, RankedTeam, Series
 from .store import (
@@ -195,8 +195,7 @@ class _Stopped(Exception):
 def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock,
                          retries: int, retry_wait: float, sleep: Callable[[float], None],
                          stop: threading.Event | None = None):
-    """A bot-check block is not retried here (the backend has already given up on it), nor a
-    page DLTV answers 404 for (fails at once; the next cycle tries again until max_attempts)."""
+    """A bot-check block is not retried here (the backend has already given up on it)."""
     for attempt in range(retries + 1):
         with lock:  # parse_series copies the table; never while another thread grows it
             snapshot = Heroes(dict(heroes.by_dltv_id), dict(heroes.by_steam_id))
@@ -205,7 +204,7 @@ def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock
             with lock:
                 _merge_heroes(heroes, html)
             return series, html
-        except (BlockedError, PageNotFound):
+        except (BlockedError, PageGone):  # PageGone: a removed page stays removed, no retry
             raise
         except Exception as e:
             if stop is not None and stop.is_set():
@@ -296,6 +295,9 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
         if sid is None:
             fatal = fatal or error
             continue
+        ensure_open = getattr(store, "ensure_open", None)
+        if ensure_open is not None:  # minutes may have passed since the last write
+            ensure_open()
         if isinstance(error, BlockedError):
             summary["blocked"] = str(error)  # not the page's fault: attempts are not used up
             continue
@@ -318,9 +320,13 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
                 if rollback:
                     rollback()
         message = f"{type(error).__name__}: {error}"
-        if isinstance(error, PageNotFound):  # DLTV deleted it but still lists it: not a layout change
-            summary.setdefault("not_found", []).append(sid)
-        log.error("series %s (%s) failed: %s", sid, url, message)
+        if isinstance(error, PageGone):
+            # DLTV removed or renamed the page: this series fails (and uses up an attempt), the
+            # cycle goes on, and it does not count towards "every series page failed"
+            summary["gone"] = summary.get("gone", 0) + 1
+            log.warning("series %s (%s): %s", sid, url, message)
+        else:
+            log.error("series %s (%s) failed: %s", sid, url, message)
         summary["failed"][sid] = message
         store.mark_failure(sid, message)
     for t in threads:
@@ -354,7 +360,7 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
     now = now or datetime.now(timezone.utc)
     sleep = sleep or time.sleep
     summary: dict = {"listed": 0, "saved_listing": 0, "due": 0, "scraped": 0, "finished": 0,
-                     "failed": {}, "not_found": [], "ranking": None, "blocked": None,
+                     "failed": {}, "gone": 0, "ranking": None, "blocked": None,
                      "stopped": False}
     heroes = Heroes()
     with fetcher_factory() as fetcher:
@@ -456,24 +462,18 @@ def _set_state(store, key: str, value: str) -> None:
         set_state(key, value)
 
 
-NOT_FOUND_TOLERATED = 3  # deleted-but-listed pages a cycle may hit with nothing scraped and stay OK
-
-
-def _real_failures(summary: dict) -> set:
-    """Failed series other than pages DLTV answered 404 for (deleted but still listed). More than
-    NOT_FOUND_TOLERATED 404s in a cycle that scraped nothing is not a few deleted matches any
-    more (a URL scheme change, or DLTV down behind 404s): then they all count, and the cycle fails
-    and alerts like any other cycle whose every series page failed."""
-    failed, gone = set(summary.get("failed") or ()), set(summary.get("not_found") or ())
-    if len(gone) > NOT_FOUND_TOLERATED and not summary.get("scraped"):
-        return failed
-    return failed - gone
+NOT_FOUND_TOLERATED = 3  # removed pages a cycle may hit with nothing scraped and still be OK
 
 
 def cycle_ok(summary: dict) -> bool:
-    """Not blocked, and not a cycle whose every series page failed (a page DLTV answers 404 for
-    is that series' own failure, never a sign of a layout change)."""
-    return not summary.get("blocked") and not (_real_failures(summary) and not summary.get("scraped"))
+    """Not blocked, and not a cycle whose every series page failed. Pages DLTV has removed
+    (HTTP 404, ``gone``) are not counted: they say nothing about the parser or a block."""
+    failed = summary.get("failed") or 0
+    gone = summary.get("gone") or 0
+    if gone > NOT_FOUND_TOLERATED and not summary.get("scraped"):
+        gone = 0  # every due page 404: a URL change or an outage, not a few removed matches
+    broken = (failed if isinstance(failed, int) else len(failed)) - gone
+    return not summary.get("blocked") and not (broken > 0 and not summary.get("scraped"))
 
 
 def _record_cycle(store, summary: dict) -> None:
@@ -481,8 +481,7 @@ def _record_cycle(store, summary: dict) -> None:
     at = _utcnow().isoformat()
     _set_state(store, UPDATE_STATE_KEY, at)
     _set_state(store, UPDATE_SUMMARY_STATE_KEY, json.dumps(
-        {**summary, "failed": len(summary["failed"]),
-         "not_found": len(summary.get("not_found") or ()), "at": at}, default=str))
+        {**summary, "failed": len(summary["failed"]), "at": at}, default=str))
     if cycle_ok(summary):
         _set_state(store, UPDATE_OK_STATE_KEY, at)
 
@@ -526,7 +525,7 @@ def _summary_line(s: dict) -> str:
     od = s.get("opendota") or {}
     return (f"listed {s['listed']}, due {s['due']}, scraped {s['scraped']} "
             f"({s['finished']} finished), failed {len(s['failed'])}"
-            + (f" ({len(s['not_found'])} not on DLTV any more)" if s.get("not_found") else "")
+            + (f" ({s['gone']} removed by DLTV)" if s.get("gone") else "")
             + (f", ranking {s['ranking']} teams" if s.get("ranking") else "")
             + (f", OpenDota {od['fetched']} games ({od['parsed']} parsed)" if "fetched" in od else "")
             + (", OpenDota failed" if "error" in od else ""))
@@ -801,7 +800,7 @@ def cmd_update(args) -> int:
     if summary["blocked"]:
         log.error("%s (%s)", BLOCKED_HINT, summary["blocked"])
         return 2
-    return 1 if _real_failures(summary) and not summary["scraped"] else 0
+    return 0 if cycle_ok(summary) else 1
 
 
 def cmd_watch(args) -> int:
@@ -856,8 +855,7 @@ def cmd_backfill_players(args) -> int:
         summary = backfill.backfill_players(
             store, _factory(args), days=args.days, active_days=args.active_days, shard=shard,
             max_minutes=args.max_minutes, max_players=args.max_players, max_series=args.max_series,
-            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag,
-            max_early=args.max_early)
+            enrich=args.enrich, refresh_after_days=args.refresh_after, run_tag=args.run_tag)
         print(backfill.summary_line(summary))
         try:
             text = backfill.status_text(backfill.status(store, args.active_days))
@@ -1074,9 +1072,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="then OpenDota data, at most N requests per UTC day for all backfill runs (default 0 = off)")
     p.add_argument("--refresh-after", type=float, default=7, metavar="DAYS",
                    help="top up a completed player from page 1 after this many days (default 7)")
-    p.add_argument("--max-early", type=int, default=None, metavar="N",
-                   help="early-game refetch after the queue: at most N series pages this run "
-                        "(default: as many as the budget allows; 0 = off)")
     p.add_argument("--run-tag", default=None, help="recorded with the outcome (see backfill-status --run-tag)")
     _common(p)
     p.set_defaults(func=cmd_backfill_players)
@@ -1138,7 +1133,7 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except BlockedError as e:
         log.error("%s - %s", e, BLOCKED_HINT)
-    except PageNotFound as e:
+    except PageGone as e:
         log.error("%s", e)
     except ConfigError as e:
         log.error("%s", e)

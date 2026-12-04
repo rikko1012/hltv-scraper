@@ -40,6 +40,16 @@ class BlockedError(RuntimeError):
     """Raised when Cloudflare's challenge page never clears."""
 
 
+class NotFoundError(BlockedError):
+    """HTTP 404 without a challenge page: the page itself is missing. It stays a BlockedError,
+    so callers that make no difference (the HLTV scans) behave exactly as before; ``html`` is
+    the body that came back, for callers that want to tell a removed page from a block."""
+
+    def __init__(self, message: str, html: str = ""):
+        super().__init__(message)
+        self.html = html
+
+
 class Fetcher(Protocol):
     def get(self, url: str, wait_for: str | None = None) -> str: ...
 
@@ -220,6 +230,8 @@ class ScraplingFetcher(_BaseFetcher):
         page = self._session.fetch(url, **kwargs)
         body = page.body
         html = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        if page.status == 404 and not _is_challenge(_title(html)):
+            raise NotFoundError(f"HTTP {page.status} / Cloudflare challenge for {url}", html)
         if page.status >= 400 or _is_challenge(_title(html)):
             raise BlockedError(f"HTTP {page.status} / Cloudflare challenge for {url}")
         return html
@@ -289,6 +301,8 @@ class FlareSolverrFetcher(_BaseFetcher):
             self._new_session()  # a failed solve can leave the session's browser stuck
             raise
         html = solution.get("response", "")
+        if solution.get("status", 200) == 404 and not _is_challenge(_title(html)):
+            raise NotFoundError(f"HTTP {solution.get('status')} / Cloudflare challenge for {url}", html)
         if solution.get("status", 200) >= 400 or _is_challenge(_title(html)):
             raise BlockedError(f"HTTP {solution.get('status')} / Cloudflare challenge for {url}")
         return html

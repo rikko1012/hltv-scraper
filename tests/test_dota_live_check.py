@@ -4,7 +4,7 @@ import json
 
 from conftest import FakeFetcher, load
 from dota import live_check
-from dota.hltv_bridge import BlockedError
+from dota.hltv_bridge import BlockedError, NotFoundError
 
 MATCHES = "https://dltv.org/matches"
 RESULTS = "https://dltv.org/results"
@@ -66,6 +66,7 @@ def test_live_check_blocked_exits_2():
     assert live_check.main([], fetcher=Blocked({})) == 2
 
 
+NOT_FOUND_PAGE = "<html><head><title>404</title></head><body>Not found</body></html>"
 S2_URL = "https://dltv.org/matches/429152/red-john-vs-troll-division-esports-pro-circuit-season-4"
 
 
@@ -75,7 +76,7 @@ class DeletedFirst(FakeFetcher):
     def get(self, url, wait_for=None):
         if url == S1_URL:
             self.requested.append(url)
-            raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+            raise NotFoundError(f"HTTP 404 / Cloudflare challenge for {url}", NOT_FOUND_PAGE)
         return super().get(url, wait_for)
 
 
@@ -96,7 +97,7 @@ def test_live_check_reports_a_404_listing_page_as_a_problem():
     class RankingGone(FakeFetcher):
         def get(self, url, wait_for=None):
             if url == RANKING:
-                raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+                raise NotFoundError(f"HTTP 404 / Cloudflare challenge for {url}", NOT_FOUND_PAGE)
             return super().get(url, wait_for)
 
     problems = live_check.run(DltvFetcher(RankingGone(site()), retry_wait=0))

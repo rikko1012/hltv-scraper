@@ -497,3 +497,44 @@ def test_one_player_on_two_lines_of_a_game_keeps_no_player_link(store):
         cur.execute("UPDATE game_players SET player_id = 101 WHERE slot IN (2, 5)")
     store.init_schema()
     assert store.frame("SELECT count(*) AS n FROM game_players WHERE player_id = 101")["n"][0] == 0
+
+
+def test_connect_waits_out_a_full_connection_limit(monkeypatch):
+    """2026-12-03 04:22 UTC: one refused connection ("too many connections for role") failed
+    the whole Dota scan; the store now waits and tries again, like the HLTV scraper."""
+    import psycopg2
+
+    from dota import store as store_mod
+
+    calls, sleeps = [], []
+
+    def fake_connect(**config):
+        calls.append(config)
+        if len(calls) < 3:
+            raise psycopg2.OperationalError('FATAL:  too many connections for role "dota_writer"')
+        return "connection"
+
+    monkeypatch.setattr(store_mod.psycopg2, "connect", fake_connect)
+    monkeypatch.setattr(store_mod.time, "sleep", sleeps.append)
+    assert store_mod.DotaStore._connect({"dsn": "host=x"}, (1, 2, 3)) == "connection"
+    assert len(calls) == 3 and sleeps == [1, 2]
+
+    calls.clear()
+    monkeypatch.setattr(store_mod.psycopg2, "connect",
+                        lambda **c: (_ for _ in ()).throw(psycopg2.OperationalError("down")))
+    with pytest.raises(psycopg2.OperationalError):
+        store_mod.DotaStore._connect({"dsn": "host=x"}, (1,))
+
+
+def test_a_connection_the_server_closed_is_replaced_before_the_next_write(store):
+    """2026-12-04: the scan's connection was closed during a browser cool-down and the next
+    mark_failure ended the whole cycle with "connection already closed"."""
+    assert store.ensure_open() is False  # a healthy connection is kept
+    old = store.con
+    store.con.close()  # what the collector sees after the server dropped it
+    assert store.ensure_open() is True and store.con is not old
+    store.mark_failure(424242, "PageGone: HTTP 404")  # writes work again, in the store's own schema
+    assert store.frame("SELECT attempts FROM scrape_status WHERE series_id = 424242")["attempts"][0] == 1
+    assert store.frame("SHOW TIME ZONE").iloc[0, 0] == "UTC"
+    assert store.frame("SELECT current_schema() AS s")["s"][0] == store.schema
+

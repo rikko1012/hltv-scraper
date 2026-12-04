@@ -12,7 +12,7 @@ concurrency:
 jobs:
   candidates:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25  # the model alone took 7 minutes on 2026-12-04; see the idle allowance below
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -25,12 +25,25 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r grader/requirements.txt
+      # The model refuses a Dota PrizePicks board snapshot older than 30 minutes, and GitHub
+      # drops most dota-props cron slots in this repository (on 2026-12-03 the 18:43 run found
+      # the newest snapshot from 17:29 and failed). Take a fresh snapshot first, as dota-props does.
+      - name: Refresh the Dota PrizePicks board snapshot
+        run: python -m dota.props
+        env:
+          DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
       - name: Build frozen Dota candidates and review settled stats
         env:
           DOTA_READ_DSN: ${{ secrets.DOTA_DB_DSN }}
           DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
           OPENBLAS_NUM_THREADS: '1'
-        run: python -m dota_projection_job
+        # The Dota login ends a session that sits idle inside a transaction for 60 s
+        # (dota/db_setup.py). This job opens its transaction first and then computes: 28 s of
+        # work on 2026-12-02, 4 to 7 minutes on 2026-12-04 after the history backfill, so its
+        # first write failed with "SSL connection has been closed unexpectedly". For this job
+        # only, the allowance is 20 minutes (below the job's own limit); every other Dota
+        # connection keeps the 60 s rule.
+        run: PGOPTIONS="-c idle_in_transaction_session_timeout=20min" python -m dota_projection_job
         working-directory: grader
       - name: Alert on candidate job failure
         if: failure()

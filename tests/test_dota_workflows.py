@@ -392,3 +392,32 @@ def test_opendota_key_reaches_only_the_enrichment_steps():
                     assert "OPENDOTA_API_KEY" not in step.get("run", "")
                     found.add((path.name, step.get("name")))
     assert found == allowed
+
+
+def test_projections_take_a_fresh_board_snapshot_before_the_model():
+    """The candidate model rejects a board snapshot older than 30 minutes and dota-props' cron
+    slots are mostly dropped, so dota-projections snapshots the board itself right before."""
+    doc = load(WORKFLOWS / "dota-projections.yml")
+    steps = doc["jobs"]["candidates"]["steps"]
+    cmds = [s.get("run", "") for s in steps]
+    snap = next(i for i, c in enumerate(cmds) if c.strip() == "python -m dota.props")
+    model = next(i for i, c in enumerate(cmds) if "dota_projection_job" in c)
+    assert snap < model
+    assert "working-directory" not in steps[snap]
+    assert steps[snap]["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
+
+
+def test_projection_job_may_idle_in_its_transaction_while_the_model_computes():
+    """2026-12-04: the Dota login's 60 s idle-in-transaction limit ended the candidate job's
+    session while the model computed for minutes. The job alone gets a longer, still bounded
+    allowance below its own time limit; the login's rule is unchanged."""
+    from dota import db_setup
+
+    assert db_setup.IDLE_IN_TRANSACTION_TIMEOUT == "60s"
+    job = load(WORKFLOWS / "dota-projections.yml")["jobs"]["candidates"]
+    run = next(s["run"] for s in job["steps"] if "dota_projection_job" in s.get("run", ""))
+    minutes = int(re.search(r'PGOPTIONS="-c idle_in_transaction_session_timeout=(\d+)min" python -m', run).group(1))
+    assert 10 <= minutes < job["timeout-minutes"]
+    for name in ("dota-watch.yml", "dota-props.yml", "dota-backfill.yml"):
+        assert "idle_in_transaction_session_timeout" not in (WORKFLOWS / name).read_text(encoding="utf-8")
+

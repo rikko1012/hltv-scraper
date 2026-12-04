@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import time
 from configparser import ConfigParser
 from datetime import date
 from pathlib import Path
@@ -124,6 +125,10 @@ def _list(values) -> list:
 
 class DotaStore:
     automatic_history = True
+    # seconds between connection attempts, as in the HLTV scraper: a database restart takes a
+    # minute or two, and the Dota login's connection limit can be reached for a moment while a
+    # props snapshot overlaps the scan (2026-12-03 04:22 UTC: "too many connections for role")
+    CONNECT_WAITS = (15, 30, 60, 120)
 
     def __init__(self, config: dict, schema: str = "dota"):
         _check_schema(schema)
@@ -131,12 +136,53 @@ class DotaStore:
         config = dict(config)
         if "database" in config and "dbname" not in config:  # old database.ini files
             config["dbname"] = config.pop("database")
-        self.con = psycopg2.connect(**config)
+        self._config = config
+        self.con = self._connect(config, self.CONNECT_WAITS)
+        self._session_setup()
+
+    def _session_setup(self) -> None:
         with self.con, self.con.cursor() as cur:
             # Unqualified names (frame() queries) resolve in our schema only; a missing schema
             # makes CREATE fail instead of falling back to public.
-            cur.execute(f"SET search_path TO {schema}")
+            cur.execute(f"SET search_path TO {self.schema}")
             cur.execute("SET TIME ZONE 'UTC'")
+
+    def ensure_open(self) -> bool:
+        """Reconnect when the server has closed the connection since the last statement.
+
+        A scan can wait minutes between two writes (a 90 s browser cool-down plus page retries),
+        and the hosted database closes connections now and then (2026-12-04: both scan attempts
+        ended on "SSL connection has been closed unexpectedly" in the first write after such a
+        wait, with nine series already saved). Only call it between transactions: every method
+        here commits its own. Returns True when a new connection was made."""
+        try:
+            with self.con, self.con.cursor() as cur:
+                cur.execute("SELECT 1")
+            return False
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            log.warning("database connection lost (%s) - reconnecting",
+                        (str(e).strip().splitlines() or ["closed"])[-1][:120])
+        try:
+            self.con.close()
+        except Exception:
+            pass
+        self.con = self._connect(self._config, self.CONNECT_WAITS)
+        self._session_setup()
+        return True
+
+    @staticmethod
+    def _connect(config: dict, waits: tuple[float, ...]):
+        """Connect, waiting out a short outage or a full connection limit instead of failing
+        the whole scan at once."""
+        for i, wait in enumerate((*waits, None)):
+            try:
+                return psycopg2.connect(**config)
+            except psycopg2.OperationalError as e:
+                if wait is None:
+                    raise
+                log.warning("database not reachable (%s); trying again in %ss (%d/%d)",
+                            str(e).strip().splitlines()[-1][:120], wait, i + 1, len(waits))
+                time.sleep(wait)
 
     @classmethod
     def from_config(cls, path: str | None = None, schema: str = "dota") -> DotaStore:

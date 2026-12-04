@@ -10,7 +10,7 @@ import pytest
 
 from conftest import FakeFetcher, load
 from dota import collector, dltv
-from dota.hltv_bridge import BlockedError
+from dota.hltv_bridge import BlockedError, NotFoundError
 
 UTC = timezone.utc
 MATCHES = "https://dltv.org/matches"
@@ -304,7 +304,8 @@ class DeletedPageInner(FakeFetcher):
     def get(self, url, wait_for=None):
         if url == S1_URL:
             self.requested.append(url)
-            raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+            raise NotFoundError(f"HTTP 404 / Cloudflare challenge for {url}",
+                                "<html><head><title>404</title></head><body>Not found</body></html>")
         return super().get(url, wait_for)
 
 
@@ -324,39 +325,33 @@ def test_a_deleted_series_page_fails_alone_and_the_scan_goes_on():
     summary = collector.update(store, factory, retries=2, retry_wait=0, sleep=slept.append)
     assert not summary.get("blocked")
     assert summary["scraped"] == 1 and list(summary["failed"]) == [S1]
-    assert "HTTP 404" in summary["failed"][S1] and "PageNotFound" in summary["failed"][S1]
+    assert "HTTP 404" in summary["failed"][S1] and "PageGone" in summary["failed"][S1]
     assert store.failures == {S1: 1}
     assert sum(f.requested.count(S1_URL) for f in inners) == 1  # no retry of a 404
     assert slept == []  # no backoff, no browser cool-down
     assert collector.cycle_ok(summary)
 
 
-def test_a_cycle_whose_only_failures_are_deleted_pages_is_still_ok():
-    """Not 'every series page failed - a layout change': the pages are simply gone."""
-    assert collector.cycle_ok({"blocked": None, "failed": {S1: "PageNotFound"}, "not_found": [S1],
-                               "scraped": 0})
-    assert not collector.cycle_ok({"blocked": None, "failed": {S1: "x", S2: "PageNotFound"},
-                                   "not_found": [S2], "scraped": 0})
+def test_more_removed_pages_than_tolerated_with_nothing_scraped_is_a_failed_cycle():
+    """A few removed matches are fine; every due page 404 is a URL change or an outage."""
+    n = collector.NOT_FOUND_TOLERATED
+    few = {"blocked": None, "failed": dict.fromkeys(range(n), "PageGone"), "gone": n, "scraped": 0}
+    many = {"blocked": None, "failed": dict.fromkeys(range(n + 1), "PageGone"), "gone": n + 1, "scraped": 0}
+    assert collector.cycle_ok(few) and not collector.cycle_ok(many)
+    assert collector.cycle_ok({**many, "scraped": 1})
     from dota.hltv_bridge import DltvFetcher
-
-    many = list(range(1, collector.NOT_FOUND_TOLERATED + 2))  # every due page 404: an outage, not deletions
-    assert not collector.cycle_ok({"blocked": None, "failed": dict.fromkeys(many, "PageNotFound"),
-                                   "not_found": many, "scraped": 0})
-    assert collector.cycle_ok({"blocked": None, "failed": dict.fromkeys(many, "PageNotFound"),
-                               "not_found": many, "scraped": 1})
 
     store = ListingStore({S1})
     summary = collector.update(store, lambda: DltvFetcher(DeletedPageInner(site()), retry_wait=0),
                                retries=2, retry_wait=0, sleep=lambda s: None)
-    assert summary["scraped"] == 0 and summary["not_found"] == [S1]
-    assert collector.cycle_ok(summary) and "1 not on DLTV any more" in collector._summary_line(summary)
+    assert summary["scraped"] == 0 and summary["gone"] == 1 and collector.cycle_ok(summary)
 
 
-def test_cli_page_not_found_is_a_clean_error(monkeypatch, caplog):
-    from dota.hltv_bridge import PageNotFound
+def test_cli_page_gone_is_a_clean_error(monkeypatch, caplog):
+    from dota.hltv_bridge import PageGone
 
     def boom(args):
-        raise PageNotFound("DLTV has no page at https://dltv.org/teams/x (HTTP 404): removed or renamed")
+        raise PageGone("HTTP 404: DLTV has no page at https://dltv.org/teams/x (removed or renamed)")
 
     monkeypatch.setattr(collector, "cmd_update", boom)  # build_parser binds it at call time
     assert collector.main(["update"]) == 2
@@ -746,3 +741,63 @@ def test_scan_enrichment_rises_only_with_the_api_key(monkeypatch, keyed):
                      retry_wait=0, now=datetime(2026, 12, 1, 20, 0, tzinfo=UTC), sleep=lambda s: None,
                      enrich_limit=40)
     assert seen == [collector.ENRICH_LIMIT_KEYED if keyed else 40]
+
+
+class RemovedPageFetcher(FakeFetcher):
+    """DLTV answers 404 for one series page (removed between two scans)."""
+
+    def __init__(self, pages, gone):
+        super().__init__(pages)
+        self.gone = gone
+
+    def get(self, url, wait_for=None):
+        if any(f"/matches/{sid}/" in url for sid in self.gone):
+            from dota.hltv_bridge import PageGone
+            self.requested.append(url)
+            raise PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
+        return super().get(url, wait_for)
+
+
+def test_a_removed_series_page_fails_alone_and_the_cycle_goes_on():
+    """2026-12-04: the first due series page was a 404; the scan ended as blocked twice and
+    scraped nothing. The removed page uses an attempt, is not retried, and the rest is scraped."""
+    from dota.store import UPDATE_OK_STATE_KEY
+
+    store = ListingStore({S1, S2})
+    made = []
+
+    def make():
+        made.append(RemovedPageFetcher(site(), {S1}))
+        return made[-1]
+
+    summary = collector.update(store, make, ranking_every_hours=0, retries=2, retry_wait=0)
+    assert not summary["blocked"] and summary["scraped"] == 1 and summary["gone"] == 1
+    assert list(summary["failed"]) == [S1] and "HTTP 404" in summary["failed"][S1]
+    assert store.failures == {S1: 1}
+    assert sum(u == S1_URL for f in made for u in f.requested) == 1  # no retries, no cool-downs
+    assert UPDATE_OK_STATE_KEY in store.state and collector.cycle_ok(summary)
+    assert "1 removed by DLTV" in collector._summary_line(summary)
+
+
+def test_a_cycle_whose_only_failures_are_removed_pages_is_not_a_failed_cycle():
+    store = ListingStore({S1})
+    summary = collector.update(store, lambda: RemovedPageFetcher(site(), {S1}), ranking_every_hours=0,
+                               retries=0, retry_wait=0)
+    assert summary["scraped"] == 0 and summary["gone"] == 1 and collector.cycle_ok(summary)
+    # a page that fails for another reason still makes an all-failed cycle a failure
+    assert not collector.cycle_ok({"blocked": None, "failed": {1: "x", 2: "404"}, "gone": 1, "scraped": 0})
+    assert not collector.cycle_ok({"blocked": None, "failed": 2, "gone": 1, "scraped": 0})
+
+
+def test_the_store_connection_is_checked_before_each_series_is_saved():
+    class CheckingStore(ListingStore):
+        checks = 0
+
+        def ensure_open(self):
+            CheckingStore.checks += 1
+
+    store = CheckingStore({S1, S2})
+    summary = collector.update(store, lambda: RemovedPageFetcher(site(), {S1}), ranking_every_hours=0,
+                               retries=0, retry_wait=0)
+    assert summary["scraped"] == 1 and summary["gone"] == 1 and CheckingStore.checks == 2
+
