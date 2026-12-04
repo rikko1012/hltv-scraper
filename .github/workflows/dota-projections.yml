@@ -12,7 +12,7 @@ concurrency:
 jobs:
   candidates:
     runs-on: ubuntu-latest
-    timeout-minutes: 25  # the model alone took 7 minutes on 2026-12-04
+    timeout-minutes: 25  # the model alone took 7 minutes on 2026-12-04; see the idle allowance below
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -37,20 +37,13 @@ jobs:
           DOTA_READ_DSN: ${{ secrets.DOTA_DB_DSN }}
           DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
           OPENBLAS_NUM_THREADS: '1'
-        # The job opens its database connections first and then computes for minutes (28 s on
-        # 2026-12-02, almost 7 min on 2026-12-04 after the history backfill); the idle connection
-        # was dropped meanwhile ("SSL connection has been closed unexpectedly" on the first
-        # write). TCP keepalives, added to either DSN form, keep it open while the model runs.
-        run: |
-          ka() {
-            case "$1" in
-              "") ;;
-              *://*\?*) printf '%s&%s' "$1" "keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=6" ;;
-              *://*) printf '%s?%s' "$1" "keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=6" ;;
-              *) printf '%s %s' "$1" "keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6" ;;
-            esac
-          }
-          DOTA_READ_DSN="$(ka "$DOTA_READ_DSN")" DOTA_DB_DSN="$(ka "$DOTA_DB_DSN")" python -m dota_projection_job
+        # The Dota login ends a session that sits idle inside a transaction for 60 s
+        # (dota/db_setup.py). This job opens its transaction first and then computes: 28 s of
+        # work on 2026-12-02, 4 to 7 minutes on 2026-12-04 after the history backfill, so its
+        # first write failed with "SSL connection has been closed unexpectedly". For this job
+        # only, the allowance is 20 minutes (below the job's own limit); every other Dota
+        # connection keeps the 60 s rule.
+        run: PGOPTIONS="-c idle_in_transaction_session_timeout=20min" python -m dota_projection_job
         working-directory: grader
       - name: Alert on candidate job failure
         if: failure()

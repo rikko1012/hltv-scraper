@@ -407,26 +407,17 @@ def test_projections_take_a_fresh_board_snapshot_before_the_model():
     assert steps[snap]["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
 
 
-def test_projection_job_keeps_its_database_connection_alive(tmp_path):
-    """2026-12-04: the model computed for 7 minutes and its idle connection was closed before
-    the first write. Both DSN forms get TCP keepalives; an unset DSN stays unset."""
-    import subprocess
+def test_projection_job_may_idle_in_its_transaction_while_the_model_computes():
+    """2026-12-04: the Dota login's 60 s idle-in-transaction limit ended the candidate job's
+    session while the model computed for minutes. The job alone gets a longer, still bounded
+    allowance below its own time limit; the login's rule is unchanged."""
+    from dota import db_setup
 
-    doc = load(WORKFLOWS / "dota-projections.yml")
-    job = doc["jobs"]["candidates"]
-    assert job["timeout-minutes"] >= 20
+    assert db_setup.IDLE_IN_TRANSACTION_TIMEOUT == "60s"
+    job = load(WORKFLOWS / "dota-projections.yml")["jobs"]["candidates"]
     run = next(s["run"] for s in job["steps"] if "dota_projection_job" in s.get("run", ""))
-    # a child process, as the real job is: it sees the DSNs the line sets for it
-    script = run.replace("python -m dota_projection_job",
-                         """sh -c 'printf "%s|%s" "$DOTA_READ_DSN" "$DOTA_DB_DSN"'""")
-    kv = "keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6"
-    url = kv.replace(" ", "&")
-    for read, write, want in [
-        ("postgresql://u:p@h/db", "postgresql://u:p@h/db?sslmode=require",
-         f"postgresql://u:p@h/db?{url}|postgresql://u:p@h/db?sslmode=require&{url}"),
-        ("host=h dbname=d user=u", "", f"host=h dbname=d user=u {kv}|"),
-    ]:
-        out = subprocess.run(["bash", "-ec", script], capture_output=True, text=True, check=True,
-                             env={"PATH": "/usr/bin:/bin", "DOTA_READ_DSN": read, "DOTA_DB_DSN": write})
-        assert out.stdout == want
+    minutes = int(re.search(r'PGOPTIONS="-c idle_in_transaction_session_timeout=(\d+)min" python -m', run).group(1))
+    assert 10 <= minutes < job["timeout-minutes"]
+    for name in ("dota-watch.yml", "dota-props.yml", "dota-backfill.yml"):
+        assert "idle_in_transaction_session_timeout" not in (WORKFLOWS / name).read_text(encoding="utf-8")
 
