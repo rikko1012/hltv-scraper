@@ -12,7 +12,7 @@ concurrency:
 jobs:
   candidates:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25  # the model alone took 7 minutes on 2026-12-04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -37,7 +37,20 @@ jobs:
           DOTA_READ_DSN: ${{ secrets.DOTA_DB_DSN }}
           DOTA_DB_DSN: ${{ secrets.DOTA_DB_DSN }}
           OPENBLAS_NUM_THREADS: '1'
-        run: python -m dota_projection_job
+        # The job opens its database connections first and then computes for minutes (28 s on
+        # 2026-12-02, almost 7 min on 2026-12-04 after the history backfill); the idle connection
+        # was dropped meanwhile ("SSL connection has been closed unexpectedly" on the first
+        # write). TCP keepalives, added to either DSN form, keep it open while the model runs.
+        run: |
+          ka() {
+            case "$1" in
+              "") ;;
+              *://*\?*) printf '%s&%s' "$1" "keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=6" ;;
+              *://*) printf '%s?%s' "$1" "keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=6" ;;
+              *) printf '%s %s' "$1" "keepalives=1 keepalives_idle=30 keepalives_interval=10 keepalives_count=6" ;;
+            esac
+          }
+          DOTA_READ_DSN="$(ka "$DOTA_READ_DSN")" DOTA_DB_DSN="$(ka "$DOTA_DB_DSN")" python -m dota_projection_job
         working-directory: grader
       - name: Alert on candidate job failure
         if: failure()
