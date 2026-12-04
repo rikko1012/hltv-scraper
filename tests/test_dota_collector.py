@@ -93,8 +93,8 @@ class FakeStore:
         self.successes.append(sid)
         self.failures.pop(sid, None)
 
-    def mark_failure(self, sid, error):
-        self.failures[sid] = self.failures.get(sid, 0) + 1
+    def mark_failure(self, sid, error, at_least=1):
+        self.failures[sid] = max(self.failures.get(sid, 0) + 1, at_least)
 
     def save_ranking(self, teams, on):
         self.rankings[on] = list(teams)
@@ -773,7 +773,7 @@ def test_a_removed_series_page_fails_alone_and_the_cycle_goes_on():
     summary = collector.update(store, make, ranking_every_hours=0, retries=2, retry_wait=0)
     assert not summary["blocked"] and summary["scraped"] == 1 and summary["gone"] == 1
     assert list(summary["failed"]) == [S1] and "HTTP 404" in summary["failed"][S1]
-    assert store.failures == {S1: 1}
+    assert store.failures == {S1: 5}  # given up at once (--max-attempts): not fetched every scan
     assert sum(u == S1_URL for f in made for u in f.requested) == 1  # no retries, no cool-downs
     assert UPDATE_OK_STATE_KEY in store.state and collector.cycle_ok(summary)
     assert "1 removed by DLTV" in collector._summary_line(summary)
@@ -800,4 +800,49 @@ def test_the_store_connection_is_checked_before_each_series_is_saved():
     summary = collector.update(store, lambda: RemovedPageFetcher(site(), {S1}), ranking_every_hours=0,
                                retries=0, retry_wait=0)
     assert summary["scraped"] == 1 and summary["gone"] == 1 and CheckingStore.checks == 2
+
+
+class ChallengedAfter404Fetcher(FakeFetcher):
+    """DLTV as seen on 2026-12-04: a removed page answers 404, and the same browser is then
+    challenged on its next page; a fresh browser is not."""
+
+    def __init__(self, pages, gone):
+        super().__init__(pages)
+        self.gone, self.flagged = gone, False
+
+    def get(self, url, wait_for=None):
+        from dota.hltv_bridge import PageGone
+        if "/matches/4" in url:
+            self.requested.append(url)
+            if self.flagged:
+                raise BlockedError("DLTV bot check on " + url)
+            if any(f"/matches/{sid}/" in url for sid in self.gone):
+                self.flagged = True
+                raise PageGone(f"HTTP 404: DLTV has no page at {url} (removed or renamed)")
+        return super().get(url, wait_for)
+
+
+def test_removed_pages_in_a_row_do_not_end_the_cycle_as_blocked():
+    """Run 47286280580: six pages of one qualifier were removed; each 404 got the browser
+    challenged on the next page, and after two cool-downs the cycle ended as blocked."""
+    gone = [429251, 429253, 429255, 429258]
+    pages = site()
+
+    class RemovedFirst(ListingStore):  # listed earlier, removed since: still due, ahead of the rest
+        def due_series(self, limit=None, max_attempts=5):
+            removed = [(sid, f"https://dltv.org/matches/{sid}/removed-qualifier-match") for sid in gone
+                       if self.failures.get(sid, 0) < max_attempts]
+            return removed + super().due_series(limit, max_attempts)
+
+    store = RemovedFirst({S1, S2})
+    waits, made = [], []
+
+    def make():
+        made.append(ChallengedAfter404Fetcher(pages, set(gone)))
+        return made[-1]
+
+    summary = collector.update(store, make, ranking_every_hours=0, retries=0, retry_wait=0, sleep=waits.append)
+    assert not summary["blocked"] and summary["gone"] == 4 and summary["scraped"] == 2
+    assert collector.BLOCK_COOLDOWN not in waits  # a fresh browser after each 404, no cool-down
+    assert all(store.failures[sid] == 5 for sid in gone)
 

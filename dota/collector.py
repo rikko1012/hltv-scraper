@@ -227,7 +227,7 @@ BLOCK_COOLDOWNS = 2     # fresh browsers tried per worker and cycle before the c
 
 def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, workers: int,
                 retries: int, retry_wait: float, sleep: Callable[[float], None],
-                stop: threading.Event | None = None) -> None:
+                stop: threading.Event | None = None, max_attempts: int = 5) -> None:
     """Fetch/parse in ``workers`` threads (one fetcher each); every database write stays on
     this thread, because the store's single connection is not meant to be shared."""
     workers = max(1, min(workers, len(due)))
@@ -270,6 +270,15 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
                             log.warning("DLTV bot check on %s - closing the browser, trying a fresh one "
                                         "in %.0f s (%d/%d)", url, BLOCK_COOLDOWN, cooldowns, BLOCK_COOLDOWNS)
                             cool_down = True
+                            break
+                        except PageGone as e:
+                            # The server answered (404), so this is not a block: the cool-down
+                            # count starts again. But DLTV challenges a browser on the page after
+                            # a 404 (2026-12-04: HTTP 503 and the gate on the next page, while a
+                            # fresh browser went straight through), so go on with a new one.
+                            results.put((sid, url, None, None, e))
+                            cooldowns = 0
+                            pending.pop(0)
                             break
                         except Exception as e:
                             results.put((sid, url, None, None, e))
@@ -321,14 +330,17 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
                     rollback()
         message = f"{type(error).__name__}: {error}"
         if isinstance(error, PageGone):
-            # DLTV removed or renamed the page: this series fails (and uses up an attempt), the
+            # DLTV removed or renamed the page: this series fails (and is given up, below), the
             # cycle goes on, and it does not count towards "every series page failed"
             summary["gone"] = summary.get("gone", 0) + 1
             log.warning("series %s (%s): %s", sid, url, message)
         else:
             log.error("series %s (%s) failed: %s", sid, url, message)
         summary["failed"][sid] = message
-        store.mark_failure(sid, message)
+        if isinstance(error, PageGone):  # given up at once; looked at again once a day
+            store.mark_failure(sid, message, max_attempts)
+        else:
+            store.mark_failure(sid, message)
     for t in threads:
         t.join()
     if fatal is not None and not summary["scraped"]:
@@ -410,7 +422,8 @@ def update(store, fetcher_factory, pages: int = 3, limit: int | None = None,
     if due and stop is not None and stop.is_set():
         summary["stopped"] = True
     elif due:
-        _scrape_due(store, fetcher_factory, due, summary, heroes, workers, retries, retry_wait, sleep, stop)
+        _scrape_due(store, fetcher_factory, due, summary, heroes, workers, retries, retry_wait, sleep, stop,
+                    max_attempts=max_attempts)
     prune = getattr(store, "prune_raw_pages", None)
     if prune is not None:  # bounded archive: the database may be shared with HLTV
         try:
