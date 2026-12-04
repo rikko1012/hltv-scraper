@@ -407,17 +407,14 @@ def test_projections_take_a_fresh_board_snapshot_before_the_model():
     assert steps[snap]["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
 
 
-def test_projection_job_may_idle_in_its_transaction_while_the_model_computes():
-    """2026-12-04: the Dota login's 60 s idle-in-transaction limit ended the candidate job's
-    session while the model computed for minutes. The job alone gets a longer, still bounded
-    allowance below its own time limit; the login's rule is unchanged."""
-    from dota import db_setup
-
-    assert db_setup.IDLE_IN_TRANSACTION_TIMEOUT == "60s"
-    job = load(WORKFLOWS / "dota-projections.yml")["jobs"]["candidates"]
-    run = next(s["run"] for s in job["steps"] if "dota_projection_job" in s.get("run", ""))
-    minutes = int(re.search(r'PGOPTIONS="-c idle_in_transaction_session_timeout=(\d+)min" python -m', run).group(1))
-    assert 10 <= minutes < job["timeout-minutes"]
-    for name in ("dota-watch.yml", "dota-props.yml", "dota-backfill.yml"):
-        assert "idle_in_transaction_session_timeout" not in (WORKFLOWS / name).read_text(encoding="utf-8")
+def test_projection_job_is_started_by_hand_only_while_it_takes_the_database_down():
+    """2026-12-04: each run's first write closed every connection to the shared database (the
+    CS2 scan failed with it). Paused until the job is fixed in the grader repository; restoring
+    the schedule means removing this test together with the PAUSED note in the workflow."""
+    text = (WORKFLOWS / "dota-projections.yml").read_text(encoding="utf-8")
+    on = load(WORKFLOWS / "dota-projections.yml")[True]
+    assert set(on) == {"workflow_dispatch"} and "PAUSED 2026-12-04" in text
+    for path in WORKFLOWS.glob("*.yml"):
+        if path.name != "dota-projections.yml":
+            assert "dota-projections" not in path.read_text(encoding="utf-8"), path.name
 
