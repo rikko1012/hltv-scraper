@@ -38,7 +38,7 @@ from typing import Callable
 from . import dltv
 from . import early as early_refill
 from .collector import _enrich_step, _scrape_with_retries
-from .hltv_bridge import BlockedError
+from .hltv_bridge import BlockedError, PageNotFound
 from .models import Heroes, PlayerMatch, PlayerMatchesPage
 from .store import BACKFILL_MAX_ATTEMPTS
 
@@ -319,7 +319,7 @@ def _get_page(session: Session, url: str, sleep, budget: Budget):
     for attempt in range(PAGE_RETRIES + 1):
         try:
             return dltv.parse_player_matches(session.get(url))
-        except BlockedError:
+        except (BlockedError, PageNotFound):  # a 404 does not come back on a retry
             raise
         except Exception as e:
             if attempt >= PAGE_RETRIES or budget.left() < PAGE_SECONDS + RETRY_WAIT * (attempt + 1):

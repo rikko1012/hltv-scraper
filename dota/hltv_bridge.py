@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import time
 from typing import Callable
 
@@ -29,6 +30,23 @@ log = logging.getLogger(__name__)
 DLTV_ORDER = ["scrapling", "flaresolverr", "camoufox", "uc"]
 
 _GATE_TITLES = ("checking your browser", "please confirm you are human")
+
+# HLTV's scrapling and FlareSolverr fetchers raise BlockedError("HTTP <status> / Cloudflare
+# challenge for <url>") for every status >= 400. A plain 404 is DLTV saying the page does not
+# exist (a match it deleted but still lists, 2026-12-04): Cloudflare and DLTV's own gate answer
+# 403 / 503, never 404. Treating it as a block ended whole scans after two 90 s cool-downs.
+_NOT_FOUND = re.compile(r"HTTP 404 / ")
+
+
+class PageNotFound(Exception):
+    """DLTV answered HTTP 404 for this page: the page's own failure (counted towards its
+    attempts), not a bot check. Deliberately not a BlockedError."""
+
+
+def _not_found(error: BaseException, url: str) -> PageNotFound | None:
+    if _NOT_FOUND.match(str(error)):
+        return PageNotFound(f"DLTV has no page at {url} (HTTP 404): removed or renamed")
+    return None
 
 
 def _is_gate(html: str) -> bool:
@@ -64,7 +82,13 @@ class DltvFetcher:
 
     def get(self, url: str, wait_for: str | None = None) -> str:
         for attempt in range(self.retries + 1):
-            html = self.inner.get(url, wait_for)
+            try:
+                html = self.inner.get(url, wait_for)
+            except BlockedError as e:
+                gone = _not_found(e, url)
+                if gone is not None:
+                    raise gone from None
+                raise
             if not _is_gate(html):
                 return html
             if attempt < self.retries:
@@ -90,6 +114,9 @@ class DltvFallbackFetcher(FallbackFetcher):
                     raise BlockedError(f"DLTV bot check on {url}")
                 return html
             except BlockedError as e:
+                gone = _not_found(e, url)
+                if gone is not None:  # the page is gone: another backend would not find it either
+                    raise gone from None
                 log.warning("%s blocked on %s (%s) - switching backend", self.name, url, e)
                 self._advance()  # raises BlockedError once every backend has failed
 

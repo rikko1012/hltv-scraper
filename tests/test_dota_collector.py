@@ -297,6 +297,40 @@ def test_update_stops_on_bot_check_without_using_up_attempts():
     assert store.failures == {}  # not the page's fault
 
 
+class DeletedPageInner(FakeFetcher):
+    """HLTV's scrapling fetcher on a match DLTV deleted but still lists (runner, 2026-12-04):
+    HTTP 404 with no challenge, reported as BlockedError like every status >= 400."""
+
+    def get(self, url, wait_for=None):
+        if url == S1_URL:
+            self.requested.append(url)
+            raise BlockedError(f"HTTP 404 / Cloudflare challenge for {url}")
+        return super().get(url, wait_for)
+
+
+def test_a_deleted_series_page_fails_alone_and_the_scan_goes_on():
+    """A 404 is the page's own failure: counted once, not retried, no cool-down, and the other
+    due series are still scraped (it used to end the whole scan as 'blocked')."""
+    from dota.hltv_bridge import DltvFetcher
+
+    store = ListingStore({S1, S2})
+    inners = []
+
+    def factory():
+        inners.append(DeletedPageInner(site()))
+        return DltvFetcher(inners[-1], retry_wait=0)
+
+    slept = []
+    summary = collector.update(store, factory, retries=2, retry_wait=0, sleep=slept.append)
+    assert not summary.get("blocked")
+    assert summary["scraped"] == 1 and list(summary["failed"]) == [S1]
+    assert "HTTP 404" in summary["failed"][S1] and "PageNotFound" in summary["failed"][S1]
+    assert store.failures == {S1: 1}
+    assert sum(f.requested.count(S1_URL) for f in inners) == 1  # no retry of a 404
+    assert slept == []  # no backoff, no browser cool-down
+    assert collector.cycle_ok(summary)
+
+
 class TiredSessionFetcher(FakeFetcher):
     """DLTV flags a browser after many pages; a fresh browser goes through (runner, 2026-12-01)."""
 

@@ -22,7 +22,7 @@ from typing import Callable
 from urllib.parse import urljoin, urlparse
 
 from . import dltv
-from .hltv_bridge import BlockedError, add_browser_args, options_from_args
+from .hltv_bridge import BlockedError, PageNotFound, add_browser_args, options_from_args
 from .hltv_bridge import fetcher_factory as _bridge_factory
 from .models import BASE_URL, Heroes, ListedMatch, RankedTeam, Series
 from .store import (
@@ -195,7 +195,8 @@ class _Stopped(Exception):
 def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock,
                          retries: int, retry_wait: float, sleep: Callable[[float], None],
                          stop: threading.Event | None = None):
-    """A bot-check block is not retried here (the backend has already given up on it)."""
+    """A bot-check block is not retried here (the backend has already given up on it), nor a
+    page DLTV answers 404 for (fails at once; the next cycle tries again until max_attempts)."""
     for attempt in range(retries + 1):
         with lock:  # parse_series copies the table; never while another thread grows it
             snapshot = Heroes(dict(heroes.by_dltv_id), dict(heroes.by_steam_id))
@@ -204,7 +205,7 @@ def _scrape_with_retries(fetcher, url: str, heroes: Heroes, lock: threading.Lock
             with lock:
                 _merge_heroes(heroes, html)
             return series, html
-        except BlockedError:
+        except (BlockedError, PageNotFound):
             raise
         except Exception as e:
             if stop is not None and stop.is_set():
