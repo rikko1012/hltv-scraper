@@ -751,23 +751,39 @@ class Database:
             )
 
     def weapons_todo(self, limit: int = 80, days: int = 90, refresh_days: int = 7,
-                     max_attempts: int = 5) -> list[tuple]:
-        """Recently seen players whose weapon page was never read or is older than
-        ``refresh_days``; never-read first, then by latest match: (playerid, nickname)."""
+                     max_attempts: int = 5, played_refresh_hours: float = 20) -> list[tuple]:
+        """Recently seen players whose weapon page is due: never read, older than
+        ``refresh_days``, or read before a match they have played since (once that read is
+        ``played_refresh_hours`` old). Order: never read, then players on the props board
+        (a line for a match not started yet), then the oldest read: (playerid, nickname).
+
+        2026-12-05: Leen and next1me were read on Nov 29 and, with a weekly refresh only, kept
+        those numbers through the matches they played after it, while on the board."""
         with self.con.cursor() as cur:
+            cur.execute("SELECT to_regclass('prop_lines') IS NOT NULL")
+            has_props = cur.fetchone()[0]
+            board = ("""SELECT DISTINCT lower(player) AS name FROM prop_lines
+                        WHERE start_time IS NULL OR start_time > now()""" if has_props
+                     else "SELECT NULL::text AS name WHERE false")
             cur.execute(
-                """SELECT p.playerid, p.name
+                f"""SELECT p.playerid, p.name
                    FROM (SELECT ps.playerid, max(mo.date) AS last_played
                          FROM player_stats ps JOIN match_overview mo USING (matchid)
-                         WHERE mo.date >= current_date - %s GROUP BY ps.playerid) recent
+                         WHERE mo.date >= current_date - %(days)s GROUP BY ps.playerid) recent
                    JOIN players p USING (playerid)
                    LEFT JOIN weapons_status st USING (playerid)
-                   WHERE (st.fetched_at IS NULL OR st.fetched_at < now() - make_interval(days => %s))
-                     AND (coalesce(st.attempts, 0) < %s OR st.fetched_at IS NOT NULL)
+                   LEFT JOIN ({board}) b ON b.name = lower(p.name)
+                   WHERE (st.fetched_at IS NULL
+                          OR st.fetched_at < now() - make_interval(days => %(refresh)s)
+                          OR (recent.last_played >= (st.fetched_at AT TIME ZONE 'UTC')::date
+                              AND st.fetched_at < now() - make_interval(secs => %(played)s)))
+                     AND (coalesce(st.attempts, 0) < %(attempts)s OR st.fetched_at IS NOT NULL)
                      AND (st.not_before IS NULL OR st.not_before <= now())
-                   ORDER BY st.fetched_at IS NOT NULL, st.fetched_at, recent.last_played DESC, p.playerid
-                   LIMIT %s""",
-                (days, refresh_days, max_attempts, limit),
+                   ORDER BY st.fetched_at IS NOT NULL, b.name IS NULL, st.fetched_at,
+                            recent.last_played DESC, p.playerid
+                   LIMIT %(limit)s""",
+                {"days": days, "refresh": refresh_days, "attempts": max_attempts,
+                 "played": played_refresh_hours * 3600, "limit": limit},
             )
             rows = cur.fetchall()
         self.con.commit()

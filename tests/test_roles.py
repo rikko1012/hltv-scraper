@@ -176,3 +176,40 @@ def test_awp_summary(db):
     db.save_weapons(p1, {"awp": 291, "ak47": 520}, date(2026, 7, 9), date(2026, 10, 7))
     db.save_weapons(p2, {"awp": 3, "ak47": 326}, date(2026, 7, 9), date(2026, 10, 7))
     assert sorted(db.awp_summary()) == [("<10%", None, 1), (">=25%", None, 1)]
+
+
+def test_weapons_are_read_again_after_a_new_match_and_board_players_go_first(db):
+    """2026-12-05: Leen and next1me were read on Nov 29 and kept those numbers through the
+    matches they played after it (weekly refresh only), while they were on the props board."""
+    from test_db import seeded
+
+    seeded(db)  # one match, ten players, played on the match's date
+    players = db.recent_players(days=100000)
+    ids = [pid for pid, _, _ in players]
+    played = db.frame("SELECT max(date) AS d FROM match_overview")["d"][0]
+    with db.con, db.con.cursor() as cur:
+        # all read two days ago, i.e. after the match: nothing is due (the weekly rule still holds)
+        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '2 days')",
+                        [(pid,) for pid in ids])
+        cur.execute("UPDATE match_overview SET date = (now() - interval '3 days')::date")
+    assert db.weapons_todo(days=100000) == []
+
+    with db.con, db.con.cursor() as cur:  # they play again today
+        cur.execute("UPDATE match_overview SET date = current_date")
+    due = db.weapons_todo(days=100000)
+    assert sorted(pid for pid, _ in due) == sorted(ids)
+
+    with db.con, db.con.cursor() as cur:  # a read 2 hours ago is not repeated on every scan
+        cur.execute("UPDATE weapons_status SET fetched_at = now() - interval '2 hours'")
+    assert db.weapons_todo(days=100000) == []
+
+    with db.con, db.con.cursor() as cur:  # players on the props board are read first
+        cur.execute("UPDATE weapons_status SET fetched_at = now() - interval '2 days' + (playerid % 7) * interval '1 minute'")
+        last_nick = players[-1][1]
+        cur.execute("INSERT INTO prop_lines (book, line_id, start_time, player, market, maps, line) VALUES "
+                    "('prizepicks', '1', now() + interval '3 hours', %s, 'kills', '1-2', 30.5), "
+                    "('underdog', '2', now() - interval '1 day', %s, 'kills', '1-2', 30.5)",
+                    (last_nick.upper(), players[0][1]))  # the second line's match has started: not the board
+    due = db.weapons_todo(days=100000)
+    assert due[0][0] == players[-1][0] and len(due) == len(ids)
+    assert played is not None
