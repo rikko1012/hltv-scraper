@@ -63,6 +63,11 @@ class BrowserOptions:
     backend: str = "auto"
     headless: bool = True
     timeout: float = 45.0  # seconds to wait for a page / the challenge to clear
+    # FlareSolverr gives up on a page after this long (or ``timeout``, when that is shorter). A
+    # challenge it solves takes 12-20 s (51 solves in four scans on 2026-12-04, none over 20.0 s);
+    # one it cannot solve used to hold the scan for the full 45 s, 15-19 times per slow scan
+    # (11-14 of 22-27 minutes), before the retry with a fresh session got through.
+    solve_timeout: float = 30.0
     challenge_retries: int = 2  # reloads when a Cloudflare challenge does not clear
     flaresolverr_url: str = field(
         default_factory=lambda: os.environ.get("FLARESOLVERR_URL", "http://localhost:8191/v1")
@@ -291,7 +296,7 @@ class FlareSolverrFetcher(_BaseFetcher):
             "cmd": "request.get",
             "url": url,
             "session": self._session,
-            "maxTimeout": int(self.options.timeout * 1000),
+            "maxTimeout": int(min(self.options.timeout, self.options.solve_timeout) * 1000),
         }
         if self.options.cookies:
             payload["cookies"] = [{"name": c["name"], "value": c["value"]} for c in self.options.cookies]

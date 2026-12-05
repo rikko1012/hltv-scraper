@@ -171,3 +171,20 @@ def test_auto_starts_over_after_every_backend_failed(monkeypatch):
         with pytest.raises(BlockedError):
             fetcher.get("https://www.hltv.org/matches")
         assert fetcher.get("https://www.hltv.org/results") == "<html>ok</html>"  # not stuck
+
+
+def test_flaresolverr_gives_up_on_a_page_after_the_solve_timeout(flaresolverr):
+    """2026-12-04: unsolvable challenges held each slow scan for 45 s, 15-19 times; solved ones
+    took 20 s at most. The page limit sent to FlareSolverr is the shorter of the two settings."""
+    def sent(**options):
+        FakeFlareSolverr.calls.clear()
+        with make_fetcher(BrowserOptions(backend="flaresolverr", flaresolverr_url=flaresolverr,
+                                         delay=(0, 0), **options)) as fetcher:
+            fetcher.get("https://www.hltv.org/results")
+        return next(c["maxTimeout"] for c in FakeFlareSolverr.calls if c["cmd"] == "request.get")
+
+    assert sent() == 30000                              # default: 30 s, not the 45 s page timeout
+    assert sent(timeout=90) == 30000                    # a longer page timeout does not lengthen it
+    assert sent(timeout=10) == 10000                    # a shorter one still applies
+    assert sent(timeout=90, solve_timeout=60) == 60000  # and it can be raised on purpose
+
