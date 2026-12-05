@@ -26,16 +26,26 @@
 # Database for grading: same as the watch workflow - the HLTV_DB_DSN secret, or
 # else the dump on the `data` branch.
 #
-# Cadence: hourly at :41 and after every HLTV scan; GitHub skips many scheduled
-# runs, so the status workflow also starts one when the last is over 70 minutes old.
-# One run takes about a minute of Actions time. For lines within a minute of a
-# board drop, run `hltv-scraper props --watch 1` on an always-on machine (README).
+# Cadence: every few minutes. Each run on the default branch starts the next one
+# about 2.5 minutes after it ends (the last step), so a new board or a bumped line is
+# saved within ~4 minutes. GitHub fired only 3 of 48 hourly cron slots on 2026-12-03/04,
+# so the cron at :41, the run after every HLTV scan, the status workflow (starts one
+# when the last is over 70 minutes old) and the Claude heartbeat only restart the loop
+# if it stops. Set the repository variable PROPS_LOOP to "off" to stop it.
+# Quick reads (the loop, except in the first 6 minutes of each half hour) only read the
+# books and save the board; full runs also grade, read Thunderpick and report status.
+# For lines within a minute of a board drop, run `hltv-scraper props --watch 1` on an
+# always-on machine (README).
 name: props
 
 on:
   schedule:
     - cron: "41 * * * *"
   workflow_dispatch:
+    inputs:
+      chain:
+        description: "Set by the loop: 1 = a quick read unless it is the first 6 minutes of a half hour"
+        default: ""
   workflow_run:  # grade right after new HLTV stats
     workflows: [watch]
     types: [completed]
@@ -52,12 +62,21 @@ permissions:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12  # 6 for grading at most, the pause before the next read, and the rest
     env:
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
       LOCAL_DSN: host=localhost port=5432 dbname=hltv user=postgres password=postgres
     steps:
+      - name: Quick read or full run
+        id: plan
+        env:
+          CHAIN: ${{ inputs.chain }}
+        run: |
+          m=$(date -u +%-M)
+          if [ "$CHAIN" = 1 ] && [ $((m % 30)) -ge 6 ]; then quick=true; else quick=false; fi
+          echo "quick=$quick" >> "$GITHUB_OUTPUT"
+          echo "quick read: $quick"
       - uses: actions/checkout@v7
       - name: Local database (the runner's own PostgreSQL, no image download)
         run: bash scripts/local-postgres.sh hltv
@@ -70,7 +89,7 @@ jobs:
         # 2026-10-16: Thunderpick's edge answers CS2 Scout's own server with HTTP 429 for hours; one read from here returns
         # every CS2 match's odds (table thunderpick_snapshots), which CS2 Scout uses when it is newer than its own. Never
         # fails the props run. Needs the THUNDERPICK_API_KEY secret (without it the step says so and reads nothing).
-        if: env.EXTERNAL_DSN != ''
+        if: env.EXTERNAL_DSN != '' && steps.plan.outputs.quick != 'true'
         continue-on-error: true
         env:
           THUNDERPICK_API_KEY: ${{ secrets.THUNDERPICK_API_KEY }}
@@ -117,6 +136,7 @@ jobs:
 
       - name: Grade against HLTV stats
         id: grade
+        if: steps.plan.outputs.quick != 'true'  # quick reads keep the last grades
         continue-on-error: true  # the snapshot is saved either way
         # grading must never hold up the lines: past this it stops, the last grades are kept and
         # its alert opens, and the board is still saved within the job's 10 minutes
@@ -133,9 +153,15 @@ jobs:
           hltv-scraper grade /tmp/props/history.csv --tz America/New_York -o /tmp/props/graded.new.csv
           mv /tmp/props/graded.new.csv /tmp/props/graded.csv
 
-      - name: Keep the last grades if grading failed
-        if: steps.grade.outcome == 'failure'
-        run: git show origin/props-data:graded.csv > /tmp/props/graded.csv 2>/dev/null || true
+      - name: Keep the last grades (quick read, or grading failed)
+        if: steps.grade.outcome != 'success'
+        run: |
+          # never an empty graded.csv: an unreadable copy leaves whatever is there
+          if git show origin/props-data:graded.csv > /tmp/props/graded.old 2>/dev/null && [ -s /tmp/props/graded.old ]; then
+            mv /tmp/props/graded.old /tmp/props/graded.csv
+          else
+            rm -f /tmp/props/graded.old
+          fi
 
       - name: Save to the props-data branch
         id: save
@@ -151,13 +177,15 @@ jobs:
         # prop_lines, prop_grades and prop_status, which CS2 Scout reads like the HLTV data
         id: db
         if: always() && steps.save.outcome == 'success' && env.EXTERNAL_DSN != ''
-        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York
+        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York ${{ steps.plan.outputs.quick == 'true' && '--no-grades' || '' }}
 
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
         uses: actions/checkout@v7
       - name: Alert per book
-        if: always() && steps.scrape.outputs.clean == 'true'  # after a crash the log says nothing about the books
+        # after a crash the log says nothing about the books; quick reads leave the issues to the full runs
+        # (twice an hour and after each scan), so a book that is down is not commented on every few minutes
+        if: always() && steps.scrape.outputs.clean == 'true' && steps.plan.outputs.quick != 'true'
         env:
           FAILED: ${{ steps.scrape.outputs.failed }}
         run: |
@@ -209,5 +237,19 @@ jobs:
       - name: Report status
         # Props runs started by the Actions bot (catch-up heartbeats) do not fire the status
         # workflow on their own, so ask for the report explicitly (same as watch.yml).
-        if: always() && github.actor == 'github-actions[bot]'
+        if: always() && github.actor == 'github-actions[bot]' && (failure() || steps.plan.outputs.quick != 'true')
         run: gh workflow run status.yml --ref "$GITHUB_REF_NAME" -f run_id="$GITHUB_RUN_ID" -f workflow=props
+
+      - name: Start the next read in a few minutes
+        # the loop (see the top of this file); a failed run continues it too, a cancelled one does not
+        # (schedule and workflow_run runs are always on the default branch; a manual start on another branch does not loop)
+        if: >-
+          always() && !cancelled() && vars.PROPS_LOOP != 'off'
+          && (github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch)
+        run: |
+          sleep 150
+          for i in 1 2 3; do
+            gh workflow run props.yml --ref "$GITHUB_REF_NAME" -f chain=1 && exit 0
+            sleep $((i * 10))
+          done
+          echo "::warning::could not start the next read - the cron, the status workflow or the next scan restarts the loop"

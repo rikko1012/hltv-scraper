@@ -345,7 +345,12 @@ database: kills and headshot kills from the map-stats pages for Map 1, Map 2 and
 - `no_match`: no HLTV match for the player within a day of the start, 2+ days later (most often
   neither team is in the tracked top 200)
 
-The `props` workflow runs hourly and after every HLTV scan: it reads both books, grades, and saves
+The `props` workflow runs every few minutes: each run starts the next one about 2.5 minutes after it
+ends, so a new board or a bumped line is saved within ~4 minutes (GitHub fired only 3 of 48 hourly cron
+slots on 2026-12-03/04; the cron, the run after every scan, the status workflow and the heartbeat now
+only restart the loop if it stops; the repository variable `PROPS_LOOP=off` stops it). Quick reads
+save the board only; the run after every HLTV scan and the first one in each half hour also grade
+(`props-db --no-grades` keeps the stored grades on a quick read). A full run reads both books, grades, and saves
 `scout.csv`, `latest.csv`, `history.csv`, `graded.csv` and `status.json` to the `props-data` branch.
 Each run also gives them to CS2 Scout through the shared database (`hltv-scraper props-db DIR`):
 `prop_lines` (both books' boards with their moves and the other book's line; start times in UTC),
