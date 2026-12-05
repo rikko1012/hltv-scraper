@@ -490,6 +490,11 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
     end = today or date.today()
     start = end - timedelta(days=days)
     log.info("weapons: %d player weapon pages to read", len(todo))
+    try:   # the last-7-days page only for players who played in it (an idle player's page has no rows to wait for)
+        week_ids = db.played_within(recent_days) if recent_days else set()
+    except Exception as e:
+        log.info("weapons: this week's players not read (%s) - no 7-day pages this scan", _short(e))
+        week_ids = set()
     stored = failed = streak = 0
     deadline = clock() + max_seconds
     with fetcher_factory() as fetcher:
@@ -503,7 +508,7 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
                 db.save_weapons(player_id, kills, start, end)
                 stored += 1
                 streak = 0
-                if recent_days:
+                if recent_days and player_id in week_ids and clock() <= deadline:
                     read_recent_weapons(db, fetcher, player_id, nickname, end, recent_days)
             except Exception as e:
                 failed += 1

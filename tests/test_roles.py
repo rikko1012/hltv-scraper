@@ -293,10 +293,10 @@ def test_a_player_without_this_weeks_read_is_due(db):
     seeded(db)
     ids = [pid for pid, _, _ in db.recent_players(days=100000)]
     with db.con, db.con.cursor() as cur:
-        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '3 hours')", [(pid,) for pid in ids])
+        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '7 hours')", [(pid,) for pid in ids])
         cur.execute("UPDATE match_overview SET date = current_date - 2")
     assert sorted(pid for pid, _ in db.weapons_todo(days=100000)) == sorted(ids)     # no week read yet
-    assert db.weapons_todo(days=100000, week_wait_hours=4) == []                    # read 3 h ago: wait
+    assert db.weapons_todo(days=100000, week_wait_hours=8) == []                    # read 7 h ago: wait
     for pid in ids:
         db.save_weapons_recent(pid, {"ak47": 40}, date.today() - timedelta(days=7), date.today())
     assert db.weapons_todo(days=100000) == []                                        # this week read
@@ -304,3 +304,40 @@ def test_a_player_without_this_weeks_read_is_due(db):
         cur.execute("UPDATE match_overview SET date = current_date - 20")
         cur.execute("DELETE FROM player_weapon_kills_recent")
     assert db.weapons_todo(days=100000) == []                                        # not played this week
+
+
+class _WeekDB:
+    """scrape_weapons against a stub: who played this week decides who gets a 7-day page"""
+    def __init__(self, todo, week):
+        self.todo, self.week, self.saved, self.recent = todo, week, [], []
+
+    def weapons_todo(self, **k):
+        return self.todo
+
+    def played_within(self, days):
+        return self.week
+
+    def save_weapons(self, pid, kills, start, end):
+        self.saved.append(pid)
+
+    def save_weapons_recent(self, pid, kills, start, end):
+        self.recent.append(pid)
+
+    def mark_weapons_failed(self, *a, **k):
+        pass
+
+    def awp_summary(self):
+        return []
+
+
+def test_the_week_page_is_read_only_for_players_who_played_this_week():
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    pages = {pipeline.weapons_url(pid, n, end - timedelta(days=d), end): load("weapons_karrigan.html")
+             for pid, n in ((1, "a"), (2, "b")) for d in (90, 7)}
+    f = FakeFetcher(pages)
+    db = _WeekDB([(1, "a"), (2, "b")], week={2})
+    assert pipeline.scrape_weapons(db, lambda: f, today=end) == (2, 0)
+    assert db.saved == [1, 2] and db.recent == [2]
+    assert not any("startDate=2026-11-28" in u and "/1/a?" in u for u in f.requested)

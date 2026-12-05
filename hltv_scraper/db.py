@@ -752,7 +752,7 @@ class Database:
 
     def weapons_todo(self, limit: int = 80, days: int = 90, refresh_days: int = 7,
                      max_attempts: int = 5, played_refresh_hours: float = 20, recent_days: int = 7,
-                     week_wait_hours: float = 2) -> list[tuple]:
+                     week_wait_hours: float = 6) -> list[tuple]:
         """Recently seen players whose weapon page is due: never read, older than
         ``refresh_days``, or read before a match they have played since (once that read is
         ``played_refresh_hours`` old). Order: never read, then players on the props board
@@ -762,7 +762,7 @@ class Database:
         those numbers through the matches they played after it, while on the board.
         Also due: a player who played in the last ``recent_days`` with no last-7-days read covering his
         last match (player_weapon_kills_recent, the week's role), once his last read is ``week_wait_hours``
-        old (a player whose week page fails is tried again about every scan, not in a loop)."""
+        old (longer than a scan: a player whose week page fails is tried again a few scans later, not every scan)."""
         with self.con.cursor() as cur:
             cur.execute("SELECT to_regclass('prop_lines') IS NOT NULL")
             has_props = cur.fetchone()[0]
@@ -787,7 +787,7 @@ class Database:
                           OR (recent.last_played >= (st.fetched_at AT TIME ZONE 'UTC')::date
                               AND st.fetched_at < now() - make_interval(secs => %(played)s))
                           OR (recent.last_played >= current_date - %(recent_days)s
-                              AND (wk.week_end IS NULL OR wk.week_end < recent.last_played)
+                              AND (wk.week_end IS NULL OR wk.week_end < recent.last_played::date)
                               AND st.fetched_at < now() - make_interval(secs => %(week_wait)s)))
                      AND (coalesce(st.attempts, 0) < %(attempts)s OR st.fetched_at IS NOT NULL)
                      AND (st.not_before IS NULL OR st.not_before <= now())
@@ -816,6 +816,15 @@ class Database:
                 "not_before = NULL, updated_at = now()",
                 (player_id,),
             )
+
+    def played_within(self, days: int) -> set[int]:
+        """Players with a stored match in the last ``days`` days (who has a this-week weapon page to read)."""
+        with self.con.cursor() as cur:
+            cur.execute("""SELECT DISTINCT ps.playerid FROM player_stats ps JOIN match_overview mo USING (matchid)
+                           WHERE mo.date >= current_date - %s""", (days,))
+            out = {r[0] for r in cur.fetchall()}
+        self.con.commit()
+        return out
 
     def save_weapons_recent(self, player_id: int, kills: dict[str, int], start: date, end: date) -> None:
         """The last-7-days weapon kills (player_weapon_kills_recent); an empty dict (no kills in the
