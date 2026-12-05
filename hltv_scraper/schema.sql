@@ -292,6 +292,19 @@ CREATE TABLE IF NOT EXISTS player_weapon_kills (
     PRIMARY KEY (playerid, weapon)
 );
 
+-- The same page over the last 7 days only (read right after the 90-day page): a role change shows here
+-- within a week, while the 90-day window takes months (2026-12-05: next1me AWPer -> rifler, leen rifler ->
+-- AWPer from Nov 15; on Dec 5 the 90-day share still had next1me at 29% and leen at 13%). A player with no
+-- kills in the window has no rows.
+CREATE TABLE IF NOT EXISTS player_weapon_kills_recent (
+    playerid   INT NOT NULL,
+    weapon     TEXT NOT NULL,
+    kills      INT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date   DATE NOT NULL,
+    PRIMARY KEY (playerid, weapon)
+);
+
 -- When each player's weapon page was last read, and failures (retried later, a few times).
 CREATE TABLE IF NOT EXISTS weapons_status (
     playerid   INT PRIMARY KEY,
@@ -328,6 +341,17 @@ FROM players p
 JOIN player_weapon_kills w USING (playerid)
 LEFT JOIN player_roles r USING (playerid)
 GROUP BY p.playerid, p.name, r.roles, r.is_igl, r.is_awper, r.team_match;
+
+-- One row per player: AWP kills and their share over the last 7 days (player_weapon_kills_recent).
+CREATE OR REPLACE VIEW player_awp_recent AS
+SELECT w.playerid,
+       sum(w.kills)::INT AS kills,
+       coalesce(sum(w.kills) FILTER (WHERE w.weapon = 'awp'), 0)::INT AS awp_kills,
+       round(coalesce(sum(w.kills) FILTER (WHERE w.weapon = 'awp'), 0)::NUMERIC
+             / nullif(sum(w.kills), 0), 3) AS awp_share,
+       min(w.start_date) AS start_date, max(w.end_date) AS end_date
+FROM player_weapon_kills_recent w
+GROUP BY w.playerid;
 
 -- CS2 pick'em lines from PrizePicks and Underdog (props workflow, hourly), for CS2 Scout.
 -- prop_lines: the board now, one row per line, with its moves (open_line .. moved_at, UTC) and

@@ -15,7 +15,7 @@ from .browser import BlockedError, Fetcher
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_events, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
-from .parsers.weapons import parse_weapons
+from .parsers.weapons import WeaponsParseError, parse_weapons
 from .parsers import MAPSTATS_VERSIONS, parse_economy, parse_mapstats_detail
 from .parsers.mapchances import parse_map_chances
 from .validate import ERROR, RETRY, validate_match
@@ -476,10 +476,13 @@ def weapons_url(player_id: int, nickname: str, start: date, end: date) -> str:
 
 def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300, days: int = 90,
                    refresh_days: int = 7, give_up_after: int = 3, max_seconds: float = 900,
-                   today: date | None = None, clock: Callable[[], float] = time.monotonic) -> tuple[int, int]:
+                   today: date | None = None, clock: Callable[[], float] = time.monotonic,
+                   recent_days: int = 7) -> tuple[int, int]:
     """Kills per weapon (AWP kills above all) over the last ``days`` for players seen in that
     window, from their HLTV weapon stats pages: up to ``limit`` per call and ``max_seconds``
     (so a scan stays short), never-read players first, each refreshed every ``refresh_days``.
+    After each player's page, the same page over the last ``recent_days`` (this week: a role change
+    shows there first, 2026-12-05); a failed recent page keeps the 90-day read and is logged only.
     Returns (stored, failed)."""
     todo = db.weapons_todo(limit=limit, days=days, refresh_days=refresh_days)
     if not todo:
@@ -500,6 +503,8 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
                 db.save_weapons(player_id, kills, start, end)
                 stored += 1
                 streak = 0
+                if recent_days:
+                    read_recent_weapons(db, fetcher, player_id, nickname, end, recent_days)
             except Exception as e:
                 failed += 1
                 streak += 1
@@ -515,6 +520,30 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
     except Exception as e:
         log.info("weapons: no summary (%s)", _short(e))
     return stored, failed
+
+
+def read_recent_weapons(db, fetcher, player_id: int, nickname: str, end: date, recent_days: int) -> bool:
+    """This week's weapon page (player_weapon_kills_recent). A page with no weapon rows = no kills in the
+    window (rows cleared); anything else that fails keeps the stored rows. Never raises."""
+    start = end - timedelta(days=recent_days)
+    try:
+        html = fetcher.get(weapons_url(player_id, nickname, start, end), wait_for=".stats-row")
+    except Exception as e:
+        log.info("weapons (last %d days) for %s (%s) not read: %s", recent_days, nickname, player_id, _short(e))
+        return False
+    try:
+        kills = parse_weapons(html)
+    except WeaponsParseError as e:
+        if "no weapon rows" not in str(e):
+            log.info("weapons (last %d days) for %s (%s) not stored: %s", recent_days, nickname, player_id, _short(e))
+            return False
+        kills = {}
+    try:
+        db.save_weapons_recent(player_id, kills, start, end)
+        return True
+    except Exception as e:
+        log.info("weapons (last %d days) for %s (%s) not saved: %s", recent_days, nickname, player_id, _short(e))
+        return False
 
 
 ROLES_KEY = "roles_refreshed_at"

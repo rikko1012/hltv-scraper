@@ -804,6 +804,18 @@ class Database:
                 (player_id,),
             )
 
+    def save_weapons_recent(self, player_id: int, kills: dict[str, int], start: date, end: date) -> None:
+        """The last-7-days weapon kills (player_weapon_kills_recent); an empty dict (no kills in the
+        window) clears the player's rows, so an old week is never read as this one."""
+        with self.con, self.con.cursor() as cur:
+            cur.execute("DELETE FROM player_weapon_kills_recent WHERE playerid = %s", (player_id,))
+            if kills:
+                execute_values(
+                    cur,
+                    "INSERT INTO player_weapon_kills_recent (playerid, weapon, kills, start_date, end_date) VALUES %s",
+                    [(player_id, w, k, start, end) for w, k in kills.items()],
+                )
+
     def mark_weapons_failed(self, player_id: int, error: str, minutes: float = 60) -> None:
         with self.con, self.con.cursor() as cur:
             cur.execute(

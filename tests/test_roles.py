@@ -213,3 +213,69 @@ def test_weapons_are_read_again_after_a_new_match_and_board_players_go_first(db)
     due = db.weapons_todo(days=100000)
     assert due[0][0] == players[-1][0] and len(due) == len(ids)
     assert played is not None
+
+
+# -- this week's weapon page (2026-12-05: next1me / leen swapped roles on Nov 15) ----------------------
+
+class _RecentDB:
+    def __init__(self):
+        self.saved = []
+
+    def save_weapons_recent(self, player_id, kills, start, end):
+        self.saved.append((player_id, kills, start, end))
+
+
+EMPTY_WEAPONS = "<html><title>next1me weapon stats</title><body><div class='stats-rows'></div></body></html>"
+
+
+def test_recent_weapons_page_is_read_for_the_last_7_days():
+    from datetime import timedelta
+
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    url = pipeline.weapons_url(21780, "next1me", end - timedelta(days=7), end)
+    assert url.endswith("/21780/next1me?startDate=2026-11-28&endDate=2026-12-05")
+    db = _RecentDB()
+    assert pipeline.read_recent_weapons(db, FakeFetcher({url: load("weapons_karrigan.html")}), 21780, "next1me", end, 7)
+    assert db.saved[0][0] == 21780 and db.saved[0][1]["awp"] == 3 and db.saved[0][2:] == (date(2026, 11, 28), end)
+
+
+def test_recent_weapons_no_kills_clears_and_a_failed_read_keeps():
+    from datetime import timedelta
+
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    url = pipeline.weapons_url(1, "p", end - timedelta(days=7), end)
+    db = _RecentDB()
+    assert pipeline.read_recent_weapons(db, FakeFetcher({url: EMPTY_WEAPONS}), 1, "p", end, 7)
+    assert db.saved == [(1, {}, date(2026, 11, 28), end)]               # no kills this week: rows cleared
+    db = _RecentDB()
+    assert not pipeline.read_recent_weapons(db, FakeFetcher({}), 1, "p", end, 7)        # fetch failed
+    assert not pipeline.read_recent_weapons(db, FakeFetcher({url: "<html><title>Just a moment...</title></html>"}), 1, "p", end, 7)
+    assert db.saved == []                                                # kept as stored
+
+
+def test_recent_weapons_in_the_database(db):
+    from datetime import timedelta
+
+    from test_db import seeded
+
+    from hltv_scraper import pipeline
+
+    seeded(db)
+    (pid1, nick1, _), (pid2, nick2, _) = db.recent_players(days=100000)[:2]
+    today, days = date(2026, 12, 5), 100000
+    pages = {pipeline.weapons_url(pid1, nick1, today - timedelta(days=days), today): load("weapons_zywoo.html"),
+             pipeline.weapons_url(pid1, nick1, today - timedelta(days=7), today): load("weapons_karrigan.html"),
+             pipeline.weapons_url(pid2, nick2, today - timedelta(days=days), today): load("weapons_karrigan.html")}
+    stored, _ = pipeline.scrape_weapons(db, lambda: FakeFetcher(pages), days=days, today=today, give_up_after=99)
+    assert stored == 2                                                   # pid2's missing 7-day page: 90-day kept
+    awp = db.frame("SELECT playerid, kills, awp_kills, awp_share, start_date, end_date FROM player_awp_recent").set_index("playerid")
+    assert list(awp.index) == [pid1]
+    assert awp.loc[pid1, ["kills", "awp_kills"]].tolist() == [329, 3]   # this week: rifle; 90 days: the AWP
+    assert (awp.loc[pid1, "start_date"], awp.loc[pid1, "end_date"]) == (date(2026, 11, 28), today)
+    assert float(db.frame("SELECT awp_share FROM player_awp WHERE playerid = %s" % pid1)["awp_share"][0]) == 0.359
+    db.save_weapons_recent(pid1, {}, date(2026, 11, 28), today)
+    assert db.frame("SELECT * FROM player_awp_recent").empty
