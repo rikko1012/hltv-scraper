@@ -16,7 +16,7 @@ import time
 
 # workflow file -> maximum age (seconds) of its newest run before it is restarted
 WORKFLOWS = (
-    ("dota-watch.yml", 9000),        # cron every 2 h: 2.5 h leaves room for a late run
+    ("dota-watch.yml", 4500),        # cron hourly: 75 min leaves room for a late run
     ("dota-backup.yml", 26 * 3600),  # daily
     # PrizePicks Dota board for the grader, which drops a snapshot older than 30 minutes
     # (grader dota_history.unpack_board): its cron (:07/:27/:47) had no scheduled run either.

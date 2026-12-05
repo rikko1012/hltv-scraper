@@ -22,7 +22,7 @@ name: dota-watch
 
 on:
   schedule:
-    - cron: "23 1-23/2 * * *"
+    - cron: "23 * * * *"  # hourly; dota-catch-up restarts it after 75 min when GitHub drops a slot
   workflow_dispatch:
     inputs:
       pages:

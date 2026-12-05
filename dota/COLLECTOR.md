@@ -222,7 +222,7 @@ releases.
 
 | Workflow | When | What |
 |---|---|---|
-| `dota-watch.yml` | every 2 hours at :23 on odd hours (`23 1-23/2 * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90 --enrich 40` cycle (tried twice, the second try with `--enrich 0`; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
+| `dota-watch.yml` | hourly at :23 (`23 * * * *`), manual, or a push that changes it | `init-db`, one `watch --once --browser auto --workers 1 --limit 90 --enrich 40` cycle (tried twice, the second try with `--enrich 0`; a cycle in which every series page fails counts as failed), `check --markdown health.md`; in repo mode also saves the database to `dota-data`. Manual runs take a `pages` input to read that many older result pages first (rarely needed: each cycle also walks the six-month history). |
 | `dota-live-check.yml` | daily, manual, or a push that changes `dota/` | Fetches the real /matches, /results, /ranking and a finished series and checks the parsed numbers (`python -m dota.live_check`). No database. Pages and JSON are uploaded as an artifact. |
 | `dota-backup.yml` | daily | With `DOTA_DB_DSN` set: `pg_dump` of the `dota` schema (without `raw_pages`) to a release `dota-backup-YYYY-MM-DD`, keeping the last 10. In repo mode there is nothing to dump: the `dota-data` branch is the backup. Both modes also check that a scan succeeded in the last 8 hours and open `dotascan` if not, so a schedule that silently stops is noticed. |
 | `dota-backfill.yml` | every 6 hours at :41 (`41 */6 * * *`), manual (`days`, `shards`, `max_minutes`), or a push to a `claude/dota-backfill*` branch | Needs `DOTA_DB_DSN`. `init-db`, then two shards of `backfill-players --shard i/2 --max-minutes 300` side by side (shard 0 with `--enrich 1400`), then `backfill-status`. See "One-year player backfill". |
@@ -240,7 +240,7 @@ cron never fired). HLTV copes the same way through `status.yml` and `scripts/cat
 side has `dota-catch-up.yml`, which runs after workflows that do run (`watch`, `status`, `props`,
 `live-check`, `tests`, `dota-live-check`, `dota-props`, `dota-watch`), hourly at :47 and by hand.
 It runs `python3 dota/catch_up.py` (standard library only, no pip install): for `dota-watch.yml`
-(newest run on the default branch older than 2.5 hours) and `dota-backup.yml` (older than 26
+(newest run on the default branch older than 75 minutes) and `dota-backup.yml` (older than 26
 hours) it dispatches one run, unless a run of that workflow is already queued or running. Runs on
 other branches do not count. A failed GitHub request fails the job with `::error::` and
 dispatches nothing; a failed dispatch is not retried until the next invocation re-reads the runs.
@@ -351,7 +351,7 @@ What sharing means for HLTV, all checked against a rehearsal with non-superuser 
   (which hands the schema back) and carries on; series scraped since that backup are fetched
   again as they come up.
 - **Load.** The scan: one connection, one series page at a time, at most 100 series pages per
-  run, every 2 hours. While the one-year player backfill runs (`dota-backfill.yml`), two more
+  run, every hour. While the one-year player backfill runs (`dota-backfill.yml`), two more
   connections, each writing one series page about every 8 seconds; it stores no page HTML.
 
 `dota-backup.yml` and `dota-restore.yml` dump and restore only the `dota` schema, as the Dota
@@ -469,7 +469,7 @@ to a `claude/dota-backfill*` branch. Each shard logs one line per page and serie
 the final job prints `backfill-status` and opens the `dotabackfill` alert only when no shard
 succeeded. `check` warns (`backfill_stalled`) when queued series wait and none was done for
 48 hours. `python -m dota.db_setup` allows the Dota login 8 connections: the two shards, the
-scan, the props snapshot, the projections, a backup, a restore and a manual run.
+scan, the props snapshot, a backup, a restore and a manual run.
 
 A run fails (and counts toward the alert) when DLTV's bot check stopped it before any progress,
 or when the history pages of all (or most) walked players failed to parse. A player whose

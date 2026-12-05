@@ -149,7 +149,8 @@ def test_schedules_never_coincide_with_hltv():
     for path in DOTA:
         for cron in crons(load(path)):
             assert cron not in hltv, (path.name, cron)
-    assert crons(load(WORKFLOWS / "dota-watch.yml")) == ["23 1-23/2 * * *"]
+    # hourly at :23 - after the HLTV scan started at :07 (about 10 minutes) has finished
+    assert crons(load(WORKFLOWS / "dota-watch.yml")) == ["23 * * * *"]
     minute = {c.split()[0] for c in crons(load(WORKFLOWS / "watch.yml"))}
     assert "23" not in minute
 
@@ -394,27 +395,14 @@ def test_opendota_key_reaches_only_the_enrichment_steps():
     assert found == allowed
 
 
-def test_projections_take_a_fresh_board_snapshot_before_the_model():
-    """The candidate model rejects a board snapshot older than 30 minutes and dota-props' cron
-    slots are mostly dropped, so dota-projections snapshots the board itself right before."""
-    doc = load(WORKFLOWS / "dota-projections.yml")
-    steps = doc["jobs"]["candidates"]["steps"]
-    cmds = [s.get("run", "") for s in steps]
-    snap = next(i for i, c in enumerate(cmds) if c.strip() == "python -m dota.props")
-    model = next(i for i, c in enumerate(cmds) if "dota_projection_job" in c)
-    assert snap < model
-    assert "working-directory" not in steps[snap]
-    assert steps[snap]["env"]["DOTA_DB_DSN"] == "${{ secrets.DOTA_DB_DSN }}"
-
-
-def test_projection_job_is_started_by_hand_only_while_it_takes_the_database_down():
-    """2026-12-04: each run's first write closed every connection to the shared database (the
-    CS2 scan failed with it). Paused until the job is fixed in the grader repository; restoring
-    the schedule means removing this test together with the PAUSED note in the workflow."""
-    text = (WORKFLOWS / "dota-projections.yml").read_text(encoding="utf-8")
-    on = load(WORKFLOWS / "dota-projections.yml")[True]
-    assert set(on) == {"workflow_dispatch"} and "PAUSED 2026-12-04" in text
+def test_no_workflow_runs_the_grader_projection_job():
+    """dota-projections.yml ran an old pinned grader dota_projection_job whose first write (the
+    whole year of maps as one jsonb value) took the shared database down (2026-12-04: every
+    connection closed, the CS2 scan failed with it). The grader now runs its own Dota forecast
+    worker in the grader server and writes nothing to Postgres, so the workflow was removed;
+    it must not come back in this repository."""
+    assert not (WORKFLOWS / "dota-projections.yml").exists()
     for path in WORKFLOWS.glob("*.yml"):
-        if path.name != "dota-projections.yml":
-            assert "dota-projections" not in path.read_text(encoding="utf-8"), path.name
+        text = path.read_text(encoding="utf-8")
+        assert "dota_projection_job" not in text and "dota-projections" not in text, path.name
 

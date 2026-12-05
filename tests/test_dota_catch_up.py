@@ -45,7 +45,7 @@ def no_sleep(_):
 
 
 def test_workflows_and_ages():
-    assert dict(catch.WORKFLOWS) == {"dota-watch.yml": 9000, "dota-backup.yml": 26 * HOUR, "dota-props.yml": 1200,
+    assert dict(catch.WORKFLOWS) == {"dota-watch.yml": 4500, "dota-backup.yml": 26 * HOUR, "dota-props.yml": 1200,
                                      "dota-backfill.yml": 6 * HOUR}
 
 

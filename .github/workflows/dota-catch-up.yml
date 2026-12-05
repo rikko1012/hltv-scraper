@@ -1,7 +1,7 @@
 # Restarts overdue Dota workflows. GitHub drops most `schedule:` runs in this private
 # repository (dota-watch's cron had no scheduled run for its first day on the default branch),
 # so, like HLTV's status.yml with scripts/catch_up.py, this piggybacks on workflows that do run
-# and dispatches dota-watch.yml (newest run older than 2.5 h), dota-backup.yml (older than
+# and dispatches dota-watch.yml (newest run older than 75 min), dota-backup.yml (older than
 # 26 h), dota-props.yml (older than 20 min: the grader drops a Dota board snapshot after 30)
 # or dota-backfill.yml (older than 6 h) when nothing of theirs is queued or running. It cannot
 # loop: it dispatches only an overdue workflow, never right after a run, and at most once per
