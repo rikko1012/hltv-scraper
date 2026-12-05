@@ -128,3 +128,14 @@ def test_backup_retries_saving_the_release():
     loop = run[run.index("for wait in", run.index("ls -la")):]
     assert loop.index("gh release delete") < loop.index("gh release create") < loop.index("sleep")
     assert "&& exit 0" in loop and loop.rstrip().endswith("exit 1")
+
+
+def test_props_loop_keeps_the_dota_workflows_going():
+    """2026-12-05: once every props run was started by the Actions bot, no workflow_run follow-up
+    fired, so dota-catch-up never ran and the Dota board went 2.5 h stale. The loop asks for it."""
+    path = Path(__file__).parents[1] / ".github/workflows/props.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["snapshot"]["steps"]
+    dota = next(s for s in steps if "gh workflow run dota-catch-up.yml" in s.get("run", ""))
+    assert "always()" in dota["if"] and "!cancelled()" in dota["if"] and "default_branch" in dota["if"]
+    assert "gh workflow run dota-status.yml" in dota["run"]
+    assert "gh workflow run props.yml" in steps[-1]["run"]  # the loop stays last
