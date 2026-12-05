@@ -529,6 +529,15 @@ def test_props_db_gives_both_books_to_the_database(db, monkeypatch, tmp_path):
     assert db.frame("SELECT book, ok, coalesce(error, '-') AS e FROM prop_status ORDER BY book").values.tolist() == [
         ["prizepicks", True, "-"], ["underdog", False, "HTTP 503"]]
 
+    # a quick read (--no-grades): the board is replaced, the stored grades stay as they are
+    pd.DataFrame([{"line_id": "u9", "book": "underdog", "status": "pending"}]).to_csv(tmp_path / "graded.csv", index=False)
+    scout = pd.read_csv(tmp_path / "scout.csv")
+    scout.loc[0, "line"] = 34.5
+    scout.to_csv(tmp_path / "scout.csv", index=False)
+    assert cli.main(["props-db", str(tmp_path), "--no-grades"]) == 0
+    assert db.frame("SELECT line FROM prop_lines WHERE book = 'prizepicks'")["line"].tolist() == [34.5]
+    assert db.frame("SELECT line_id, status FROM prop_grades").values.tolist() == [["u0", "graded"]]
+
 
 def test_map_history_of_line_players(db):
     """map-history: per series, maps in veto order with kills / headshots, Maps 1-2 and 1-3 totals as played;

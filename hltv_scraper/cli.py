@@ -620,7 +620,7 @@ def cmd_props_db(args) -> int:
     for c in ("moved_at", "first_seen"):
         if c in lines:
             lines[c] = utc(lines[c])
-    grades = read("graded.csv")
+    grades = None if args.no_grades else read("graded.csv")  # None: the stored grades stay as they are
     if grades is not None:
         grades["start_time"] = local(grades["start_time"])
     status_file = folder / "status.json"
@@ -918,6 +918,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--writer", default="github", help="who is saving: github (default) or worker")
     p.add_argument("--unless-worker-active", type=float, metavar="MINUTES",
                    help="do nothing when the always-on worker saved props within MINUTES")
+    p.add_argument("--no-grades", action="store_true",
+                   help="save the board and status only; the stored grades stay as they are (quick reads)")
     _db_args(p)
     p.set_defaults(func=cmd_props_db)
 

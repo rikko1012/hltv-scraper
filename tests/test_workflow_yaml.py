@@ -72,10 +72,30 @@ def test_bot_started_runs_ask_for_their_status_report(name):
     doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert doc["permissions"].get("actions") == "write"
     (job,) = doc["jobs"].values()
-    last = job["steps"][-1]
-    assert "always()" in last["if"] and "github-actions[bot]" in last["if"]
-    assert "gh workflow run status.yml" in last["run"]
-    assert f"workflow={name}" in last["run"] and "run_id=" in last["run"]
+    step = next(s for s in job["steps"] if "gh workflow run status.yml" in s.get("run", ""))
+    assert "always()" in step["if"] and "github-actions[bot]" in step["if"]
+    assert f"workflow={name}" in step["run"] and "run_id=" in step["run"]
+
+
+def test_props_runs_every_few_minutes_without_regrading_each_time():
+    """GitHub fired 3 of 48 hourly props cron slots on 2026-12-03/04, so lines were up to ~2 h old:
+    each run starts the next one (failed ones too), and quick reads skip grading but never lose the grades."""
+    path = Path(__file__).parents[1] / ".github/workflows/props.yml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    steps = doc["jobs"]["snapshot"]["steps"]
+    by_name = {s.get("name"): s for s in steps}
+    loop = steps[-1]
+    assert "gh workflow run props.yml" in loop["run"] and "chain=1" in loop["run"] and "sleep" in loop["run"]
+    assert "always()" in loop["if"] and "!cancelled()" in loop["if"] and "default_branch" in loop["if"]
+    assert "PROPS_LOOP" in loop["if"]                                   # an off switch
+    assert doc[True]["workflow_dispatch"]["inputs"]["chain"]["default"] == ""   # other starts are full runs
+    assert "quick" in by_name["Grade against HLTV stats"]["if"]
+    keep = next(s for s in steps if s.get("name", "").startswith("Keep the last grades"))
+    assert keep["if"] == "steps.grade.outcome != 'success'" and "[ -s " in keep["run"]  # never an empty graded.csv
+    db = next(s for s in steps if "props-db" in s.get("run", ""))
+    assert "--no-grades" in db["run"]
+    budget = doc["jobs"]["snapshot"]["timeout-minutes"]
+    assert budget * 60 >= by_name["Grade against HLTV stats"]["timeout-minutes"] * 60 + 150 + 180
 
 
 def test_fix_ready_runs_on_the_routines_current_branches():
