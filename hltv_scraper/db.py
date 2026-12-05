@@ -755,8 +755,9 @@ class Database:
                      week_wait_hours: float = 6) -> list[tuple]:
         """Recently seen players whose weapon page is due: never read, older than
         ``refresh_days``, or read before a match they have played since (once that read is
-        ``played_refresh_hours`` old). Order: never read, then players on the props board
-        (a line for a match not started yet), then the oldest read: (playerid, nickname).
+        ``played_refresh_hours`` old). Order: players on the props board (a line for a match not
+        started yet) first, then never read, then the oldest read: (playerid, nickname). 2026-12-05: with
+        never-read first, a scan's time budget went to new players while board players waited.
 
         2026-12-05: Leen and next1me were read on Nov 29 and, with a weekly refresh only, kept
         those numbers through the matches they played after it, while on the board.
@@ -791,7 +792,7 @@ class Database:
                               AND st.fetched_at < now() - make_interval(secs => %(week_wait)s)))
                      AND (coalesce(st.attempts, 0) < %(attempts)s OR st.fetched_at IS NOT NULL)
                      AND (st.not_before IS NULL OR st.not_before <= now())
-                   ORDER BY st.fetched_at IS NOT NULL, b.name IS NULL, st.fetched_at,
+                   ORDER BY b.name IS NULL, st.fetched_at IS NOT NULL, st.fetched_at,
                             recent.last_played DESC, p.playerid
                    LIMIT %(limit)s""",
                 {"days": days, "refresh": refresh_days, "attempts": max_attempts,

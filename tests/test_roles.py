@@ -217,6 +217,11 @@ def test_weapons_are_read_again_after_a_new_match_and_board_players_go_first(db)
     assert due[0][0] == players[-1][0] and len(due) == len(ids)
     assert played is not None
 
+    with db.con, db.con.cursor() as cur:  # a never-read player waits behind the board player (2026-12-05: the
+        cur.execute("DELETE FROM weapons_status WHERE playerid = %s", (players[1][0],))  # budget went to new names)
+    due = db.weapons_todo(days=100000)
+    assert [pid for pid, _ in due[:2]] == [players[-1][0], players[1][0]]
+
 
 # -- this week's weapon page (2026-12-05: next1me / leen swapped roles on Nov 15) ----------------------
 
