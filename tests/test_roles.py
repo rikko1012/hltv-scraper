@@ -269,7 +269,9 @@ def test_recent_weapons_in_the_database(db):
 
     seeded(db)
     (pid1, nick1, _), (pid2, nick2, _) = db.recent_players(days=100000)[:2]
-    today, days = date(2026, 12, 5), 100000
+    with db.con, db.con.cursor() as cur:   # they played this week (only then is the 7-day page read)
+        cur.execute("UPDATE match_overview SET date = current_date - 1")
+    today, days = date.today(), 100000
     pages = {pipeline.weapons_url(pid1, nick1, today - timedelta(days=days), today): load("weapons_zywoo.html"),
              pipeline.weapons_url(pid1, nick1, today - timedelta(days=7), today): load("weapons_karrigan.html"),
              pipeline.weapons_url(pid2, nick2, today - timedelta(days=days), today): load("weapons_karrigan.html")}
@@ -278,9 +280,9 @@ def test_recent_weapons_in_the_database(db):
     awp = db.frame("SELECT playerid, kills, awp_kills, awp_share, start_date, end_date FROM player_awp_recent").set_index("playerid")
     assert list(awp.index) == [pid1]
     assert awp.loc[pid1, ["kills", "awp_kills"]].tolist() == [329, 3]   # this week: rifle; 90 days: the AWP
-    assert (awp.loc[pid1, "start_date"], awp.loc[pid1, "end_date"]) == (date(2026, 11, 28), today)
+    assert (awp.loc[pid1, "start_date"], awp.loc[pid1, "end_date"]) == (today - timedelta(days=7), today)
     assert float(db.frame("SELECT awp_share FROM player_awp WHERE playerid = %s" % pid1)["awp_share"][0]) == 0.359
-    db.save_weapons_recent(pid1, {}, date(2026, 11, 28), today)
+    db.save_weapons_recent(pid1, {}, today - timedelta(days=7), today)
     assert db.frame("SELECT * FROM player_awp_recent").empty
 
 
