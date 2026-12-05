@@ -36,6 +36,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
+      # The same fallbacks as the scans: when Cloudflare blocks FlareSolverr on this runner
+      # (2026-12-05: a weapons refresh stopped after 3 pages, "no browser backend could get
+      # through: scrapling: No module named 'scrapling'"), `--browser auto` moves on to these.
+      - name: Second browser backend
+        continue-on-error: true
+        run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
+      - name: Third browser backend
+        continue-on-error: true
+        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
       - name: Props data (for map-history, grade)
