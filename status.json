@@ -1,0 +1,21 @@
+{
+ "checked_at": "2026-12-05 19:25:17",
+ "books": {
+  "prizepicks": {
+   "ok": true,
+   "lines": 155,
+   "source": "partner-api.prizepicks.com",
+   "error": "",
+   "checked_at": "2026-12-05 19:25:17",
+   "last_ok": "2026-12-05 19:25:17"
+  },
+  "underdog": {
+   "ok": true,
+   "lines": 329,
+   "source": "api.underdogfantasy.com",
+   "error": "",
+   "checked_at": "2026-12-05 19:25:17",
+   "last_ok": "2026-12-05 19:25:17"
+  }
+ }
+}
