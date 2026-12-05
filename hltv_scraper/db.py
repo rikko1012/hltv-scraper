@@ -751,20 +751,28 @@ class Database:
             )
 
     def weapons_todo(self, limit: int = 80, days: int = 90, refresh_days: int = 7,
-                     max_attempts: int = 5, played_refresh_hours: float = 20) -> list[tuple]:
+                     max_attempts: int = 5, played_refresh_hours: float = 20, recent_days: int = 7,
+                     week_wait_hours: float = 2) -> list[tuple]:
         """Recently seen players whose weapon page is due: never read, older than
         ``refresh_days``, or read before a match they have played since (once that read is
         ``played_refresh_hours`` old). Order: never read, then players on the props board
         (a line for a match not started yet), then the oldest read: (playerid, nickname).
 
         2026-12-05: Leen and next1me were read on Nov 29 and, with a weekly refresh only, kept
-        those numbers through the matches they played after it, while on the board."""
+        those numbers through the matches they played after it, while on the board.
+        Also due: a player who played in the last ``recent_days`` with no last-7-days read covering his
+        last match (player_weapon_kills_recent, the week's role), once his last read is ``week_wait_hours``
+        old (a player whose week page fails is tried again about every scan, not in a loop)."""
         with self.con.cursor() as cur:
             cur.execute("SELECT to_regclass('prop_lines') IS NOT NULL")
             has_props = cur.fetchone()[0]
             board = ("""SELECT DISTINCT lower(player) AS name FROM prop_lines
                         WHERE start_time IS NULL OR start_time > now()""" if has_props
                      else "SELECT NULL::text AS name WHERE false")
+            cur.execute("SELECT to_regclass('player_weapon_kills_recent') IS NOT NULL")
+            week = ("""LEFT JOIN (SELECT playerid, max(end_date) AS week_end FROM player_weapon_kills_recent
+                                  GROUP BY playerid) wk USING (playerid)""" if cur.fetchone()[0]
+                    else "LEFT JOIN (SELECT NULL::int AS playerid, NULL::date AS week_end WHERE false) wk USING (playerid)")
             cur.execute(
                 f"""SELECT p.playerid, p.name
                    FROM (SELECT ps.playerid, max(mo.date) AS last_played
@@ -773,17 +781,22 @@ class Database:
                    JOIN players p USING (playerid)
                    LEFT JOIN weapons_status st USING (playerid)
                    LEFT JOIN ({board}) b ON b.name = lower(p.name)
+                   {week}
                    WHERE (st.fetched_at IS NULL
                           OR st.fetched_at < now() - make_interval(days => %(refresh)s)
                           OR (recent.last_played >= (st.fetched_at AT TIME ZONE 'UTC')::date
-                              AND st.fetched_at < now() - make_interval(secs => %(played)s)))
+                              AND st.fetched_at < now() - make_interval(secs => %(played)s))
+                          OR (recent.last_played >= current_date - %(recent_days)s
+                              AND (wk.week_end IS NULL OR wk.week_end < recent.last_played)
+                              AND st.fetched_at < now() - make_interval(secs => %(week_wait)s)))
                      AND (coalesce(st.attempts, 0) < %(attempts)s OR st.fetched_at IS NOT NULL)
                      AND (st.not_before IS NULL OR st.not_before <= now())
                    ORDER BY st.fetched_at IS NOT NULL, b.name IS NULL, st.fetched_at,
                             recent.last_played DESC, p.playerid
                    LIMIT %(limit)s""",
                 {"days": days, "refresh": refresh_days, "attempts": max_attempts,
-                 "played": played_refresh_hours * 3600, "limit": limit},
+                 "played": played_refresh_hours * 3600, "limit": limit, "recent_days": recent_days,
+                 "week_wait": week_wait_hours * 3600},
             )
             rows = cur.fetchall()
         self.con.commit()

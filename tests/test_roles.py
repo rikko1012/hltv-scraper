@@ -1,7 +1,7 @@
 import io
 import json
 import urllib.error
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from conftest import FakeFetcher, load
@@ -192,6 +192,9 @@ def test_weapons_are_read_again_after_a_new_match_and_board_players_go_first(db)
         cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '2 days')",
                         [(pid,) for pid in ids])
         cur.execute("UPDATE match_overview SET date = (now() - interval '3 days')::date")
+        # and their last-7-days page read after that match (rr-1205: otherwise the week is due, see below)
+        cur.executemany("INSERT INTO player_weapon_kills_recent VALUES (%s, 'ak47', 50, current_date - 9, current_date - 2)",
+                        [(pid,) for pid in ids])
     assert db.weapons_todo(days=100000) == []
 
     with db.con, db.con.cursor() as cur:  # they play again today
@@ -279,3 +282,25 @@ def test_recent_weapons_in_the_database(db):
     assert float(db.frame("SELECT awp_share FROM player_awp WHERE playerid = %s" % pid1)["awp_share"][0]) == 0.359
     db.save_weapons_recent(pid1, {}, date(2026, 11, 28), today)
     assert db.frame("SELECT * FROM player_awp_recent").empty
+
+
+
+def test_a_player_without_this_weeks_read_is_due(db):
+    """rr-1205: next1me / leen were read at 20:41Z on Dec 5, before the 7-day page existed - they must not wait for
+    their next match or a week for it; once read, the week is not read again until he plays again."""
+    from test_db import seeded
+
+    seeded(db)
+    ids = [pid for pid, _, _ in db.recent_players(days=100000)]
+    with db.con, db.con.cursor() as cur:
+        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '3 hours')", [(pid,) for pid in ids])
+        cur.execute("UPDATE match_overview SET date = current_date - 2")
+    assert sorted(pid for pid, _ in db.weapons_todo(days=100000)) == sorted(ids)     # no week read yet
+    assert db.weapons_todo(days=100000, week_wait_hours=4) == []                    # read 3 h ago: wait
+    for pid in ids:
+        db.save_weapons_recent(pid, {"ak47": 40}, date.today() - timedelta(days=7), date.today())
+    assert db.weapons_todo(days=100000) == []                                        # this week read
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date = current_date - 20")
+        cur.execute("DELETE FROM player_weapon_kills_recent")
+    assert db.weapons_todo(days=100000) == []                                        # not played this week
