@@ -240,6 +240,20 @@ jobs:
         if: always() && github.actor == 'github-actions[bot]' && (failure() || steps.plan.outputs.quick != 'true')
         run: gh workflow run status.yml --ref "$GITHUB_REF_NAME" -f run_id="$GITHUB_RUN_ID" -f workflow=props
 
+      - name: Keep the Dota workflows going
+        # Runs started by the Actions bot (this loop, the heartbeats) fire no workflow_run follow-ups,
+        # so dota-catch-up (which restarts an overdue dota-props, dota-watch, dota-backup) and
+        # dota-status heard nothing from 05:53 UTC on 2026-12-05. Ask for them here: catch-up on every
+        # read (it starts only what is overdue), the Dota report on full runs. Never fails the run.
+        if: >-
+          always() && !cancelled()
+          && (github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch)
+        run: |
+          gh workflow run dota-catch-up.yml --ref "$GITHUB_REF_NAME" || echo "::warning::could not start dota-catch-up"
+          if [ "${{ steps.plan.outputs.quick }}" != true ]; then
+            gh workflow run dota-status.yml --ref "$GITHUB_REF_NAME" || echo "::warning::could not start dota-status"
+          fi
+
       - name: Start the next read in a few minutes
         # the loop (see the top of this file); a failed run continues it too, a cancelled one does not
         # (schedule and workflow_run runs are always on the default branch; a manual start on another branch does not loop)
