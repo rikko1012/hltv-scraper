@@ -26,6 +26,7 @@ import os
 import urllib.error
 import urllib.request
 import random
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -328,9 +329,67 @@ class FlareSolverrFetcher(_BaseFetcher):
             self._session = None
 
 
+class RunBlock:
+    """Remembers, for the whole run (one process), that Cloudflare is blocking every backend.
+
+    2026-12-08 22:07 UTC: Cloudflare banned one runner's IP. Each page then went through all
+    three backends with their retries, about 6.5 minutes a page, and the scan ran into its
+    60-minute limit after a handful of pages (the failsafe API stored the matches, each only
+    after that wait). Once every backend has failed on ``threshold`` pages in a row, later pages
+    fail at once instead; one page is still tried every ``probe_every`` seconds, and the first
+    page that gets through ends the block. Shared by all fetchers of the run (worker threads too).
+    """
+
+    def __init__(self, threshold: int = 2, probe_every: float = 600.0, clock=time.monotonic):
+        self.threshold, self.probe_every, self.clock = threshold, probe_every, clock
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self.failures = 0
+            self.next_probe = 0.0
+
+    @property
+    def active(self) -> bool:
+        return self.failures >= self.threshold
+
+    def check(self, url: str) -> None:
+        """Raise at once while blocked, except for one probe page every ``probe_every``."""
+        with self._lock:
+            if self.failures < self.threshold:
+                return
+            now = self.clock()
+            if now >= self.next_probe:
+                self.next_probe = now + self.probe_every
+                log.info("every backend was blocked on the last pages - trying %s once to see "
+                         "whether the block has lifted", url)
+                return
+        raise BlockedError(f"skipped {url}: Cloudflare is blocking every backend on this runner "
+                           f"({self.failures} pages in a row); next try within {self.probe_every / 60:.0f} min")
+
+    def failed(self) -> None:
+        with self._lock:
+            self.failures += 1
+            if self.failures == self.threshold:
+                self.next_probe = self.clock() + self.probe_every
+                log.warning("every backend was blocked on %d pages in a row - skipping HLTV pages "
+                            "for now (one try every %.0f min)", self.failures, self.probe_every / 60)
+
+    def succeeded(self) -> None:
+        with self._lock:
+            if self.failures >= self.threshold:
+                log.info("a page got through again - HLTV pages are read as usual")
+            self.failures = 0
+
+
+RUN_BLOCK = RunBlock()
+
+
 class FallbackFetcher:
     """Uses the first backend that starts and gets through Cloudflare; when the
-    current one gets blocked (or cannot start), moves on to the next."""
+    current one gets blocked (or cannot start), moves on to the next. When every backend
+    keeps failing, ``RUN_BLOCK`` makes later pages fail at once (see RunBlock)."""
 
     def __init__(self, options: BrowserOptions, order: list[str] | None = None):
         self.options = options
@@ -384,6 +443,18 @@ class FallbackFetcher:
         raise BlockedError("no browser backend could get through: " + "; ".join(errors or ["all blocked"]))
 
     def get(self, url: str, wait_for: str | None = None) -> str:
+        RUN_BLOCK.check(url)
+        try:
+            html = self._get_any(url, wait_for)
+        except NotFoundError:
+            raise  # the page is missing: says nothing about a block
+        except BlockedError:
+            RUN_BLOCK.failed()
+            raise
+        RUN_BLOCK.succeeded()
+        return html
+
+    def _get_any(self, url: str, wait_for: str | None = None) -> str:
         if self.current is None:  # every backend failed on an earlier page
             self._advance()
         while True:

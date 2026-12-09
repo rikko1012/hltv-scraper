@@ -55,3 +55,14 @@ def db():
 def no_liquipedia(monkeypatch):
     """Tests never call the real Liquipedia API (scans look up roles as an extra step)."""
     monkeypatch.setattr("hltv_scraper.sources.liquipedia.API", "http://127.0.0.1:9/api.php")
+
+
+@pytest.fixture(autouse=True)
+def fresh_run_block():
+    """The run-wide Cloudflare block (hltv_scraper.browser.RUN_BLOCK) lives for a whole process:
+    every test starts with it cleared."""
+    from hltv_scraper import browser
+
+    browser.RUN_BLOCK.reset()
+    yield
+    browser.RUN_BLOCK.reset()

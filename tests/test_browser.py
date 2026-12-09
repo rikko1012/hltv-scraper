@@ -188,3 +188,71 @@ def test_flaresolverr_gives_up_on_a_page_after_the_solve_timeout(flaresolverr):
     assert sent(timeout=10) == 10000                    # a shorter one still applies
     assert sent(timeout=90, solve_timeout=60) == 60000  # and it can be raised on purpose
 
+
+
+def test_a_runner_cloudflare_blocks_everywhere_stops_trying_every_page(monkeypatch):
+    """2026-12-08: an IP ban made every page cost ~6.5 min (three backends, their retries) and the
+    scan hit its 60-minute limit. After two pages on which every backend failed, later pages fail
+    at once; one page is tried every probe interval and the first success ends the block."""
+    from hltv_scraper import browser
+
+    tried, now, blocked = [], [0.0], [True]
+
+    class Backend:
+        def __init__(self, options): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): pass
+        def get(self, url, wait_for=None):
+            tried.append(url)
+            if blocked[0]:
+                raise BlockedError("Cloudflare has blocked this request")
+            return "<html>ok</html>"
+
+    monkeypatch.setattr(browser, "BACKENDS", {"a": Backend, "b": Backend})
+    monkeypatch.setattr(browser, "RUN_BLOCK", browser.RunBlock(threshold=2, probe_every=600, clock=lambda: now[0]))
+    for page in ("p1", "p2"):
+        with pytest.raises(BlockedError, match="no browser backend"):
+            browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get(page)
+    assert tried == ["p1", "p1", "p2", "p2"] and browser.RUN_BLOCK.active
+    for page in ("p3", "p4", "p5"):  # a fresh fetcher (another worker / step) is skipped as well
+        with pytest.raises(BlockedError, match="blocking every backend"):
+            browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get(page)
+    assert tried == ["p1", "p1", "p2", "p2"]  # nothing fetched, no waiting
+
+    now[0] = 601  # probe time: one page is tried for real, the next is skipped again
+    with pytest.raises(BlockedError, match="no browser backend"):
+        browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get("p6")
+    with pytest.raises(BlockedError, match="blocking every backend"):
+        browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get("p7")
+    assert tried[-1] == "p6" and "p7" not in tried
+
+    blocked[0], now[0] = False, 1202  # the block lifted: the probe gets through, everything reads again
+    assert browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get("p8") == "<html>ok</html>"
+    assert not browser.RUN_BLOCK.active
+    assert browser.FallbackFetcher(BrowserOptions(), order=["a", "b"]).get("p9") == "<html>ok</html>"
+
+
+def test_one_blocked_page_between_good_ones_does_not_start_the_run_block(monkeypatch):
+    from hltv_scraper import browser
+
+    results = iter(["ok", "blocked", "ok", "blocked", "ok"])
+
+    class Backend:
+        def __init__(self, options): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): pass
+        def get(self, url, wait_for=None):
+            r = next(results)
+            if r == "blocked":
+                raise BlockedError("challenge")
+            return r
+
+    monkeypatch.setattr(browser, "BACKENDS", {"a": Backend})
+    f = browser.FallbackFetcher(BrowserOptions(), order=["a"])
+    got = []
+    for page in range(5):
+        try:
+            got.append(f.get(f"p{page}"))
+        except BlockedError:
+            got.append("blocked")
+    assert got == ["ok", "blocked", "ok", "blocked", "ok"] and not browser.RUN_BLOCK.active
