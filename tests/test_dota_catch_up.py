@@ -162,3 +162,53 @@ def test_backfill_restarted_after_six_hours():
     assert catch.main(["--repo", "o/r", "--branch", "main"], NOW, gh, no_sleep) == 0
     assert [c[3] for c in gh.dispatches] == ["dota-backfill.yml"]
     assert not catch.overdue([row(5 * 60 + 50)], NOW, 6 * HOUR)
+
+
+def drow(minutes, run_id, event="workflow_dispatch", status="completed", branch="main"):
+    return {**row(minutes, status, branch, event), "databaseId": run_id}
+
+
+def test_unreported_run_is_the_newest_finished_dispatched_run_on_the_branch():
+    assert catch.unreported_run([], "main") is None
+    assert catch.unreported_run([drow(5, 11), drow(50, 10)], "main") == 11
+    assert catch.unreported_run([drow(5, 11, event="schedule"), drow(50, 10)], "main") is None  # reported by itself
+    assert catch.unreported_run([drow(1, 12, status="in_progress"), drow(5, 11)], "main") == 11
+    assert catch.unreported_run([drow(1, 12, branch="fix"), drow(5, 11)], "main") == 11
+
+
+class StatusGh(FakeGh):
+    """FakeGh that also answers the status file read and the dota-status dispatch."""
+
+    def __init__(self, shown="", shown_rc=0, **kw):
+        super().__init__(**kw)
+        self.shown, self.shown_rc = shown, shown_rc
+
+    def __call__(self, cmd, **kwargs):
+        if cmd[1] == "api":
+            self.calls.append(cmd)
+            assert "contents/status/dota-watch.md?ref=dota-status" in cmd[2]
+            return SimpleNamespace(returncode=self.shown_rc, stdout=self.shown, stderr="")
+        return super().__call__(cmd, **kwargs)
+
+
+def test_a_bot_started_run_is_handed_to_dota_status_once():
+    runs = {"dota-watch.yml": [drow(10, 4711)]}
+    gh = StatusGh(runs=runs)
+    assert catch.check("o/r", "main", "dota-watch.yml", 4500, NOW, gh, no_sleep) is False
+    (d,) = gh.dispatches
+    assert d[3] == "dota-status.yml" and "run_id=4711" in d and "workflow=dota-watch" in d
+    # already on the status page: not handed over again
+    gh = StatusGh(runs=runs, shown="- run: https://github.com/o/r/actions/runs/4711\n")
+    catch.check("o/r", "main", "dota-watch.yml", 4500, NOW, gh, no_sleep)
+    assert gh.dispatches == []
+    # status file missing (first run): handed over
+    gh = StatusGh(runs=runs, shown_rc=1)
+    catch.check("o/r", "main", "dota-watch.yml", 4500, NOW, gh, no_sleep)
+    assert len(gh.dispatches) == 1
+
+
+def test_a_failed_status_hand_off_never_stops_the_restart():
+    gh = StatusGh(runs={"dota-watch.yml": [drow(100, 4711)]}, dispatch_rc=1)
+    with pytest.raises(RuntimeError):  # the overdue restart itself failed (same fake rc)
+        catch.check("o/r", "main", "dota-watch.yml", 4500, NOW, gh, no_sleep)
+    assert [c[3] for c in gh.dispatches] == ["dota-status.yml", "dota-watch.yml"]

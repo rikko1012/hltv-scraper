@@ -262,8 +262,10 @@ def test_dota_dockerfile():
 
 
 def test_dota_catch_up_shape():
-    """GitHub drops most cron runs here: dota-catch-up restarts overdue Dota workflows, riding on
-    workflows that do run. Dota-only, minimal permissions, and no loop."""
+    """GitHub drops most cron runs here: dota-catch-up restarts overdue Dota workflows. Its
+    workflow_run triggers rarely fire since HLTV's runs are bot-started chains, so it keeps a
+    loop of its own (one chain, default branch only, can be switched off). Dota-only, minimal
+    permissions."""
     path = WORKFLOWS / "dota-catch-up.yml"
     doc = load(path)
     on = triggers(doc)
@@ -278,13 +280,21 @@ def test_dota_catch_up_shape():
     assert doc["concurrency"] == {"group": "dota-catch-up", "cancel-in-progress": True}
     assert doc["permissions"] == {"actions": "write", "contents": "read"}
     (job,) = doc["jobs"].values()
-    assert job["timeout-minutes"] <= 5 and "concurrency" not in job
+    assert job["timeout-minutes"] <= 10 and "concurrency" not in job
     text = path.read_text(encoding="utf-8")
     assert "HLTV_DB_DSN" not in text and "DOTA_DB_DSN" not in text and "secrets." not in text
     code = "\n".join(runs(doc))
     assert "pip install" not in code and "scripts/" not in code
-    assert code.strip() == ('python3 dota/catch_up.py --repo "$GITHUB_REPOSITORY" '
-                            '--branch "${{ github.event.repository.default_branch }}"')
+    first, loop = [s for s in job["steps"] if "run" in s]
+    assert first["run"].strip() == ('python3 dota/catch_up.py --repo "$GITHUB_REPOSITORY" '
+                                    '--branch "${{ github.event.repository.default_branch }}"')
+    # the loop: only from the default branch, not after a cancel (the newer run carries it on),
+    # switchable off, and it starts only dota-catch-up itself
+    assert loop["if"].split() == ["!cancelled()", "&&", "github.ref_name", "==",
+                                  "github.event.repository.default_branch", "&&",
+                                  "vars.DOTA_LOOP", "!=", "'off'"]
+    assert "sleep 240" in loop["run"] and loop["run"].count("gh workflow run") == 1
+    assert 'gh workflow run dota-catch-up.yml --ref "$GITHUB_REF_NAME"' in loop["run"]
     # it dispatches only Dota workflows, never HLTV's
     from dota import catch_up
 

@@ -64,15 +64,57 @@ def overdue(runs, now, max_age, branch=None):
     return (now - newest).total_seconds() > max_age
 
 
+STATUS_BRANCH = "dota-status"
+
+
+def unreported_run(runs, branch):
+    """The newest finished run on `branch` that GitHub will not report to dota-status by itself.
+
+    A run dispatched by a workflow (this script, as github-actions[bot]) fires no `workflow_run`
+    event, so dota-status never hears of it; neither does a manual dispatch's workflow_run when
+    GitHub drops it. Any finished workflow_dispatch run is handed over (a duplicate report only
+    rewrites the same file). Returns its run id, or None."""
+    done = [r for r in runs if r.get("headBranch", branch) == branch and r.get("status") == "completed"]
+    if not done:
+        return None
+    newest = max(done, key=lambda r: parse_time(r["createdAt"]))
+    if newest.get("event") != "workflow_dispatch" or not newest.get("databaseId"):
+        return None
+    return int(newest["databaseId"])
+
+
+def report(repo, workflow, run_id, runner=subprocess.run):
+    """Ask dota-status to report run `run_id` unless status/<name>.md already links it.
+    Returns True when a report was requested. Failures are printed, never raised: a missing
+    report must not stop the restarts."""
+    name = workflow[: -len(".yml")]
+    shown = run_gh(["api", f"repos/{repo}/contents/status/{name}.md?ref={STATUS_BRANCH}",
+                    "-H", "Accept: application/vnd.github.raw"], runner)
+    if shown.returncode == 0 and f"/runs/{run_id}" in (shown.stdout or ""):
+        return False
+    result = run_gh(["workflow", "run", "dota-status.yml", "-R", repo, "-f", f"run_id={run_id}",
+                     "-f", f"workflow={name}"], runner)
+    if result.returncode:
+        print(f"::warning::{workflow}: could not hand run {run_id} to dota-status")
+        return False
+    print(f"{workflow}: run {run_id} handed to dota-status")
+    return True
+
+
 def check(repo, branch, workflow, max_age, now, runner=subprocess.run, sleep=time.sleep):
-    """Dispatch `workflow` on `branch` when overdue. Returns True when a run was requested."""
+    """Dispatch `workflow` on `branch` when overdue (and first hand its newest bot-started run
+    to dota-status). Returns True when a run was requested."""
     if not (workflow.startswith("dota-") and workflow.endswith(".yml")):
         raise ValueError("only Dota workflows are restarted here")
     out = gh_read(["run", "list", "-R", repo, "--workflow", workflow, "--branch", branch,
-                   "--limit", "100", "--json", "createdAt,status,event,headBranch"], runner, sleep)
+                   "--limit", "100", "--json", "createdAt,status,event,headBranch,databaseId"],
+                  runner, sleep)
     runs = json.loads(out)
     if not isinstance(runs, list):
         raise TypeError("unexpected run list")
+    run_id = unreported_run(runs, branch)
+    if run_id is not None:
+        report(repo, workflow, run_id, runner)
     if not overdue(runs, now, max_age, branch):
         print(f"{workflow}: recent or already queued/running")
         return False

@@ -3,9 +3,16 @@
 # so, like HLTV's status.yml with scripts/catch_up.py, this piggybacks on workflows that do run
 # and dispatches dota-watch.yml (newest run older than 75 min), dota-backup.yml (older than
 # 26 h), dota-props.yml (older than 20 min: the grader drops a Dota board snapshot after 30)
-# or dota-backfill.yml (older than 6 h) when nothing of theirs is queued or running. It cannot
-# loop: it dispatches only an overdue workflow, never right after a run, and at most once per
-# workflow per invocation.
+# or dota-backfill.yml (older than 6 h) when nothing of theirs is queued or running, at most
+# once per workflow per pass. Each pass also hands the newest bot-started run of each to
+# dota-status (bot-started runs fire no workflow_run event, so it would never see them).
+#
+# Loop: since 2026-12-05 HLTV's props and status run as bot-started chains, which fire no
+# workflow_run either, so the triggers below rarely fire (gaps of 7.5 h on 2026-12-07/08/09).
+# Like HLTV's props loop, each pass on the default branch starts the next one about 4 minutes
+# after it ends (last step). cancel-in-progress keeps one chain: a run started by any trigger
+# cancels the waiting one and carries the loop on. The triggers and the cron only restart the
+# loop if it stops. Set the repository variable DOTA_LOOP to "off" to stop it.
 # dota-status is deliberately not a trigger (it runs after this workflow).
 name: dota-catch-up
 
@@ -28,7 +35,7 @@ permissions:
 jobs:
   catch-up:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10  # a pass takes under a minute, plus the 4-minute wait before the next
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -38,3 +45,15 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Restart overdue Dota workflows
         run: python3 dota/catch_up.py --repo "$GITHUB_REPOSITORY" --branch "${{ github.event.repository.default_branch }}"
+      - name: Start the next pass
+        if: >-
+          !cancelled() && github.ref_name == github.event.repository.default_branch
+          && vars.DOTA_LOOP != 'off'
+        run: |
+          sleep 240
+          for i in 1 2 3; do
+            gh workflow run dota-catch-up.yml --ref "$GITHUB_REF_NAME" && exit 0
+            sleep $((i * 10))
+          done
+          echo "::error::could not start the next pass; the cron or another workflow restarts the loop"
+          exit 1
