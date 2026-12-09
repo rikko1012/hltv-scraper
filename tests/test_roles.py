@@ -1,7 +1,7 @@
 import io
 import json
 import urllib.error
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from conftest import FakeFetcher, load
@@ -176,3 +176,175 @@ def test_awp_summary(db):
     db.save_weapons(p1, {"awp": 291, "ak47": 520}, date(2026, 7, 9), date(2026, 10, 7))
     db.save_weapons(p2, {"awp": 3, "ak47": 326}, date(2026, 7, 9), date(2026, 10, 7))
     assert sorted(db.awp_summary()) == [("<10%", None, 1), (">=25%", None, 1)]
+
+
+def test_weapons_are_read_again_after_a_new_match_and_board_players_go_first(db):
+    """2026-12-05: Leen and next1me were read on Nov 29 and kept those numbers through the
+    matches they played after it (weekly refresh only), while they were on the props board."""
+    from test_db import seeded
+
+    seeded(db)  # one match, ten players, played on the match's date
+    players = db.recent_players(days=100000)
+    ids = [pid for pid, _, _ in players]
+    played = db.frame("SELECT max(date) AS d FROM match_overview")["d"][0]
+    with db.con, db.con.cursor() as cur:
+        # all read two days ago, i.e. after the match: nothing is due (the weekly rule still holds)
+        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '2 days')",
+                        [(pid,) for pid in ids])
+        cur.execute("UPDATE match_overview SET date = (now() - interval '3 days')::date")
+        # and their last-7-days page read after that match (rr-1205: otherwise the week is due, see below)
+        cur.executemany("INSERT INTO player_weapon_kills_recent VALUES (%s, 'ak47', 50, current_date - 9, current_date - 2)",
+                        [(pid,) for pid in ids])
+    assert db.weapons_todo(days=100000) == []
+
+    with db.con, db.con.cursor() as cur:  # they play again today
+        cur.execute("UPDATE match_overview SET date = current_date")
+    due = db.weapons_todo(days=100000)
+    assert sorted(pid for pid, _ in due) == sorted(ids)
+
+    with db.con, db.con.cursor() as cur:  # a read 2 hours ago is not repeated on every scan
+        cur.execute("UPDATE weapons_status SET fetched_at = now() - interval '2 hours'")
+    assert db.weapons_todo(days=100000) == []
+
+    with db.con, db.con.cursor() as cur:  # players on the props board are read first
+        cur.execute("UPDATE weapons_status SET fetched_at = now() - interval '2 days' + (playerid % 7) * interval '1 minute'")
+        last_nick = players[-1][1]
+        cur.execute("INSERT INTO prop_lines (book, line_id, start_time, player, market, maps, line) VALUES "
+                    "('prizepicks', '1', now() + interval '3 hours', %s, 'kills', '1-2', 30.5), "
+                    "('underdog', '2', now() - interval '1 day', %s, 'kills', '1-2', 30.5)",
+                    (last_nick.upper(), players[0][1]))  # the second line's match has started: not the board
+    due = db.weapons_todo(days=100000)
+    assert due[0][0] == players[-1][0] and len(due) == len(ids)
+    assert played is not None
+
+    with db.con, db.con.cursor() as cur:  # a never-read player waits behind the board player (2026-12-05: the
+        cur.execute("DELETE FROM weapons_status WHERE playerid = %s", (players[1][0],))  # budget went to new names)
+    due = db.weapons_todo(days=100000)
+    assert [pid for pid, _ in due[:2]] == [players[-1][0], players[1][0]]
+
+
+# -- this week's weapon page (2026-12-05: next1me / leen swapped roles on Nov 15) ----------------------
+
+class _RecentDB:
+    def __init__(self):
+        self.saved = []
+
+    def save_weapons_recent(self, player_id, kills, start, end):
+        self.saved.append((player_id, kills, start, end))
+
+
+EMPTY_WEAPONS = "<html><title>next1me weapon stats</title><body><div class='stats-rows'></div></body></html>"
+
+
+def test_recent_weapons_page_is_read_for_the_last_7_days():
+    from datetime import timedelta
+
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    url = pipeline.weapons_url(21780, "next1me", end - timedelta(days=7), end)
+    assert url.endswith("/21780/next1me?startDate=2026-11-28&endDate=2026-12-05")
+    db = _RecentDB()
+    assert pipeline.read_recent_weapons(db, FakeFetcher({url: load("weapons_karrigan.html")}), 21780, "next1me", end, 7)
+    assert db.saved[0][0] == 21780 and db.saved[0][1]["awp"] == 3 and db.saved[0][2:] == (date(2026, 11, 28), end)
+
+
+def test_recent_weapons_no_kills_clears_and_a_failed_read_keeps():
+    from datetime import timedelta
+
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    url = pipeline.weapons_url(1, "p", end - timedelta(days=7), end)
+    db = _RecentDB()
+    assert pipeline.read_recent_weapons(db, FakeFetcher({url: EMPTY_WEAPONS}), 1, "p", end, 7)
+    assert db.saved == [(1, {}, date(2026, 11, 28), end)]               # no kills this week: rows cleared
+    db = _RecentDB()
+    assert not pipeline.read_recent_weapons(db, FakeFetcher({}), 1, "p", end, 7)        # fetch failed
+    assert not pipeline.read_recent_weapons(db, FakeFetcher({url: "<html><title>Just a moment...</title></html>"}), 1, "p", end, 7)
+    assert db.saved == []                                                # kept as stored
+
+
+def test_recent_weapons_in_the_database(db):
+    from datetime import timedelta
+
+    from test_db import seeded
+
+    from hltv_scraper import pipeline
+
+    seeded(db)
+    (pid1, nick1, _), (pid2, nick2, _) = db.recent_players(days=100000)[:2]
+    with db.con, db.con.cursor() as cur:   # they played this week (only then is the 7-day page read)
+        cur.execute("UPDATE match_overview SET date = current_date - 1")
+    today, days = date.today(), 100000
+    pages = {pipeline.weapons_url(pid1, nick1, today - timedelta(days=days), today): load("weapons_zywoo.html"),
+             pipeline.weapons_url(pid1, nick1, today - timedelta(days=7), today): load("weapons_karrigan.html"),
+             pipeline.weapons_url(pid2, nick2, today - timedelta(days=days), today): load("weapons_karrigan.html")}
+    stored, _ = pipeline.scrape_weapons(db, lambda: FakeFetcher(pages), days=days, today=today, give_up_after=99)
+    assert stored == 2                                                   # pid2's missing 7-day page: 90-day kept
+    awp = db.frame("SELECT playerid, kills, awp_kills, awp_share, start_date, end_date FROM player_awp_recent").set_index("playerid")
+    assert list(awp.index) == [pid1]
+    assert awp.loc[pid1, ["kills", "awp_kills"]].tolist() == [329, 3]   # this week: rifle; 90 days: the AWP
+    assert (awp.loc[pid1, "start_date"], awp.loc[pid1, "end_date"]) == (today - timedelta(days=7), today)
+    assert float(db.frame("SELECT awp_share FROM player_awp WHERE playerid = %s" % pid1)["awp_share"][0]) == 0.359
+    db.save_weapons_recent(pid1, {}, today - timedelta(days=7), today)
+    assert db.frame("SELECT * FROM player_awp_recent").empty
+
+
+
+def test_a_player_without_this_weeks_read_is_due(db):
+    """rr-1205: next1me / leen were read at 20:41Z on Dec 5, before the 7-day page existed - they must not wait for
+    their next match or a week for it; once read, the week is not read again until he plays again."""
+    from test_db import seeded
+
+    seeded(db)
+    ids = [pid for pid, _, _ in db.recent_players(days=100000)]
+    with db.con, db.con.cursor() as cur:
+        cur.executemany("INSERT INTO weapons_status (playerid, fetched_at) VALUES (%s, now() - interval '7 hours')", [(pid,) for pid in ids])
+        cur.execute("UPDATE match_overview SET date = current_date - 2")
+    assert sorted(pid for pid, _ in db.weapons_todo(days=100000)) == sorted(ids)     # no week read yet
+    assert db.weapons_todo(days=100000, week_wait_hours=8) == []                    # read 7 h ago: wait
+    for pid in ids:
+        db.save_weapons_recent(pid, {"ak47": 40}, date.today() - timedelta(days=7), date.today())
+    assert db.weapons_todo(days=100000) == []                                        # this week read
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date = current_date - 20")
+        cur.execute("DELETE FROM player_weapon_kills_recent")
+    assert db.weapons_todo(days=100000) == []                                        # not played this week
+
+
+class _WeekDB:
+    """scrape_weapons against a stub: who played this week decides who gets a 7-day page"""
+    def __init__(self, todo, week):
+        self.todo, self.week, self.saved, self.recent = todo, week, [], []
+
+    def weapons_todo(self, **k):
+        return self.todo
+
+    def played_within(self, days):
+        return self.week
+
+    def save_weapons(self, pid, kills, start, end):
+        self.saved.append(pid)
+
+    def save_weapons_recent(self, pid, kills, start, end):
+        self.recent.append(pid)
+
+    def mark_weapons_failed(self, *a, **k):
+        pass
+
+    def awp_summary(self):
+        return []
+
+
+def test_the_week_page_is_read_only_for_players_who_played_this_week():
+    from hltv_scraper import pipeline
+
+    end = date(2026, 12, 5)
+    pages = {pipeline.weapons_url(pid, n, end - timedelta(days=d), end): load("weapons_karrigan.html")
+             for pid, n in ((1, "a"), (2, "b")) for d in (90, 7)}
+    f = FakeFetcher(pages)
+    db = _WeekDB([(1, "a"), (2, "b")], week={2})
+    assert pipeline.scrape_weapons(db, lambda: f, today=end) == (2, 0)
+    assert db.saved == [1, 2] and db.recent == [2]
+    assert not any("startDate=2026-11-28" in u and "/1/a?" in u for u in f.requested)
