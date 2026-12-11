@@ -64,6 +64,20 @@ def test_auto_failover_has_camoufox_installed(name, job):
     assert steps.index(step) < first_use
 
 
+@pytest.mark.parametrize("name,job", [("live-check", "live"), ("watch", "scan"), ("cli", None)])
+def test_camoufox_is_installed_after_scrapling_with_a_token(name, job):
+    """2026-12-11: the live check installed Camoufox first; Scrapling then replaced playwright
+    1.62 with 1.66, which Camoufox cannot drive ("legacyInterceptor"), and the release lookup
+    hit GitHub's anonymous rate limit. With FlareSolverr and Scrapling blocked, `auto` failed."""
+    path = Path(__file__).parents[1] / f".github/workflows/{name}.yml"
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+    steps = (jobs[job] if job else next(iter(jobs.values())))["steps"]
+    camoufox = next(i for i, s in enumerate(steps) if "camoufox fetch" in s.get("run", ""))
+    scrapling = next(i for i, s in enumerate(steps) if "scrapling install" in s.get("run", ""))
+    assert scrapling < camoufox
+    assert steps[camoufox]["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+
+
 @pytest.mark.parametrize("name", ["watch", "props"])
 def test_bot_started_runs_ask_for_their_status_report(name):
     """Runs dispatched by the Actions bot (catch-up) fire no workflow_run event, so
