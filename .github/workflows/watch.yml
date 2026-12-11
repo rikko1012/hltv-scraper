@@ -93,6 +93,8 @@ jobs:
         # When Cloudflare blocks FlareSolverr and Scrapling alike (live check, 2026-11-21),
         # `auto` goes on to Camoufox, which got through that day.
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # the release lookup is rate-limited without it
         run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
 
       - name: Scan HLTV

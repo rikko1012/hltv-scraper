@@ -44,6 +44,8 @@ jobs:
         run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
       - name: Third browser backend
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # the release lookup is rate-limited without it
         run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1

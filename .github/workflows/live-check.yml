@@ -37,12 +37,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
-      - if: matrix.backend == 'camoufox' || matrix.backend == 'auto'
-        # `auto` gets Camoufox too: on 2026-11-21 Cloudflare blocked both FlareSolverr and
-        # Scrapling on the `auto` runner while the Camoufox job got through, and `auto`
-        # had nothing left to switch to. A failed download only leaves `auto` without it.
-        continue-on-error: ${{ matrix.backend == 'auto' }}
-        run: pip install "camoufox[geoip]" && python -m camoufox fetch
       - if: matrix.backend == 'scrapling' || matrix.backend == 'auto'
         # `scrapling install` pulls browser libraries with apt; the runner's apt mirror
         # sometimes fails to resolve for a few minutes (2026-11-11), so retry it.
@@ -57,6 +51,20 @@ jobs:
             sleep 60
           done
           exit 1
+      - if: matrix.backend == 'camoufox' || matrix.backend == 'auto'
+        # `auto` gets Camoufox too: on 2026-11-21 Cloudflare blocked both FlareSolverr and
+        # Scrapling on the `auto` runner while the Camoufox job got through, and `auto`
+        # had nothing left to switch to. A failed download only leaves `auto` without it.
+        # It is installed AFTER Scrapling, as in the scans: Scrapling pulls a newer playwright
+        # than Camoufox can drive (2026-12-11: installed second, Scrapling replaced playwright
+        # 1.62 with 1.66 and Camoufox failed with "Browser.setDownloadOptions ... legacyInterceptor",
+        # so `auto` had no third backend). Scrapling itself launches through patchright.
+        # The token lifts GitHub's anonymous API limit on the release lookup (same day:
+        # "403 rate limit exceeded" on the shared runner's address).
+        continue-on-error: ${{ matrix.backend == 'auto' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pip install "camoufox[geoip]" && python -m camoufox fetch
       - if: matrix.backend == 'flaresolverr' || matrix.backend == 'auto'
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
 
