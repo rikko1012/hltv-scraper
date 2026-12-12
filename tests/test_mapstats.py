@@ -391,3 +391,16 @@ def test_pages_marked_current_elsewhere_are_not_counted_as_failing(db):
     pipeline.scrape_mapstats(db, lambda: FakeFetcher({}), "overview", give_up_after=99)
     left = {r[0] for r in db.frame("SELECT mapstatsid FROM mapstats_page_status").values}
     assert nuke.mapstats_id not in left and len(left) == 2                         # the unread ones still count
+
+
+def test_stats_only_map_retains_stats_and_completion_marker(db, monkeypatch):
+    from conftest import FakeFetcher
+    from hltv_scraper import pipeline
+
+    monkeypatch.setenv("HLTV_MAP_STATS_ONLY", "1")
+    _, nuke = _k27(db)
+    url = pipeline.HLTV + nuke.mapstats_url
+    pipeline.scrape_mapstats(db, lambda: FakeFetcher({url: load(OVERVIEW)}), "overview", give_up_after=99)
+    assert db.frame("SELECT count(*) AS n FROM map_headshots")["n"][0] == 10
+    assert db.frame("SELECT html_gz IS NULL AS compact FROM mapstats_pages")["compact"].tolist() == [True]
+    assert nuke.mapstats_id not in [t[1] for t in db.mapstats_todo("overview")]

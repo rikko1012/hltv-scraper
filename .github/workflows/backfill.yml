@@ -49,6 +49,7 @@ permissions:
   issues: write
 
 env:
+  HLTV_MAP_STATS_ONLY: "1"
   HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
   CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
   FLARESOLVERR_URL: http://localhost:8191/v1

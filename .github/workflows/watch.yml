@@ -42,6 +42,7 @@ jobs:
         image: ghcr.io/flaresolverr/flaresolverr:latest
         ports: ["8191:8191"]
     env:
+      HLTV_MAP_STATS_ONLY: "1"
       FLARESOLVERR_URL: http://localhost:8191/v1
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}

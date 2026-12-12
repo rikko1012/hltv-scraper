@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import queue
 import re
 import sys
@@ -225,6 +226,22 @@ BLOCK_COOLDOWN = 90.0   # seconds before a fresh browser after DLTV's bot check 
 BLOCK_COOLDOWNS = 2     # fresh browsers tried per worker and cycle before the cycle counts as blocked
 
 
+def _recovery_page(series: Series, html: str) -> str | None:
+    """Keep a temporary replay page only when the structured result may still need repairs."""
+    if os.getenv("DOTA_STATS_ONLY") != "1" or not series.finished or not series.games:
+        return html
+    if series.score1 is None or series.score2 is None or len(series.games) != series.score1 + series.score2:
+        return html
+    for game in series.games:
+        if None in (game.radiant_gold_lead_10, game.radiant_kills_10, game.dire_kills_10):
+            return html
+        if len(game.players) != 10 or len({p.player_id for p in game.players}) != 10:
+            return html
+        if any(None in (p.player_id, p.kills, p.deaths, p.assists) for p in game.players):
+            return html
+    return None
+
+
 def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, workers: int,
                 retries: int, retry_wait: float, sleep: Callable[[float], None],
                 stop: threading.Event | None = None, max_attempts: int = 5) -> None:
@@ -316,7 +333,7 @@ def _scrape_due(store, fetcher_factory, due, summary: dict, heroes: Heroes, work
             continue
         if error is None:
             try:
-                store.save_series(series, html)
+                store.save_series(series, _recovery_page(series, html))
                 store.mark_success(sid)
                 summary["scraped"] += 1
                 summary["finished"] += int(series.finished)

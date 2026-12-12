@@ -785,3 +785,18 @@ def test_removed_pages_in_a_row_do_not_end_the_cycle_as_blocked():
     assert collector.BLOCK_COOLDOWN not in waits  # a fresh browser after each 404, no cool-down
     assert all(store.failures[sid] == 5 for sid in gone)
 
+
+
+def test_stats_only_keeps_incomplete_pages(monkeypatch):
+    from dataclasses import replace
+
+    html = dota("match_finished")
+    series = dltv.parse_series(html)
+    games = tuple(replace(g, radiant_gold_lead_10=0, radiant_kills_10=0, dire_kills_10=0) for g in series.games)
+    final = replace(series, games=games)
+    monkeypatch.delenv("DOTA_STATS_ONLY", raising=False)
+    assert collector._recovery_page(final, html) == html
+    monkeypatch.setenv("DOTA_STATS_ONLY", "1")
+    assert collector._recovery_page(final, html) is None
+    assert collector._recovery_page(replace(final, games=games[:-1]), html) == html
+    assert collector._recovery_page(replace(final, games=(replace(games[0], dire_kills_10=None), *games[1:])), html) == html

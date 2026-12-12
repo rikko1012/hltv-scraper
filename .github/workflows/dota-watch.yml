@@ -46,6 +46,7 @@ jobs:
     # slow run fails a step - and alerts - instead of the whole job being cancelled
     timeout-minutes: ${{ (inputs.pages != '' && inputs.pages != '0') && 80 || 60 }}
     env:
+      DOTA_STATS_ONLY: "1"
       GH_TOKEN: ${{ github.token }}
       EXTERNAL_DSN: ${{ secrets.DOTA_DB_DSN }}
       LOCAL_DSN: host=localhost port=5432 dbname=dota user=postgres password=postgres

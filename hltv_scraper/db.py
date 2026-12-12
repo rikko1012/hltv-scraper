@@ -649,14 +649,22 @@ class Database:
 
     @staticmethod
     def _mark_mapstats_page(cur, mapstats_id: int, kind: str, match_id: int, version: int, html: str | None) -> None:
+        fetched = bool(html)
+        # Keep an existing replay copy up to date. New maps only need the parsed
+        # facts and parser marker. Never remove a previous archive on a retry.
+        if html and os.getenv("HLTV_MAP_STATS_ONLY") == "1":
+            cur.execute("SELECT 1 FROM mapstats_pages WHERE mapstatsid = %s AND kind = %s AND html_gz IS NOT NULL",
+                        (mapstats_id, kind))
+            if cur.fetchone() is None:
+                html = None
         if html and not _archive_room(cur):
             html = None   # stored as read, without the page itself (see ARCHIVE_LIMIT_BYTES)
         cur.execute(
             "INSERT INTO mapstats_pages (mapstatsid, kind, matchid, parser_version, html_gz) VALUES (%s, %s, %s, %s, %s) "
             "ON CONFLICT (mapstatsid, kind) DO UPDATE SET parser_version = EXCLUDED.parser_version, "
-            "fetched_at = CASE WHEN EXCLUDED.html_gz IS NULL THEN mapstats_pages.fetched_at ELSE now() END, "
+            "fetched_at = CASE WHEN %s THEN now() ELSE mapstats_pages.fetched_at END, "
             "html_gz = coalesce(EXCLUDED.html_gz, mapstats_pages.html_gz)",
-            (mapstats_id, kind, match_id, version, gzip.compress(html.encode("utf-8")) if html else None),
+            (mapstats_id, kind, match_id, version, gzip.compress(html.encode("utf-8")) if html else None, fetched),
         )
         cur.execute("DELETE FROM mapstats_page_status WHERE mapstatsid = %s AND kind = %s", (mapstats_id, kind))
 
