@@ -1,0 +1,61 @@
+book,sport,league,player,team,opponent,matchup,stat,market,maps,line,odds_type,higher,lower,start_time,line_id,updated_at
+underdog,CS2,CS,N0R1,Ryvex,Legendary100,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,23.5,standard,1.0,1.0,2026-12-12 09:00,993a5c1b-5cd2-4475-9138-fec2b96176bb,2026-12-11T18:22:18.599Z
+underdog,CS2,CS,N0R1,Ryvex,Legendary100,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,43.5,standard,1.0,1.0,2026-12-12 09:00,0b896da4-5ea9-4e13-8458-b1a2c4acb2a3,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,Swaggy,Ryvex,Legendary100,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,24.5,standard,1.0,1.0,2026-12-12 09:00,c1278dfc-9a6b-4944-98b0-4d51786682df,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,Swaggy,Ryvex,Legendary100,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,40.5,standard,1.0,1.0,2026-12-12 09:00,151a8ab3-e24d-4957-bbf6-7e31d433e6a0,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,WAST3D,Legendary100,Ryvex,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,23.5,standard,1.0,1.0,2026-12-12 09:00,8e8e5a9f-62bc-4945-96f7-770bfc05ab39,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,WAST3D,Legendary100,Ryvex,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,38.5,standard,1.0,1.0,2026-12-12 09:00,253f2eb1-f204-4b53-a71a-5144d11789b7,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,devi,Legendary100,Ryvex,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,43.5,standard,1.0,1.0,2026-12-12 09:00,a983959d-609a-4444-a73a-c98e642a4873,2026-12-12T01:04:37.867Z
+underdog,CS2,CS,dragonst4r,Legendary100,Ryvex,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,40.5,standard,1.0,1.0,2026-12-12 09:00,3f052839-81c9-4bcd-9492-fd64198282b7,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,jeyn,Ryvex,Legendary100,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,24.5,standard,1.0,,2026-12-12 09:00,e87e7af5-f629-4440-9ab7-0ec0192e251b,2026-12-12T04:12:36.190Z
+underdog,CS2,CS,jeyn,Ryvex,Legendary100,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,48.5,standard,1.0,1.0,2026-12-12 09:00,809150b7-1713-4c19-894e-4436cf07dded,2026-12-12T00:28:06.738Z
+underdog,CS2,CS,mathjiaS,Legendary100,Ryvex,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,25.5,standard,1.0,1.0,2026-12-12 09:00,1ad36bf7-1bd1-469b-b9da-f1a904169890,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,mathjiaS,Legendary100,Ryvex,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,50.5,standard,1.0,1.0,2026-12-12 09:00,321dfbc3-7c0b-48a7-87b5-738a9207942b,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,oskvr,Ryvex,Legendary100,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,24.5,standard,1.0,1.0,2026-12-12 09:00,53159cff-11c7-4ba6-88e1-47b57cea7f50,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,oskvr,Ryvex,Legendary100,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,42.5,standard,1.0,1.0,2026-12-12 09:00,f9fb8d39-05af-4718-bbc6-6d47e489a77a,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,ra1n,Legendary100,Ryvex,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,45.5,standard,1.0,1.0,2026-12-12 09:00,86a6f118-a11e-4475-8ece-e6cdc516e2de,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,wfn,Ryvex,Legendary100,Legendary100 vs Ryvex,Headshots on Maps 1+2+3,headshots,1-3,15.5,standard,1.0,1.0,2026-12-12 09:00,23b952b1-9472-433f-9878-fe73b5f803a2,2026-12-11T18:14:37.496Z
+underdog,CS2,CS,wfn,Ryvex,Legendary100,Legendary100 vs Ryvex,Kills on Maps 1+2+3,kills,1-3,45.5,standard,1.0,1.0,2026-12-12 09:00,83c552ba-d32f-40c5-b67c-b38e932a5194,2026-12-12T04:27:37.704Z
+prizepicks,CS2,CS2,Brain47,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Headshots,headshots,1-2,10.5,standard,1.0,1.0,2026-12-12 10:00,18051752,2026-12-11T14:27:22.419-05:00
+prizepicks,CS2,CS2,Brain47,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,1.0,2026-12-12 10:00,18051747,2026-12-11T14:27:22.419-05:00
+underdog,CS2,CS,Brilliance,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2026-12-12 10:00,d69efd02-1068-4732-a08a-f966fe05de67,2026-12-12T05:14:23.187Z
+underdog,CS2,CS,Brilliance,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,24.5,standard,1.0,1.0,2026-12-12 10:00,f904532b-fd84-45f7-a205-9a04a7ab8c36,2026-12-11T20:03:59.547Z
+prizepicks,CS2,CS2,Demho,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Headshots,headshots,1-2,13.0,standard,1.0,1.0,2026-12-12 10:00,18051748,2026-12-11T14:27:22.419-05:00
+prizepicks,CS2,CS2,Demho,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Kills,kills,1-2,29.0,standard,1.0,,2026-12-12 10:00,18051743,2026-12-11T21:00:40.330-05:00
+underdog,CS2,CS,Mokuj1n,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,,2026-12-12 10:00,cfcb93da-64aa-4e75-9dca-dca692577d9a,2026-12-12T04:43:11.146Z
+underdog,CS2,CS,Prism,Betclic,ex-RUSTEC,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-12 10:00,235aeb1c-6f76-4159-bbf3-326ad3f03a0e,2026-12-11T21:24:14.922Z
+prizepicks,CS2,CS2,Prism,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,,2026-12-12 10:00,18051749,2026-12-12T00:09:41.088-05:00
+prizepicks,CS2,CS2,Prism,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Kills,kills,1-2,29.0,standard,1.0,,2026-12-12 10:00,18051744,2026-12-12T00:34:14.674-05:00
+underdog,CS2,CS,Qlocuu,Betclic,ex-RUSTEC,ex-RUSTEC vs Betclic,Headshots on Maps 1+2,headshots,1-2,16.5,standard,1.0,1.0,2026-12-12 10:00,50bc5a6d-05ae-48d4-8126-4f1d21468c92,2026-12-12T09:11:15.631Z
+underdog,CS2,CS,Qlocuu,Betclic,ex-RUSTEC,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 10:00,d2fe74b4-77b8-4f34-b031-24e04a916ec7,2026-12-12T04:32:10.576Z
+prizepicks,CS2,CS2,Qlocuu,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,,2026-12-12 10:00,18051751,2026-12-11T20:54:16.176-05:00
+prizepicks,CS2,CS2,Qlocuu,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 10:00,18051746,2026-12-11T14:27:22.419-05:00
+underdog,CS2,CS,cartilag,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 10:00,2a031bf7-aca5-480b-a19f-5c8f62a9b8df,2026-12-12T03:29:33.188Z
+underdog,CS2,CS,demho,Betclic,ex-RUSTEC,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2026-12-12 10:00,86e9bd51-9ea4-41c7-9cbe-5496c2e2df2b,2026-12-11T20:38:25.275Z
+underdog,CS2,CS,ex1st,Betclic,ex-RUSTEC,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,32.5,standard,1.0,1.0,2026-12-12 10:00,a9ccfefd-6170-465e-aee8-1eb97d5fe447,2026-12-12T08:18:56.560Z
+prizepicks,CS2,CS2,ex1st,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Headshots,headshots,1-2,18.0,standard,1.0,,2026-12-12 10:00,18051750,2026-12-12T07:53:01.364-05:00
+prizepicks,CS2,CS2,ex1st,Betclic,ex-RUSTEC,Betclic vs ex-RUSTEC,MAPS 1-2 Kills,kills,1-2,33.0,standard,1.0,,2026-12-12 10:00,18051745,2026-12-11T23:43:41.955-05:00
+underdog,CS2,CS,yiksrezo,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Headshots on Maps 1+2,headshots,1-2,20.5,standard,1.0,1.0,2026-12-12 10:00,ee30f6c8-24ab-4d37-85f2-5fe2a94b7cad,2026-12-11T20:03:59.547Z
+underdog,CS2,CS,yiksrezo,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 10:00,a5a0f762-f69d-4a71-b095-dfa0c69ef0f3,2026-12-12T02:55:06.070Z
+underdog,CS2,CS,youka,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Headshots on Maps 1+2,headshots,1-2,10.5,standard,1.0,1.0,2026-12-12 10:00,5dc87712-21f9-4af9-84ce-e12b31b20090,2026-12-11T20:03:59.547Z
+underdog,CS2,CS,youka,ex-RUSTEC,Betclic,ex-RUSTEC vs Betclic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 10:00,9577bc23-1f09-4c09-a823-3884864049bd,2026-12-12T02:30:16.804Z
+underdog,CS2,CS,F1KU,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,16.5,standard,1.0,1.0,2026-12-12 13:00,9612fe2b-a0c3-49a7-ae33-6529020e27f9,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,F1KU,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-12 13:00,61144964-88dc-444a-86a2-3f2d510a2bfb,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,FORSYY,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,10.5,standard,1.0,1.0,2026-12-12 13:00,83a70581-53d0-4328-b3bf-71e565756775,2026-12-11T21:53:57.292Z
+underdog,CS2,CS,FORSYY,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2026-12-12 13:00,79222bca-07be-4d6d-b58a-ad200473c01a,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,MaiL09,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,21.5,standard,1.0,,2026-12-12 13:00,b602efdb-7c63-46f0-b047-ee5934dfa748,2026-12-12T03:29:40.356Z
+underdog,CS2,CS,MaiL09,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-12 13:00,07b64536-93b5-4e2d-baf0-b15582469202,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,Plopski,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2026-12-12 13:00,41f2ade9-ec11-4586-8d24-a22f7a2f1202,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,Plopski,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-12 13:00,13dab72c-479b-42c9-a43a-15a67c537321,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,ScrunK,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,11.5,standard,1.0,1.0,2026-12-12 13:00,67542b12-e02d-4367-a751-260ba9993878,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,ScrunK,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,21.5,standard,1.0,1.0,2026-12-12 13:00,5fcd1f88-accc-40c6-9b5d-dd65fa81d1fd,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,Stanislaw,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,11.5,standard,1.0,1.0,2026-12-12 13:00,a9b87f52-9663-4791-9471-540039c59c6c,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,Stanislaw,Metizport,Infinite Gaming,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,23.5,standard,1.0,1.0,2026-12-12 13:00,abeb2a40-8839-45b5-b6ce-351bdcba5460,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,blytz,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,16.5,standard,1.0,1.0,2026-12-12 13:00,df46bac2-8602-4b15-9383-a74b4ffd4631,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,blytz,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-12 13:00,148979c8-d344-4167-8d3d-8e8cebb154b1,2026-12-12T02:29:56.061Z
+underdog,CS2,CS,kyuubii,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,15.5,standard,1.0,1.0,2026-12-12 13:00,9945b3f0-df3b-43cc-88b4-dc051e7edc7b,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,kyuubii,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2026-12-12 13:00,acab2b27-4bf5-467a-a41d-5da549dbe25c,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,sl3nd,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,10.5,standard,1.0,1.0,2026-12-12 13:00,6a3b968d-277c-4182-b56c-d814bb304fce,2026-12-11T22:08:48.375Z
+underdog,CS2,CS,sl3nd,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,33.5,standard,1.0,1.0,2026-12-12 13:00,a7e9a7a1-eb3d-4deb-b925-eca190b730e6,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,volt,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2026-12-12 13:00,41067f19-69e6-4e6a-8a29-376a01d7e09d,2026-12-11T21:48:45.648Z
+underdog,CS2,CS,volt,Infinite Gaming,Metizport,Metizport vs Infinite Gaming,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2026-12-12 13:00,1dcab1de-aa3b-412f-b451-246aa7b9a890,2026-12-11T21:48:45.648Z
