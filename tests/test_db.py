@@ -36,6 +36,47 @@ def test_rankings_resolve_missing_ids_by_name(db):
     assert db.latest_ranking(top=2)["teamid"].tolist() == [9565, 7020]
 
 
+def test_match_page_refetch_preserves_ranking_clock_and_replaces_html(db):
+    html = load("match_tyloo_9z.html")
+    match = parse_match(html, 2394892)
+    db.save_match(match, html, "first")
+
+    def clocks():
+        with db.con, db.con.cursor() as cur:
+            cur.execute("SELECT fetched_at, earliest_known_at, url FROM raw_pages WHERE matchid = 2394892")
+            return cur.fetchone()
+
+    first, earliest, url = clocks()
+    assert first == earliest and url == "first"
+    db.save_match(match, html.replace("TYLOO", "UPDATED"), "correction")
+    latest, retained, url = clocks()
+    assert latest >= first and retained == first and url == "correction"
+    (_, _, archived), = db.raw_pages()
+    assert "UPDATED" in archived
+    db.save_match(match)  # a parser replay is not a new page
+    assert clocks() == (latest, retained, url)
+
+
+def test_existing_fetch_survives_migration_and_repeated_refetches(db):
+    html = load("match_tyloo_9z.html")
+    match = parse_match(html, 2394892)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("ALTER TABLE raw_pages DROP COLUMN earliest_known_at")
+        cur.execute("INSERT INTO raw_pages (matchid, url, html_gz, fetched_at) "
+                    "VALUES (2394892, 'old', %s, '2026-12-03 23:59:00+00') RETURNING fetched_at", (b"old",))
+        first = cur.fetchone()[0]
+    db.init_schema(force=True)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("SELECT fetched_at, earliest_known_at FROM raw_pages WHERE matchid = 2394892")
+        assert cur.fetchone() == (first, None)
+    for name in ("a", "b"):
+        db.save_match(match, html, name)
+        with db.con, db.con.cursor() as cur:
+            cur.execute("SELECT fetched_at, earliest_known_at FROM raw_pages WHERE matchid = 2394892")
+            updated, retained = cur.fetchone()
+            assert updated != first and retained == first
+
+
 def test_save_match_is_idempotent(db):
     match = seeded(db)
     counts = {t: count(db, t) for t in ("match_overview", "matches", "player_stats", "players")}

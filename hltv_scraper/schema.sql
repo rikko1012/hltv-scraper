@@ -176,6 +176,11 @@ CREATE TABLE IF NOT EXISTS raw_pages (
     html_gz    BYTEA NOT NULL
 );
 
+-- Preserve the earliest documented fetch when corrections replace a page.
+-- Older rows have only the last fetch. Keep NULL until the next write can
+-- preserve that timestamp. Never assign a migration time or a discovery date.
+ALTER TABLE raw_pages ADD COLUMN IF NOT EXISTS earliest_known_at TIMESTAMPTZ;
+
 -- Parser version each match was extracted with; older rows are re-extracted
 -- from raw_pages automatically when the parser improves.
 ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS parser_version INT NOT NULL DEFAULT 0;

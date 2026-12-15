@@ -342,8 +342,12 @@ class Database:
         with self.con, self.con.cursor() as cur:
             if html is not None:
                 cur.execute(
-                    "INSERT INTO raw_pages (matchid, url, html_gz) VALUES (%s, %s, %s) "
+                    # The earliest proven receipt anchors the historical ranking day.
+                    # Keep fetched_at as the clock for the newest HTML and freshness checks.
+                    "INSERT INTO raw_pages (matchid, url, html_gz, earliest_known_at) "
+                    "VALUES (%s, %s, %s, now()) "
                     "ON CONFLICT (matchid) DO UPDATE SET url = EXCLUDED.url, html_gz = EXCLUDED.html_gz, "
+                    "earliest_known_at = COALESCE(raw_pages.earliest_known_at, raw_pages.fetched_at), "
                     "fetched_at = now()",
                     (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8")))),
                 )
