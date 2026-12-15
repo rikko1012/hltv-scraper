@@ -64,6 +64,22 @@ def test_auto_failover_has_camoufox_installed(name, job):
     assert steps.index(step) < first_use
 
 
+@pytest.mark.parametrize("name,job", [("live-check", "live"), ("watch", "scan"), ("cli", "run")])
+def test_dual_reader_jobs_share_a_playwright_constraint(name, job):
+    # An unconstrained second install silently replaced 1.62 with 1.66, breaking
+    # the other library's import of playwright._impl._element_handle.
+    root = Path(__file__).parents[1]
+    file = root / f".github/workflows/{name}.yml"
+    steps = yaml.safe_load(file.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    for package in ("camoufox[geoip]", "scrapling[fetchers]"):
+        cmds = [cmd for step in steps for cmd in step.get("run", "").splitlines()
+                if "pip install" in cmd and package in cmd]
+        assert cmds and all("-c .github/reader-constraints.txt" in cmd for cmd in cmds)
+    rules = (root / ".github/reader-constraints.txt").read_text(encoding="utf-8").splitlines()
+    assert any(r.startswith("playwright==") for r in rules)
+    assert any(r.startswith("scrapling==") for r in rules)
+
+
 @pytest.mark.parametrize("name", ["watch", "props"])
 def test_bot_started_runs_ask_for_their_status_report(name):
     """Runs dispatched by the Actions bot (catch-up) fire no workflow_run event, so

@@ -1,0 +1,5 @@
+# Both optional readers are loaded in a single worker. A second unconstrained
+# install could silently replace Playwright and break imports on the first one.
+# Update these together after checking Python 3.12 resolution and both imports.
+scrapling==0.5.1
+playwright==1.62.0

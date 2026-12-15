@@ -88,13 +88,13 @@ jobs:
         # When Cloudflare blocks FlareSolverr on a page, `auto` switches to Scrapling
         # instead of leaving the page (match or headshot stats) for a later scan.
         continue-on-error: true
-        run: pip install -q "scrapling[fetchers]" && scrapling install && python -m patchright install chromium
+        run: pip install -q "scrapling[fetchers]" -c .github/reader-constraints.txt && scrapling install && python -m patchright install chromium
 
       - name: Third browser backend
         # When Cloudflare blocks FlareSolverr and Scrapling alike (live check, 2026-11-21),
         # `auto` goes on to Camoufox, which got through that day.
         continue-on-error: true
-        run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
+        run: pip install -q "camoufox[geoip]" -c .github/reader-constraints.txt && python -m camoufox fetch
 
       - name: Scan HLTV
         id: scan

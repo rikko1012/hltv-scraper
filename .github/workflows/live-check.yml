@@ -42,12 +42,12 @@ jobs:
         # Scrapling on the `auto` runner while the Camoufox job got through, and `auto`
         # had nothing left to switch to. A failed download only leaves `auto` without it.
         continue-on-error: ${{ matrix.backend == 'auto' }}
-        run: pip install "camoufox[geoip]" && python -m camoufox fetch
+        run: pip install "camoufox[geoip]" -c .github/reader-constraints.txt && python -m camoufox fetch
       - if: matrix.backend == 'scrapling' || matrix.backend == 'auto'
         # `scrapling install` pulls browser libraries with apt; the runner's apt mirror
         # sometimes fails to resolve for a few minutes (2026-11-11), so retry it.
         run: |
-          pip install "scrapling[fetchers]"
+          pip install "scrapling[fetchers]" -c .github/reader-constraints.txt
           # `scrapling install` fetches Playwright's Chromium, but scrapling's stealth fetcher
           # launches through patchright, which can pin a different Chromium build (2026-11-11:
           # playwright 1.65 vs patchright 1.64.4 -> chromium-1248 missing), so install both.
