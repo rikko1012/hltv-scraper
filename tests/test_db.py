@@ -48,6 +48,10 @@ def test_match_page_refetch_preserves_ranking_clock_and_replaces_html(db):
 
     first, earliest, url = clocks()
     assert first == earliest and url == "first"
+    with db.con, db.con.cursor() as cur:
+        cur.execute("SELECT first_rank_snapshot FROM raw_pages WHERE matchid = 2394892")
+        snap = cur.fetchone()[0]
+        assert snap == {"day": None, "ranks": {str(t.team_id): None for t in (match.team1, match.team2)}}
     db.save_match(match, html.replace("TYLOO", "UPDATED"), "correction")
     latest, retained, url = clocks()
     assert latest >= first and retained == first and url == "correction"
@@ -61,7 +65,7 @@ def test_existing_fetch_survives_migration_and_repeated_refetches(db):
     html = load("match_tyloo_9z.html")
     match = parse_match(html, 2394892)
     with db.con, db.con.cursor() as cur:
-        cur.execute("ALTER TABLE raw_pages DROP COLUMN earliest_known_at")
+        cur.execute("ALTER TABLE raw_pages DROP COLUMN earliest_known_at, DROP COLUMN first_rank_snapshot")
         cur.execute("INSERT INTO raw_pages (matchid, url, html_gz, fetched_at) "
                     "VALUES (2394892, 'old', %s, '2026-12-03 23:59:00+00') RETURNING fetched_at", (b"old",))
         first = cur.fetchone()[0]
@@ -75,6 +79,25 @@ def test_existing_fetch_survives_migration_and_repeated_refetches(db):
             cur.execute("SELECT fetched_at, earliest_known_at FROM raw_pages WHERE matchid = 2394892")
             updated, retained = cur.fetchone()
             assert updated != first and retained == first
+            cur.execute("SELECT first_rank_snapshot FROM raw_pages WHERE matchid = 2394892")
+            assert cur.fetchone()[0] is None  # no original rank evidence was available
+
+
+def test_in_place_rank_changes_never_rewrite_first_match_evidence(db):
+    html = load("match_tyloo_9z.html")
+    match = parse_match(html, 2394892)
+    db.save_match(match)
+    a, b = match.team1.team_id, match.team2.team_id
+    with db.con, db.con.cursor() as cur:
+        cur.execute("INSERT INTO team_rankings (date, teamid, rank) VALUES "
+                    "('2001-12-04', %s, 198), ('2001-12-04', %s, 147), ('2100-01-01', %s, 99)", (a,b,a))
+    db.save_match(match, html, "first")
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE team_rankings SET rank = 201 WHERE teamid = %s", (a,))
+    db.save_match(match, html, "second")
+    with db.con, db.con.cursor() as cur:
+        cur.execute("SELECT first_rank_snapshot, url FROM raw_pages WHERE matchid = 2394892")
+        assert cur.fetchone() == ({"day": "2001-12-04", "ranks": {str(a): 198, str(b): 147}}, "second")
 
 
 def test_save_match_is_idempotent(db):

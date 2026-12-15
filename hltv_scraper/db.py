@@ -344,12 +344,21 @@ class Database:
                 cur.execute(
                     # The earliest proven receipt anchors the historical ranking day.
                     # Keep fetched_at as the clock for the newest HTML and freshness checks.
-                    "INSERT INTO raw_pages (matchid, url, html_gz, earliest_known_at) "
-                    "VALUES (%s, %s, %s, now()) "
+                    # The daily table can change in place. Store the exact ranks seen
+                    # at acquisition in the same statement and never re-date an old page.
+                    "INSERT INTO raw_pages (matchid, url, html_gz, earliest_known_at, first_rank_snapshot) "
+                    "SELECT %s, %s, %s, now(), jsonb_build_object("
+                    "  'day', snap.d, 'ranks', jsonb_object_agg(t.id::text, r.rank)) "
+                    "FROM (SELECT max(date) AS d FROM team_rankings "
+                    "      WHERE date <= (now() AT TIME ZONE 'UTC')::date) snap "
+                    "CROSS JOIN unnest(%s::int[]) AS t(id) "
+                    "LEFT JOIN team_rankings r ON r.date = snap.d AND r.teamid = t.id "
+                    "GROUP BY snap.d "
                     "ON CONFLICT (matchid) DO UPDATE SET url = EXCLUDED.url, html_gz = EXCLUDED.html_gz, "
                     "earliest_known_at = COALESCE(raw_pages.earliest_known_at, raw_pages.fetched_at), "
                     "fetched_at = now()",
-                    (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8")))),
+                    (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8"))),
+                     [match.team1.team_id, match.team2.team_id]),
                 )
             if source == "hltv":
                 cur.execute(

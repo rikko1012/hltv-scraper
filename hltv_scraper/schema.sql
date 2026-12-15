@@ -180,6 +180,9 @@ CREATE TABLE IF NOT EXISTS raw_pages (
 -- Older rows have only the last fetch. Keep NULL until the next write can
 -- preserve that timestamp. Never assign a migration time or a discovery date.
 ALTER TABLE raw_pages ADD COLUMN IF NOT EXISTS earliest_known_at TIMESTAMPTZ;
+-- NULL on legacy pages. New pages retain the dated rank pair exactly as
+-- seen, including an unavailable snapshot or a team missing from that day.
+ALTER TABLE raw_pages ADD COLUMN IF NOT EXISTS first_rank_snapshot JSONB;
 
 -- Parser version each match was extracted with; older rows are re-extracted
 -- from raw_pages automatically when the parser improves.
