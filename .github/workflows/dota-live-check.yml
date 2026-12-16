@@ -39,6 +39,8 @@ jobs:
       - name: Browser (Camoufox, fallback)
         # a failed download only leaves `auto` without its fallback
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # the release lookup is rate-limited without it
         run: pip install -q "camoufox[geoip]" && python -m camoufox fetch
       - name: Browser (Scrapling)
         # `scrapling install` pulls browser libraries with apt; the runner's apt mirror sometimes
