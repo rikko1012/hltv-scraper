@@ -418,3 +418,13 @@ def test_projection_job_is_started_by_hand_only_while_it_takes_the_database_down
         if path.name != "dota-projections.yml":
             assert "dota-projections" not in path.read_text(encoding="utf-8"), path.name
 
+
+
+@pytest.mark.parametrize("name", ["dota-backfill.yml", "dota-watch.yml", "dota-live-check.yml"])
+def test_camoufox_download_is_authenticated(name):
+    """2026-12-15: every dota-backfill shard's Camoufox download failed with GitHub's anonymous
+    "403 rate limit exceeded", so with Scrapling stopped by DLTV the backfill had no other
+    browser and stopped: blocked. Camoufox reads GITHUB_TOKEN for its release lookup."""
+    steps = [s for job in load(WORKFLOWS / name)["jobs"].values() for s in job.get("steps", [])]
+    step = next(s for s in steps if "camoufox fetch" in s.get("run", ""))
+    assert step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
