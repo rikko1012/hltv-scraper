@@ -155,3 +155,15 @@ def test_props_loop_keeps_the_dota_workflows_going():
     assert "always()" in dota["if"] and "!cancelled()" in dota["if"] and "default_branch" in dota["if"]
     assert "gh workflow run dota-status.yml" in dota["run"]
     assert "gh workflow run props.yml" in steps[-1]["run"]  # the loop stays last
+
+
+@pytest.mark.parametrize("path", sorted((Path(__file__).parents[1] / ".github/workflows").glob("*.yml")), ids=lambda p: p.name)
+def test_every_camoufox_download_is_authenticated(path):
+    """Camoufox finds its browser through GitHub's API, which answers a shared runner's address
+    with "403 rate limit exceeded" when anonymous (live check, 2026-12-11, 12-12, 12-17); with
+    GITHUB_TOKEN set (camoucore reads it) the lookup is authenticated."""
+    for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
+        for step in job.get("steps", []):
+            if "camoufox fetch" in step.get("run", ""):
+                env = {**(job.get("env") or {}), **(step.get("env") or {})}
+                assert env.get("GITHUB_TOKEN") == "${{ github.token }}", (path.name, step.get("name"))

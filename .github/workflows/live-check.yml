@@ -42,6 +42,8 @@ jobs:
         # Scrapling on the `auto` runner while the Camoufox job got through, and `auto`
         # had nothing left to switch to. A failed download only leaves `auto` without it.
         continue-on-error: ${{ matrix.backend == 'auto' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # Camoufox's release lookup is rate-limited without it
         run: pip install "camoufox[geoip]" -c .github/reader-constraints.txt && python -m camoufox fetch
       - if: matrix.backend == 'scrapling' || matrix.backend == 'auto'
         # `scrapling install` pulls browser libraries with apt; the runner's apt mirror
