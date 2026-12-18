@@ -45,6 +45,11 @@ TOPUP_OVERLAP = timedelta(days=2)  # a top-up stops at a known series older than
 MAX_MINUTES = 300.0
 COOLDOWN = 90.0           # first wait after DLTV's bot check; doubles up to COOLDOWN_MAX
 COOLDOWN_MAX = 600.0
+# Bot checks in a row (no page got through in between) after which the run gives up. 2026-12-15..18:
+# DLTV answered every player history page with HTTP 503 and its bot check; each shard waited out
+# cool-downs on its first page until the 300-minute budget ended (4 shards x 5 h per run, 22 of 58
+# runs). Four cool-downs (90 + 180 + 360 + 600 s, about 20 min) are enough to see the block holds.
+MAX_BLOCKS_IN_A_ROW = 4
 PAGE_RETRIES = 2          # retries of a history page that failed for another reason than a block
 SERIES_RETRIES = 2        # as update's --retries, per series page
 RETRY_WAIT = 10.0
@@ -108,6 +113,7 @@ class Session:
         self._fetcher = None
         self.cooldown = COOLDOWN
         self.blocks = 0
+        self.blocks_in_a_row = 0
         self.waited = 0.0
 
     def get(self, url: str, wait_for: str | None = None) -> str:
@@ -121,6 +127,10 @@ class Session:
             except BlockedError as e:
                 self.close()
                 self.blocks += 1
+                self.blocks_in_a_row += 1
+                if self.blocks_in_a_row >= MAX_BLOCKS_IN_A_ROW:
+                    raise BlockedError(f"{e} - {self.blocks_in_a_row} bot checks in a row; giving up "
+                                       f"this run (the next one tries again)") from e
                 wait = self.cooldown
                 if self.budget.left() < wait + PAGE_SECONDS:
                     raise BlockedError(f"{e} - no time left for another cool-down") from e
@@ -130,6 +140,7 @@ class Session:
                 self.cooldown = min(wait * 2, COOLDOWN_MAX)
                 continue
             self.cooldown = COOLDOWN
+            self.blocks_in_a_row = 0
             return html
 
     def close(self) -> None:

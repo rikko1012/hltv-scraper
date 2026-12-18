@@ -152,10 +152,27 @@ def test_session_cools_down_with_a_fresh_browser_doubling_the_wait():
     assert session.get("u") == "<html>ok</html>"
     assert waits == [90, 180, 360] and factory.opened == 4 and factory.closed == 3
     assert session.cooldown == backfill.COOLDOWN  # reset after a page got through
-    factory.blocks = 5
-    assert session.get("u") and waits[3:] == [90, 180, 360, 600, 600]  # capped at 10 minutes
+    factory.blocks = 3
+    assert session.get("u") and waits[3:] == [90, 180, 360]  # the run of blocks starts over
     session.close()
     assert factory.closed == factory.opened
+
+
+def test_session_gives_up_after_a_few_bot_checks_in_a_row():
+    """2026-12-15..18: DLTV blocked every player history page and each shard waited out
+    cool-downs on its first page for its whole 300-minute budget. Four in a row end the run."""
+    clock, waits = Clock(), []
+
+    def sleep(s):
+        waits.append(s)
+        clock.t += s
+
+    factory = BlockingFactory(blocks=100)
+    session = backfill.Session(factory, backfill.Budget(300 * 60, clock), sleep)
+    with pytest.raises(BlockedError, match="4 bot checks in a row"):
+        session.get("u")
+    assert waits == [90, 180, 360] and clock.t < 15 * 60  # minutes, not the whole budget
+    assert session.blocks == session.blocks_in_a_row == 4
 
 
 def test_session_gives_up_when_the_budget_cannot_cover_the_cool_down():
