@@ -70,7 +70,7 @@ jobs:
         run: |
           pip install -q -e ".[dev,spreadsheet]" pyyaml
           python -c "import yaml, glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
-          pytest -q
+          pytest -q -n auto  # in parallel, as in tests.yml
       - name: Ask for review
         if: steps.diff.outputs.changes == 'true'
         run: |

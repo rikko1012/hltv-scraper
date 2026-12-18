@@ -15,6 +15,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev,spreadsheet]"
-      - run: pytest -v
+      # The suite in parallel, one worker per CPU (2026-12-18: 93 s on one worker; locally 109 s
+      # -> 30 s with four). Every database test makes its own throwaway schema, so workers never
+      # share tables.
+      - run: pytest -v -n auto
         env:
           HLTV_TEST_DSN: host=localhost port=5432 dbname=hltv_test user=postgres password=postgres
