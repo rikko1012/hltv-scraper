@@ -1,0 +1,71 @@
+book,sport,league,player,team,opponent,matchup,stat,market,maps,line,odds_type,higher,lower,start_time,line_id,updated_at
+prizepicks,CS2,CS2,JamYoung,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Headshots,headshots,1-2,19.5,standard,1.0,1.0,2026-12-19 23:00,18322389,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,JamYoung,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Kills,kills,1-2,32.5,standard,1.0,1.0,2026-12-19 23:00,18322384,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Jee,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Headshots,headshots,1-2,9.5,standard,1.0,1.0,2026-12-19 23:00,18322392,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Jee,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Kills,kills,1-2,29.0,standard,1.0,,2026-12-19 23:00,18322386,2026-12-19T13:19:53.284-05:00
+prizepicks,CS2,CS2,L1haNg,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Headshots,headshots,1-2,18.0,standard,1.0,1.0,2026-12-19 23:00,18322390,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,L1haNg,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2026-12-19 23:00,18322385,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Mercury,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Headshots,headshots,1-2,17.5,standard,1.0,1.0,2026-12-19 23:00,18322394,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Mercury,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2026-12-19 23:00,18322388,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Zero,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,1.0,2026-12-19 23:00,18322393,2026-12-19T11:04:38.640-05:00
+prizepicks,CS2,CS2,Zero,TYLOO,100RA,100RA vs TYLOO,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2026-12-19 23:00,18322387,2026-12-19T11:04:38.640-05:00
+underdog,CS2,CS,INS,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,e413a69e-fa6b-48d3-a42c-d4df223e1b69,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,INS,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,12.5,standard,1.0,1.0,2026-12-20 02:00,18322377,2026-12-19T11:04:44.356-05:00
+prizepicks,CS2,CS2,INS,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,18322367,2026-12-19T11:04:44.356-05:00
+underdog,CS2,CS,Magisk,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,13.5,standard,1.0,1.0,2026-12-20 02:00,90bfd561-3251-4fca-811d-041b02f2bd23,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,Magisk,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2026-12-20 02:00,a050c387-d5e6-432b-8907-0f0cba4185aa,2026-12-19T19:41:54.746Z
+prizepicks,CS2,CS2,Magisk,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,14.0,standard,1.0,1.0,2026-12-20 02:00,18322383,2026-12-19T11:04:49.813-05:00
+prizepicks,CS2,CS2,Magisk,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,26.5,standard,1.0,1.0,2026-12-20 02:00,18322373,2026-12-19T11:04:49.813-05:00
+prizepicks,CS2,CS2,Senzu,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,18.0,standard,1.0,1.0,2026-12-20 02:00,18322380,2026-12-19T11:04:49.813-05:00
+prizepicks,CS2,CS2,Senzu,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 02:00,18322370,2026-12-19T11:04:49.813-05:00
+underdog,CS2,CS,Vexite,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2026-12-20 02:00,0b6304af-3bbc-49c4-9447-2d1946dd02dd,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,Vexite,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2026-12-20 02:00,d324ef42-3d4a-4d37-a2c9-f2e967ff39c1,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,Vexite,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,18.5,standard,1.0,1.0,2026-12-20 02:00,18322374,2026-12-19T11:04:44.356-05:00
+prizepicks,CS2,CS2,Vexite,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2026-12-20 02:00,18322364,2026-12-19T11:04:44.356-05:00
+underdog,CS2,CS,aliStair,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,57c2f283-8835-42e0-a3be-19407b4ecf40,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,aliStair,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,9.0,standard,1.0,1.0,2026-12-20 02:00,18322378,2026-12-19T11:04:44.356-05:00
+prizepicks,CS2,CS2,aliStair,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,18322368,2026-12-19T11:04:44.356-05:00
+underdog,CS2,CS,asap,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2026-12-20 02:00,b766bce9-80f7-44fd-9eea-6e76289433c8,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,asap,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,4ca3e3b3-fe6b-4f8a-a80b-68d3f506c403,2026-12-19T17:08:45.712Z
+prizepicks,CS2,CS2,asap,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,13.5,standard,1.0,1.0,2026-12-20 02:00,18322382,2026-12-19T11:04:49.813-05:00
+prizepicks,CS2,CS2,asap,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,26.5,standard,1.0,1.0,2026-12-20 02:00,18322372,2026-12-19T11:04:49.813-05:00
+underdog,CS2,CS,jks,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-20 02:00,1a537705-2035-4c2b-864f-82d7c2b51f49,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,jks,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,1.0,2026-12-20 02:00,18322376,2026-12-19T11:04:44.356-05:00
+prizepicks,CS2,CS2,jks,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2026-12-20 02:00,18322366,2026-12-19T11:04:44.356-05:00
+underdog,CS2,CS,mzinho,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2026-12-20 02:00,b3f3d980-92cb-460a-9e4a-02ea06ed77af,2026-12-19T18:41:53.732Z
+underdog,CS2,CS,mzinho,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 02:00,63b714a8-7cdf-413d-8308-b6165276ffb8,2026-12-19T17:43:20.322Z
+prizepicks,CS2,CS2,mzinho,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,19.5,standard,1.0,,2026-12-20 02:00,18322381,2026-12-19T11:36:02.003-05:00
+prizepicks,CS2,CS2,mzinho,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,28.0,standard,1.0,,2026-12-20 02:00,18322371,2026-12-19T13:19:28.844-05:00
+underdog,CS2,CS,nettik,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,15.5,standard,1.0,1.0,2026-12-20 02:00,1f86896c-0475-4299-8418-538cfdab9715,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,nettik,FlyQuest,BC.Game Esports,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2026-12-20 02:00,c0e61730-7792-4799-b08e-1043ee399833,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,nettik,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,1.0,2026-12-20 02:00,18322375,2026-12-19T11:04:44.356-05:00
+prizepicks,CS2,CS2,nettik,FlyQuest,BC.Game,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,,2026-12-20 02:00,18322365,2026-12-19T11:36:41.540-05:00
+underdog,CS2,CS,s1mple,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,12.5,standard,1.0,1.0,2026-12-20 02:00,dc2008c9-34d3-4605-9010-40b83e1abc9a,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,s1mple,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2026-12-20 02:00,3d2254fb-23a7-45c7-9e02-93e67953b050,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,s1mple,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Headshots,headshots,1-2,12.5,standard,1.0,1.0,2026-12-20 02:00,18322379,2026-12-19T11:04:49.813-05:00
+prizepicks,CS2,CS2,s1mple,BC.Game,FlyQuest,BC.Game vs FlyQuest,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 02:00,18322369,2026-12-19T11:04:49.813-05:00
+underdog,CS2,CS,senzu,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2026-12-20 02:00,439bf973-bfe2-453b-86c3-685fd5676d9c,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,senzu,BC.Game Esports,FlyQuest,BC.Game Esports vs FlyQuest,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2026-12-20 02:00,0be75a61-a2b1-42ca-84e7-458635ad29ff,2026-12-19T16:07:19.267Z
+prizepicks,CS2,CS2,KEi,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,1.0,2026-12-20 04:00,18324581,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,KEi,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 04:00,18324576,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,Kunai,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Headshots,headshots,1-2,20.5,standard,1.0,1.0,2026-12-20 04:00,18324583,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,Kunai,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Kills,kills,1-2,32.5,standard,1.0,1.0,2026-12-20 04:00,18324578,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,Kylar,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,1.0,2026-12-20 04:00,18324582,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,Kylar,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2026-12-20 04:00,18324577,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,TMB,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Headshots,headshots,1-2,15.0,standard,1.0,1.0,2026-12-20 04:00,18324579,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,TMB,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Kills,kills,1-2,27.0,standard,1.0,1.0,2026-12-20 04:00,18324574,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,nicoodoz,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,1.0,2026-12-20 04:00,18324580,2026-12-19T13:47:37.181-05:00
+prizepicks,CS2,CS2,nicoodoz,Phantom,Glitch,Glitch vs Phantom,MAPS 1-2 Kills,kills,1-2,33.5,standard,1.0,1.0,2026-12-20 04:00,18324575,2026-12-19T13:47:37.181-05:00
+underdog,CS2,CS,Katkame,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-20 06:30,74851fee-2ad5-4de8-a02b-9e8705dd0458,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,MahaR,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 06:30,f0d39caf-fc0b-4305-8b43-f06a81ffddc1,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,Ne1XXX,Team QUAZAR,Natus Vincere Junior,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 06:30,2aee08cd-6593-49fe-8a61-2c82572abc9a,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,Porya,Team QUAZAR,Natus Vincere Junior,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2026-12-20 06:30,492562cd-6419-4a1c-827c-1525a4c67390,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,fazery,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Headshots on Maps 1+2,headshots,1-2,16.5,standard,1.0,1.0,2026-12-20 06:30,2127d7cf-bf45-4ee2-be34-0d3e8bec2e47,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,fazery,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 06:30,56ae5e3a-1ae5-490e-a8cd-611695cefa4b,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,gehji,Team QUAZAR,Natus Vincere Junior,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2026-12-20 06:30,2be62b82-cb79-4739-a5f5-b010c31794c4,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,kaiori,Team QUAZAR,Natus Vincere Junior,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2026-12-20 06:30,18612c2c-c9fa-4ed0-855c-8bf181fa8f19,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,kodak,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Headshots on Maps 1+2,headshots,1-2,12.5,standard,1.0,1.0,2026-12-20 06:30,6c1b61f6-a992-4ef2-b7fb-b94fe0d96d3b,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,kodak,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,23.5,standard,1.0,1.0,2026-12-20 06:30,74387fd3-62c3-4252-83d4-ebda6337544c,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,newt,Team QUAZAR,Natus Vincere Junior,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2026-12-20 06:30,a5301426-d18b-48fd-8753-5ba4292a26e7,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,skizzyee,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2026-12-20 06:30,c533651d-a905-4a77-a3a1-7dcf002acd5e,2026-12-19T16:07:19.267Z
+underdog,CS2,CS,skizzyee,Natus Vincere Junior,Team QUAZAR,Team QUAZAR vs Natus Vincere Junior,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2026-12-20 06:30,c4bd5c33-016a-4168-8d02-6728513abdcf,2026-12-19T16:07:19.267Z
