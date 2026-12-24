@@ -39,6 +39,7 @@ jobs:
             graded.csv
           sparse-checkout-cone-mode: false
       - run: cp prior/history.csv prior/graded.csv /tmp/
+      - run: bash scripts/local-postgres.sh trial
       - name: Read only checks
         env:
           DSN: ${{ secrets.HLTV_DB_DSN }}
@@ -91,3 +92,4 @@ jobs:
         run: |
           # word-splitting of the input into separate arguments is intended
           hltv-scraper ${{ inputs.args }}
+
