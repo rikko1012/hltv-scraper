@@ -1,0 +1,24 @@
+name: Headshots preflight
+on:
+  push:
+    branches: [codex/hs-preflight]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/local-postgres.sh hltv_test
+      - run: pip install . pytest
+      - run: python -m pytest tests/test_hs_recovery.py tests/test_refused_pages.py -q
+        env:
+          HLTV_TEST_DSN: host=localhost port=5432 dbname=hltv_test user=postgres password=postgres
+      - run: python -m hltv_scraper.hs_recovery
+        env:
+          HS_WRITE: "0"
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+
