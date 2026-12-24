@@ -105,7 +105,10 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
         cur.execute(gaps + """
           AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-api-check:'||mo.matchid
                           AND s.updated_at > now()-interval '12 hours')
-          ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 5""")
+          -- The configured plan includes 30 days. Keep an older pending match
+          -- from failing an entire fresh batch. Archive recovery has no cutoff.
+          AND mo.date >= current_date-29
+          ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 10""")
         due = cur.fetchall()
     reset = time.strftime("%Y-%m", time.gmtime())
     budget_key = "hs-api-budget:" + reset
@@ -113,15 +116,30 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     if previous and int(previous) <= client.reserve:
         print("::warning::Monthly backup allowance reserved for regular collection")
         return
-    for idx, (mid, _, _) in enumerate(due):
-        if not client.has_budget:
+    batch = None
+    if len(due) > 1 and client.has_budget:
+        try:
+            batch = client.scoreboards([mid for mid, _, _ in due])
+        except CitoError as exc:
+            if exc.status not in (400, 404, 405):
+                print("::warning::Scoreboard batch unavailable or invalid, deferring the request")
+                return
+            sleep(6.3)
+        finally:
+            if not dry and client.monthly_remaining is not None:
+                db.set_state(budget_key, str(client.monthly_remaining))
+    secondary_ok = True
+    for idx, (mid, _, waiting) in enumerate(due):
+        if batch is None and not client.has_budget:
             break
         outcome = "checked"
         try:
-            if idx:
+            if idx and batch is None:
                 sleep(6.3)
             path = f"/cs2/matches/cs2-match-{mid}"
-            detail = client.get(path)
+            if batch is not None and mid not in batch:
+                raise CitoError("Not listed in batch", status=404)
+            detail = client.get(path) if batch is None else batch[mid]
             if not isinstance(detail, dict) or detail.get("id") != f"cs2-match-{mid}":
                 raise ValueError("Wrong match ID")
             rows = embedded_stats(detail)
@@ -134,7 +152,9 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
                 with db.con, db.con.cursor() as cur:
                     cur.execute(gaps + " AND mo.matchid=%s LIMIT 1", (mid,))
                     missing = cur.fetchone()
-                if missing and client.has_budget:
+                # Background maps without offers are checked in the next batch.
+                # Never spend the whole allowance on individual follow-ups.
+                if missing and client.has_budget and secondary_ok and (batch is None or waiting):
                     sleep(6.3)
                     rows = client.get(path + "/player-stats")
             _save_available(db, mid, detail, rows, dry)
@@ -144,7 +164,11 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
                 print("Match not available on backup feed", mid)
             else:
                 print("::warning::Backup feed unavailable or quota reserved")
-                break
+                if batch is None:
+                    break
+                # Finish checking every match already returned, with no more calls.
+                secondary_ok = False
+                continue
         except (ValueError, TypeError, AttributeError):
             outcome = "rejected"
             print("::warning::Rejected inconsistent backup data for", mid)

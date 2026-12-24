@@ -78,6 +78,9 @@ def test_one_unlisted_match_cannot_block_others_but_global_errors_stop(db, tmp_p
         if path.endswith(f"-{other.match_id}"):
             raise cito.CitoError("unavailable", status=code)
         return detail
+    def unsupported(mids):
+        raise cito.CitoError("single match endpoint only", status=405)
+    monkeypatch.setattr(client, "scoreboards", unsupported)
     monkeypatch.setattr(client,"get", fetch)
     recover_api(db, GAPS, False, client, lambda _: None)
     if code in (404,410):
@@ -90,6 +93,52 @@ def test_one_unlisted_match_cannot_block_others_but_global_errors_stop(db, tmp_p
     else:
         assert len(calls) == 1 and not (tmp_path / "hs-updated").exists()
         assert db.get_state(f"hs-api-check:{other.match_id}") is None
+
+
+def test_batched_scores_bind_ids_and_limits(monkeypatch):
+    detail, _ = feed()
+    client = cito.CitoClient("test")
+    calls = []
+    def fetch(path, **query):
+        calls.append((path,query))
+        return [detail]
+    monkeypatch.setattr(client, "get", fetch)
+    assert client.scoreboards([101,2398326]) == {2398326:detail}
+    assert calls == [("/cs2/matches",{"ids":"cs2-match-101,cs2-match-2398326","expand":"full"})]
+    for ids in [[],[0,1],[1,1],list(range(1,12)),[True]]:
+        with pytest.raises(ValueError):
+            client.scoreboards(ids)
+    with pytest.raises(cito.CitoError):
+        client.scoreboards([101])
+    monkeypatch.setattr(client,"get",lambda *a,**k:[detail,detail])
+    with pytest.raises(cito.CitoError):
+        client.scoreboards([2398326])
+    client._track({"X-Cito-Credits-Remaining":"79", "X-RateLimit-Monthly-Remaining":"100"})
+    assert client.monthly_remaining == 79
+
+
+def test_batch_finishes_available_rows_after_last_credit(db, tmp_path, monkeypatch):
+    from test_mapstats import _k27
+    detail, rows = feed()
+    m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
+    db.save_match(m, source="cito")
+    other,_ = _k27(db)
+    monkeypatch.chdir(tmp_path)
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                     VALUES ('pp','1','headshots','pending',%s)""", (other.match_id,))
+    client = cito.CitoClient("test",reserve=80)
+    def fetch(path, **params):
+        assert path == "/cs2/matches" and params["expand"] == "full"
+        client.monthly_remaining = client.reserve
+        return [detail]
+    monkeypatch.setattr(client,"get",fetch)
+    recover_api(db, GAPS, False, client, lambda _: None)
+    assert db.get_state(f"hs-api-check:{other.match_id}") == "not listed"
+    with db.con, db.con.cursor() as c:
+        c.execute("SELECT count(*) FROM feed_map_hs WHERE matchid=%s", (m.match_id,))
+        assert c.fetchone() == (20,)
 
 
 @pytest.mark.parametrize("bad", ["missing", "forfeit", "status", "order", "identity", "duplicate",
@@ -126,6 +175,24 @@ def test_reject_inconsistent_match(bad):
         cito.to_match(detail, rows)
 
 
+def test_archived_pending_match_stays_visible_without_blocking_current_feed(db, tmp_path, monkeypatch):
+    detail, rows = feed()
+    m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
+    db.save_match(m, source="cito")
+    monkeypatch.chdir(tmp_path)
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date-30")
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                     VALUES ('pp','old','headshots','pending',%s)""", (m.match_id,))
+        c.execute(GAPS)
+        assert c.fetchone()[0] == m.match_id
+    client = cito.CitoClient("test")
+    monkeypatch.setattr(client, "get", lambda *a, **kw: pytest.fail("outside the provider history window"))
+    recover_api(db, GAPS, False, client, lambda _: None)
+    assert db.get_state(f"hs-api-check:{m.match_id}") is None
+    assert not (tmp_path / "hs-updated").exists()
+
+
 def test_recovery_after_incomplete_match(db, tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     from scripts.hs_ready import READY
@@ -135,6 +202,8 @@ def test_recovery_after_incomplete_match(db, tmp_path, monkeypatch):
     m = cito.to_match(d, partial)
     db.save_match(m, source="cito")
     with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=current_date RETURNING date")
+        m.date = cur.fetchone()[0]
         cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid,note)
                        VALUES ('pp','1','headshots','pending',%s,'headshots for map 1 not scraped yet')""",
                     (m.match_id,))

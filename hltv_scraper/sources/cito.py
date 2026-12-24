@@ -107,6 +107,10 @@ class CitoClient:
         for attr, name in (("monthly_remaining", "X-RateLimit-Monthly-Remaining"),
                            ("minute_remaining", "X-RateLimit-Remaining-Minute")):
             value = headers.get(name)
+            if attr == "monthly_remaining":
+                credits = headers.get("X-Cito-Credits-Remaining")
+                if str(credits).isdigit() and (not str(value).isdigit() or int(credits) < int(value)):
+                    value = credits
             if value is not None and str(value).isdigit():
                 setattr(self, attr, int(value))
 
@@ -126,6 +130,23 @@ class CitoClient:
 
     def rankings(self, limit: int = 100) -> list[RankedTeam]:
         return [t for t in (to_ranked_team(x) for x in self.get("/cs2/rankings/vrs", limit=limit) or []) if t]
+
+    def scoreboards(self, match_ids: list[int]) -> dict[int, dict]:
+        """Up to ten recent series per credit. Never match a response by list index."""
+        if (not 1 <= len(match_ids) <= 10 or any(type(i) is not int or not 0 < i <= MAX_ID for i in match_ids)
+                or len(set(match_ids)) != len(match_ids)):
+            raise ValueError("Expected one to ten distinct match IDs")
+        requested = {f"cs2-match-{mid}": mid for mid in match_ids}
+        data = self.get("/cs2/matches", ids=",".join(requested), expand="full")
+        if not isinstance(data, list):
+            raise CitoError("Invalid match batch")
+        by_id = {}
+        for row in data:
+            key = row.get("id") if isinstance(row, dict) else None
+            if type(key) is not str or key not in requested or requested[key] in by_id:
+                raise CitoError("Unexpected or duplicated match in batch")
+            by_id[requested[key]] = row
+        return by_id
 
     def match(self, match_id: int) -> Match:
         detail = self.get(f"/cs2/matches/cs2-match-{match_id}")
