@@ -18,9 +18,10 @@ WHERE mo.date >= current_date - 21 AND mo.source='hltv' AND mm.mapstatsid IS NOT
   AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
 """
 DUE = """
+ AND p.lines > 0
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-check:'||mo.matchid
                  AND s.updated_at > now()-interval '48 hours')
- ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 4
+ ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 10
 """
 
 
@@ -72,6 +73,9 @@ def main():
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS+DUE)
         due = cur.fetchall()
+        cur.execute("""SELECT count(*) FROM scraper_state WHERE key LIKE 'hs-check:%%'
+                       AND updated_at > now()-interval '24 hours'""")
+        due = due[:max(0, 10-cur.fetchone()[0])]
     if client:
         for idx,(mid,_,_) in enumerate(due):
             if not client.has_budget:
@@ -99,3 +103,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
