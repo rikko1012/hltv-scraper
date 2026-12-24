@@ -728,6 +728,7 @@ def cmd_grade(args) -> int:
     from zoneinfo import ZoneInfo
 
     from .props.grade import grade, load_stats, summary
+    from .hs_fixtures import confirmed_walkovers
 
     history = pd.read_csv(args.history, dtype={"line_id": str})
     if history.empty:
@@ -737,7 +738,8 @@ def cmd_grade(args) -> int:
     with _db(args) as db:
         db.init_schema()  # an older database may lack the map-order tables
         stats = load_stats(db, starts.min().date() - timedelta(days=1), starts.max().date() + timedelta(days=1))
-    graded = grade(history, stats, tz=ZoneInfo(args.tz))
+        defaults = confirmed_walkovers(db)
+    graded = grade(history, stats, tz=ZoneInfo(args.tz), verified_defaults=defaults)
     log.info("%s", summary(graded))
     _write(graded, args.output)
     return 0

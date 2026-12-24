@@ -389,7 +389,7 @@ def _roster_match(lines, matches, prop, start, nearby):
 
 
 def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
-          tz: tzinfo = timezone.utc) -> pd.DataFrame:
+          tz: tzinfo = timezone.utc, verified_defaults=None) -> pd.DataFrame:
     now = pd.Timestamp(now or datetime.now(timezone.utc))
     if now.tzinfo is None:
         now = now.tz_localize("UTC")
@@ -491,7 +491,8 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     out.append(row)
                     continue
         if candidates is None or candidates.empty:
-            walked = WALKOVERS.get((start, *sorted((team_key(prop.team), team_key(prop.opponent)))))
+            identity = (start, *sorted((team_key(prop.team), team_key(prop.opponent))))
+            walked = WALKOVERS.get(identity) or (verified_defaults or {}).get(identity)
             if walked and walked not in by_match and now - start > NO_MATCH_AFTER:
                 row.update(status="void", matchid=walked, hltv_date=str(start.date()),
                            note="Walkover before play. No maps played.")
