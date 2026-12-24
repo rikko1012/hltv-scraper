@@ -20,10 +20,12 @@ dependencies = [
 [project.optional-dependencies]
 spreadsheet = ["openpyxl>=3.1", "odfpy>=1.4"]
 dev = ["pytest>=7", "pytest-xdist>=3", "pyyaml>=6"]
+mcp = ["mcp>=1.2"]  # hltv-mcp; the browser comes with: pip install "scrapling[fetchers]" && scrapling install
 
 [project.scripts]
 hltv-scraper = "hltv_scraper.cli:main"
 dota-collector = "dota.collector:main"
+hltv-mcp = "hltv_scraper.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["hltv_scraper*", "dota*"]

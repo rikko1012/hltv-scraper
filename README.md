@@ -122,6 +122,23 @@ and no other browser asks for the page again. An answer that never comes counts 
 goes on. The first page that opens ends the pause and every waiting map is read. Player weapon pages follow the same rule. `hltv-scraper check` shows the maps without a headshot count as
 `mapstats_refused`, and the scan log says since when and when it asks next.
 
+## MCP server for the prop grader (`hltv-mcp`)
+
+An MCP server around the Scrapling reader, for an assistant that works on the prop grader:
+
+```bash
+pip install ".[mcp]" "scrapling[fetchers]" && scrapling install
+HLTV_DB_DSN=... hltv-mcp          # stdio; e.g. `claude mcp add hltv -e HLTV_DB_DSN=... -- hltv-mcp`
+```
+
+Tools: `headshot_status` (maps without a headshot count), `fill_missing_headshots` (reads their map-stats
+pages on the machine the server runs on and stores each one whose kills match the match page for all ten
+players), `read_map_headshots`, `read_match`, `upcoming_matches` (these three store nothing). Pages are loaded
+exactly as the scans load them and nothing is added to get past a check: where HLTV refuses a page the answer
+says `"refused": true`, and `fill_missing_headshots` stops after two refusals in a row. On a cloud machine it is
+refused like the scans are; it fills the gap from a machine HLTV serves. Without `HLTV_DB_DSN` only the three
+reading tools work.
+
 ## Failsafe: backup data source
 
 When HLTV cannot be scraped at all (every browser backend blocked, or a layout change breaks
