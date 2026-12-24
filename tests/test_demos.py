@@ -155,3 +155,16 @@ def test_a_page_saved_in_place_of_the_demo_is_a_refusal(tmp_path):
     with pytest.raises(demos.BlockedError, match="a page, not an archive"):
         demos.browser_download(_Solver(), "abc", "https://www.hltv.org/download/demo/1", tmp_path / "demo.bin",
                                sleep=lambda s: None, docker=docker)
+
+
+def test_a_block_page_for_the_demo_link_is_a_refusal_at_once(tmp_path):
+    """Run 51660091360 (2026-12-24): sent to the demo link, the browser on a GitHub machine got
+    Cloudflare's "Attention Required!" page for both matches."""
+    docker, calls = _fake_docker([""])
+    solver = _Solver()
+    solver._call = lambda payload: {"solution": {"status": 200,
+                                                 "response": "<title>Attention Required! | Cloudflare</title>"}}
+    with pytest.raises(demos.BlockedError, match="refused to the browser"):
+        demos.browser_download(solver, "abc", "https://www.hltv.org/download/demo/1", tmp_path / "demo.bin",
+                               sleep=lambda s: None, docker=docker)
+    assert [c[2] for c in calls] == ["touch"]

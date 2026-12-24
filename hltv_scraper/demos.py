@@ -282,7 +282,7 @@ def compare_to_known(demo: DemoMap, known: dict[int, tuple[int, int]], nicknames
 
 
 FLARESOLVERR_IMAGE = "ghcr.io/flaresolverr/flaresolverr"
-_IN_BROWSER = "find / -xdev -type f -newer /tmp/.demo-mark -path '*ownloads/*' 2>/dev/null"
+_IN_BROWSER = "find / -xdev -type f -newer /tmp/.demo-mark -path '*ownloads/*' 2>/dev/null; true"
 
 
 def _docker(*args: str, timeout: float = 60) -> str:
@@ -322,6 +322,8 @@ def browser_download(fetcher, container: str, link: str, target: Path, start: fl
     except BlockedError as e:
         answer = str(e)[:160]
     log.info("demo: the browser was sent to %s (%s)", link, answer)
+    if "Attention Required" in answer:   # Cloudflare's block page, not a check: nothing will download
+        raise BlockedError(f"demo download refused to the browser for {link} ({answer})")
     waited = 0.0
     while True:
         files = [f for f in docker("exec", container, "sh", "-c", _IN_BROWSER).splitlines() if f]
