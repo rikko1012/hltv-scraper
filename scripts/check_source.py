@@ -13,13 +13,17 @@ def scan(t,counts,examples):
                 if k.lower() in ('headshot','headshots','isheadshot','hs','ctheadshots','theadshots') and v is not None:
                     examples[k]=[j for j in t if not j=='name'][:28]
             scan(v,counts,examples)
-paths=['/live/cs2-match-2401425/events','/live/cs2-match-2401425/scoreboard','/live/cs2-match-2401425/player-stats','/games/cs2-match-2401425-map-1/rounds','/games/cs2-match-2401425-map-1/player-stats','/live/cs2-match-2401418/events','/matches/cs2-match-2401418']
+paths=[f"/live/cs2-match-{mid}/{p}" for mid in [2401425,2401418] for p in ["snapshots","maps","scoreboard"]]
 for idx,path in enumerate(paths):
     if idx:time.sleep(6.4)
-    try:d=client.get('/cs2'+path)
+    try:d=client.get('/cs2'+path,**({'limit':100} if 'snapshots' in path else {}))
     except CitoError as exc:
         print("CHECK",path,re.findall(r"HTTP [0-9]+",str(exc)),flush=True)
         continue
+    if path.endswith('/scoreboard') and isinstance(d,dict):
+        print('DETAIL',d.get('matchId'),d.get('currentGame'),d.get('status'),d.get('game'),[(p.get('id'),p.get('teamId'),p.get('kills'),p.get('headshots'),p.get('roundsPlayed')) for p in d.get('players',[])] ,flush=True)
+    if path.endswith('/snapshots') and d:
+        print('DETAIL snapshot',list(d[0])[:45],str([(a.get('map'),a.get('currentRound'),a.get('capturedAt')) for a in [d[0],d[-1]]]),flush=True)
     c=Counter()
     ex={}
     scan(d,c,ex)
