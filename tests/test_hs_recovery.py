@@ -116,3 +116,32 @@ def test_regrade_quick_read_only_when_requested_map_ready(db):
         cur.execute("UPDATE prop_grades SET note='headshots for map 2 not scraped yet'")
         cur.execute(READY)
         assert not cur.fetchone()[0]
+
+
+def test_official_recovery_strict_and_repeatable(db):
+    import pytest
+    from scripts.hs_official import import_map
+    from test_mapstats import _k27
+
+    m, nuke = _k27(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=current_date")
+        cur.execute("""SELECT ps.playerid,ps.k FROM player_stats ps JOIN maps m USING(mapid)
+                       WHERE m.name='Nuke' AND sideid=0 ORDER BY playerid""")
+        roster = cur.fetchall()
+    def submit(delta=0, corrupt=0):
+        pairs = ""
+        check = 0
+        for pid, k in roster:
+            hs = min(k, k//2+delta)
+            pairs += f"{k:02d}{hs:02d}"
+            for n in (pid, k, hs):
+                check = (check*31+n)%1000000007
+        return import_map(db, nuke.mapstats_id, pairs, check+corrupt)
+    with pytest.raises(ValueError):
+        submit(corrupt=1)
+    assert submit() == 10
+    assert submit() == 0
+    with pytest.raises(ValueError):
+        submit(delta=1)
+    assert submit() == 0

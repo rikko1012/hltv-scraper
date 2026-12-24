@@ -123,7 +123,7 @@ def main():
         if not dry:
             db.set_state(f"demo-check:{mid}", link or "no demo")
     with db.con, db.con.cursor() as cur:
-        cur.execute(GAPS + " AND p.lines > 0")
+        cur.execute(GAPS)
         gaps = cur.fetchall()
     print("HS series still incomplete", len(gaps), "dry run", dry)
     if gaps:

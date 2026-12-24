@@ -1,0 +1,31 @@
+name: Verify official HLTV scores
+on:
+  workflow_dispatch:
+    inputs:
+      scores:
+        description: "Official map rows from HLTV, one per line with roster checksum"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: write
+concurrency: hs-official-import
+jobs:
+  verify:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install .
+      - run: python -m scripts.hs_official
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          SCORES: ${{ inputs.scores }}
+      - name: Regrade after readback
+        if: always() && hashFiles('hs-updated') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run props.yml
