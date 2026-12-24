@@ -7,6 +7,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: write
 concurrency: hs-recovery
 jobs:
   recover:
@@ -18,11 +19,17 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install . demoparser2
+      - run: command -v unrar || sudo apt-get install -y unrar || command -v 7z
       - name: Check current scoreboards
         env:
           HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
           HS_WRITE: "1"
         run: python -m hltv_scraper.hs_recovery
+      - name: Regrade after a committed map
+        if: always() && hashFiles('hs-updated') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run props.yml
       - name: Report missing results independently of book scans
         env:
           GH_TOKEN: ${{ github.token }}

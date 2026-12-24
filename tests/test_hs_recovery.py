@@ -34,3 +34,35 @@ def test_recover_once(db):
     assert db.get_state(f"demo-import:{nuke.mapstats_id}")
     recover(db, m.match_id, maps, "fixture", dry=False)
     assert len(db.mapstats_todo("overview")) == 3
+
+def test_workflow_replay_unavailable(db, monkeypatch, tmp_path):
+    import gzip
+    from datetime import date, timedelta
+    from test_mapstats import _k27
+    from hltv_scraper import hs_recovery as hs
+
+    m, _ = _k27(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=%s", (date.today()-timedelta(days=1),))
+        cur.execute("INSERT INTO raw_pages(matchid,url,html_gz) VALUES (%s,%s,%s)",
+                    (m.match_id, "https://www.hltv.org/matches/2398978/example",
+                     gzip.compress(b'<a data-demo-link="/download/demo/123"></a>')))
+        cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                       VALUES ('pp','1','headshots','pending',%s)""", (m.match_id,))
+    calls = []
+
+    def refused(link, *args):
+        calls.append(link)
+        raise hs.demos.BlockedError("refused")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HLTV_DB_DSN", "fixture")
+    monkeypatch.setenv("HS_WRITE", "1")
+    monkeypatch.setattr(hs, "Database", lambda *a, **kw: db)
+    monkeypatch.setattr(hs.demos, "download", refused)
+    hs.main()
+    hs.main()
+    assert calls == ["https://www.hltv.org/download/demo/123"]
+    assert "2398978" in (tmp_path / "hs-gap.md").read_text()
+    assert not (tmp_path / "hs-updated").exists()
+    assert db.maps_without_headshots() == 3

@@ -3,6 +3,7 @@ import gzip
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from psycopg2.extras import execute_values
@@ -46,6 +47,7 @@ def verified(maps, name, expected):
 
 
 def recover(db, mid, maps, link, dry=True):
+    saved = 0
     with db.con, db.con.cursor() as cur:
         cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
                        WHERE matchid=%s AND mapstatsid IS NOT NULL AND NOT EXISTS
@@ -61,9 +63,11 @@ def recover(db, mid, maps, link, dry=True):
                            VALUES %s ON CONFLICT DO NOTHING""", [(sid, mid, *hit) for hit in hits])
             if cur.rowcount != len(hits):
                 raise RuntimeError("Concurrent scoreboard write, rolling back series")
+            saved += 1
             cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
                         (f"demo-import:{sid}", json.dumps(dict(replay=link, matchid=mid, number=number, rows=hits))))
+    return saved
 
 
 def main():
@@ -72,6 +76,10 @@ def main():
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS + DUE)
         due = cur.fetchall()
+    cooldown = db.get_state("demo-refused")
+    if cooldown and float(cooldown) > time.time():
+        print("Replay source cooling down after refusal")
+        due = []
     for mid, _, _ in due:
         with db.con, db.con.cursor() as cur:
             cur.execute("SELECT url,html_gz FROM raw_pages WHERE matchid=%s", (mid,))
@@ -82,11 +90,14 @@ def main():
                 with tempfile.TemporaryDirectory() as tmp:
                     archive = demos.download(link, Path(tmp) / "demo.bin", {}, "PropGrader/1.0", page[0])
                     maps = [demos.read_demo(path) for path in demos.unpack(archive, Path(tmp) / "maps")]
-                recover(db, mid, maps, link, dry)
+                if recover(db, mid, maps, link, dry):
+                    Path("hs-updated").touch()
             except demos.BlockedError:
+                if not dry:
+                    db.set_state("demo-refused", str(time.time() + 12 * 3600))
                 print("::warning::Replay download refused. Ending downloads for this scan.")
                 break
-            except demos.DemoError as exc:
+            except (demos.DemoError, OSError, ValueError, RuntimeError) as exc:
                 print("::warning::Replay unavailable", mid, type(exc).__name__)
         if not dry:
             db.set_state(f"demo-check:{mid}", link or "no demo")
@@ -95,6 +106,7 @@ def main():
         gaps = cur.fetchall()
     print("HS older series still incomplete", len(gaps), "dry run", dry)
     if gaps:
+        print("::warning::Incomplete headshot results. See job summary.")
         with open("hs-gap.md", "w") as f:
             print("Missing headshots on completed matches. Automatic retries continue.", file=f)
             for mid, day, n in sorted(gaps):
