@@ -81,6 +81,16 @@ def apply(db, mid, detail, rows, dry=True):
     return saved, matched
 
 
+def _save_available(db, mid, detail, rows, dry):
+    if not isinstance(rows, list) or not any(isinstance(r, dict) and type(r.get("headshots")) is int for r in rows):
+        return 0
+    saved, matched = apply(db, mid, detail, rows, dry)
+    print("Backup HS", mid, "saved", saved, "matched existing", matched)
+    if saved:
+        Path("hs-updated").touch()
+    return saved
+
+
 def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     with db.con, db.con.cursor() as cur:
         cur.execute(gaps + " LIMIT 1")
@@ -106,6 +116,7 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     for idx, (mid, _, _) in enumerate(due):
         if not client.has_budget:
             break
+        outcome = "checked"
         try:
             if idx:
                 sleep(6.3)
@@ -115,23 +126,33 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
                 raise ValueError("Wrong match ID")
             rows = embedded_stats(detail)
             if rows is None:
-                sleep(6.3)
-                rows = client.get(path + "/player-stats")
-            if isinstance(rows, list) and any(type(r.get("headshots")) is int for r in rows):
-                saved, matched = apply(db, mid, detail, rows, dry)
-                print("Backup HS", mid, "saved", saved, "matched existing", matched)
-                if saved:
-                    Path("hs-updated").touch()
-        except CitoError:
-            print("::warning::Backup feed unavailable or quota reserved")
-            break
+                # One incomplete map does not invalidate other complete, independently
+                # matched maps. Save those before asking for a second response.
+                partial = [r for m in detail.get("maps") or []
+                           for r in (embedded_stats({"id":detail["id"], "maps":[m]}) or [])]
+                _save_available(db, mid, detail, partial, dry)
+                with db.con, db.con.cursor() as cur:
+                    cur.execute(gaps + " AND mo.matchid=%s LIMIT 1", (mid,))
+                    missing = cur.fetchone()
+                if missing and client.has_budget:
+                    sleep(6.3)
+                    rows = client.get(path + "/player-stats")
+            _save_available(db, mid, detail, rows, dry)
+        except CitoError as exc:
+            if exc.status in (404, 410):
+                outcome = "not listed"
+                print("Match not available on backup feed", mid)
+            else:
+                print("::warning::Backup feed unavailable or quota reserved")
+                break
         except (ValueError, TypeError, AttributeError):
+            outcome = "rejected"
             print("::warning::Rejected inconsistent backup data for", mid)
         finally:
             if not dry and client.monthly_remaining is not None:
                 db.set_state(budget_key, str(client.monthly_remaining))
         if not dry:
-            db.set_state(f"hs-api-check:{mid}", "checked")
+            db.set_state(f"hs-api-check:{mid}", outcome)
 
 
 if __name__ == "__main__":

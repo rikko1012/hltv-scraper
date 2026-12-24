@@ -34,7 +34,9 @@ MAX_ID = 2**31 - 1  # ids are stored in PostgreSQL INT columns; HLTV's own ids a
 
 
 class CitoError(RuntimeError):
-    pass
+    def __init__(self, message, *, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class QuotaExhausted(CitoError):
@@ -90,7 +92,7 @@ class CitoClient:
                 message = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
             except Exception:
                 message = ""
-            raise CitoError(f"{path}: HTTP {e.code} {message}".strip()) from None
+            raise CitoError(f"{path}: HTTP {e.code} {message}".strip(), status=e.code) from None
         except (urllib.error.URLError, OSError, ValueError) as e:  # network down, bad JSON
             raise CitoError(f"{path}: {e}") from None
         self._track(headers)

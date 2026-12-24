@@ -34,6 +34,64 @@ def test_embedded_stats_only_one_request(monkeypatch):
     assert cito.embedded_stats(detail) is None
 
 
+def test_complete_embedded_map_survives_followup_outage(db, tmp_path, monkeypatch):
+    detail, rows = feed()
+    monkeypatch.chdir(tmp_path)
+    m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
+    db.save_match(m, source="cito")
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+    for p in detail["maps"][0]["playerStats"]:
+        p["headshots"] = None
+    client = cito.CitoClient("test")
+    def fetch(path):
+        if path.endswith("/player-stats"):
+            raise cito.CitoError("unavailable", status=503)
+        return detail
+    monkeypatch.setattr(client,"get", fetch)
+    recover_api(db, GAPS, False, client, lambda _: None)
+    with db.con, db.con.cursor() as c:
+        c.execute("SELECT number,count(*) FROM feed_map_hs GROUP BY number")
+        assert c.fetchall() == [(2,10)]
+        c.execute(GAPS)
+        assert c.fetchone()[0] == m.match_id
+    assert (tmp_path / "hs-updated").exists()
+    assert db.get_state(f"hs-api-check:{m.match_id}") is None
+
+
+@pytest.mark.parametrize("code", [404, 410, 403, 429, 500])
+def test_one_unlisted_match_cannot_block_others_but_global_errors_stop(db, tmp_path, monkeypatch, code):
+    from test_mapstats import _k27
+    detail, rows = feed()
+    m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
+    db.save_match(m, source="cito")
+    other,_ = _k27(db)
+    monkeypatch.chdir(tmp_path)
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                     VALUES ('pp','1','headshots','pending',%s)""", (other.match_id,))
+    calls = []
+    client = cito.CitoClient("test")
+    def fetch(path):
+        calls.append(path)
+        if path.endswith(f"-{other.match_id}"):
+            raise cito.CitoError("unavailable", status=code)
+        return detail
+    monkeypatch.setattr(client,"get", fetch)
+    recover_api(db, GAPS, False, client, lambda _: None)
+    if code in (404,410):
+        assert len(calls) == 2 and calls[-1].endswith(f"-{m.match_id}")
+        assert db.get_state(f"hs-api-check:{other.match_id}") == "not listed"
+        assert (tmp_path / "hs-updated").exists()
+        with db.con, db.con.cursor() as c:
+            c.execute("SELECT count(*) FROM feed_map_hs WHERE matchid=%s", (m.match_id,))
+            assert c.fetchone() == (20,)
+    else:
+        assert len(calls) == 1 and not (tmp_path / "hs-updated").exists()
+        assert db.get_state(f"hs-api-check:{other.match_id}") is None
+
+
 @pytest.mark.parametrize("bad", ["missing", "forfeit", "status", "order", "identity", "duplicate",
                                  "series", "count", "team", "bad_hs", "negative", "eligible", "map_status"])
 def test_reject_inconsistent_match(bad):
