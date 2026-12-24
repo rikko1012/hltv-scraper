@@ -1,0 +1,36 @@
+name: Headshot recovery
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [watch]
+    types: [completed]
+permissions:
+  contents: read
+  issues: write
+concurrency: hs-recovery
+jobs:
+  recover:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_branch == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install .
+      - name: Check current scoreboards
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          HS_WRITE: "1"
+        run: python -m hltv_scraper.hs_recovery
+      - name: Report missing results independently of book scans
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -s hs-gap.md ]; then
+            cat hs-gap.md >> "$GITHUB_STEP_SUMMARY"
+            scripts/alert.sh open headshots "CS2 headshot results incomplete" hs-gap.md
+          else
+            scripts/alert.sh close headshots
+          fi
