@@ -7,7 +7,14 @@ on:
   schedule:
     - cron: "41 7 * * *"  # daily
   push:
-    paths: ["hltv_scraper/**", ".github/workflows/live-check.yml"]
+    # Only code that loads or reads HLTV pages. On 2026-12-24 every push to hltv_scraper/ ran all
+    # four backends (26 pushes, over 100 jobs on HLTV in one day) while HLTV was refusing our pages.
+    paths: ["hltv_scraper/browser.py", "hltv_scraper/parsers/**", ".github/workflows/live-check.yml"]
+
+# One run at a time per trigger; of the pushes that arrive meanwhile only the newest runs.
+concurrency:
+  group: live-check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -15,6 +22,7 @@ permissions:
 
 jobs:
   live:
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # `auto` (the default backend, with failover) must pass; single backends are
@@ -23,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [auto, flaresolverr, camoufox, scrapling]
+        # a push checks the default only; the daily and manual runs compare every backend
+        backend: ${{ fromJSON(github.event_name == 'push' && '["auto"]' || '["auto", "flaresolverr", "camoufox", "scrapling"]') }}
     services:
       flaresolverr:
         image: ghcr.io/flaresolverr/flaresolverr:latest
@@ -118,7 +127,8 @@ jobs:
           printf 'The daily live check failed even with automatic backend failover: HLTV may have changed its layout, or Cloudflare is blocking every backend. See the run log and the uploaded page artifacts.\n' > body.md
           scripts/alert.sh open live "HLTV scraper: live check failing" body.md
       - name: Close alert
-        if: success() && github.event_name == 'schedule' && matrix.backend == 'auto'
+        # any passing run on the default branch, not only tomorrow's scheduled one
+        if: success() && github.ref_name == github.event.repository.default_branch && matrix.backend == 'auto'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/alert.sh close live
