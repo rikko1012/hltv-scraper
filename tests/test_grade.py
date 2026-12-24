@@ -426,3 +426,16 @@ def test_young27_substitute_requires_both_rosters():
         return grade(h,data,now=NOW,tz=NY).set_index("line_id").loc["1"]
     assert first(history).status == "void"
     assert first(history.iloc[:-1]).status == "no_match"
+
+
+def test_verified_player_name_needs_both_ids_and_exact_club():
+    h,s = _both_sides("Nuclear TigeRES", "WW", "Nuclear TigeRES", "WW")
+    s["teamid"] = s.team.map({"Nuclear TigeRES":13027, "WW":12967})
+    s.loc[s.playerid==1, ["player","playerid"]] = ["ayuki",25807]
+    h = h.iloc[:1].assign(player="ayukiii")
+    def first(lines,stats):
+        return grade(lines,stats,now=NOW,tz=NY).iloc[0]
+    row = first(h,s)
+    assert row.status == "graded" and row.actual == 14 and "player ID" in row.note
+    assert first(h,s.assign(playerid=9988)).status != "graded"
+    assert first(h,s.assign(teamid=4999)).status != "graded"
