@@ -1,41 +1,28 @@
-from datetime import date,datetime,timedelta,timezone
-import time,os,psycopg2
-from hltv_scraper.props.grade import team_key,same_team
-from hltv_scraper.sources.cito import CitoClient,CitoError
-from collections import defaultdict,Counter
+import os, time, psycopg2
+from hltv_scraper.hs_recovery import GAPS
 c=psycopg2.connect(os.environ['DSN'])
 c.set_session(readonly=True,autocommit=True)
 cur=c.cursor()
-cur.execute("""select start_time,team,opponent,market,count(*) from prop_grades
-where status='no_match' and start_time>=current_date-28 group by 1,2,3,4""")
-offers=defaultdict(Counter)
-for start,team,opp,market,n in cur.fetchall():
-    offers[(start,*sorted((team_key(team),team_key(opp))))][market]+=n
-dates=sorted({r[0].date() for r in offers})
-client=CitoClient.from_env(reserve=220)
-out=[]
-n=0
-while dates:
-    day=dates[0]
-    end=max(r for r in dates if r<=day+timedelta(days=2))
-    dates=[r for r in dates if r>end]
-    for page in [1,2]:
-        if n:time.sleep(6.5)
-        n+=1
-        d=client.get('/cs2/matches',date_start=day.isoformat(),date_end=end.isoformat(),limit=200,page=page)
-        print('CHECK',day,end,page,len(d),client.monthly_remaining,flush=True)
-        out.extend(d)
-        if len(d)<200:break
-    if n>=6:break
-ct=Counter()
-for (dt,a,b),count in sorted(offers.items(),reverse=True):
-    hits=[]
-    for x in out:
-        start=datetime.fromisoformat(x['startsAt'].replace('Z','+00:00'))
-        if abs(start-dt)>timedelta(hours=30):continue
-        s,t=x['team1Name'],x['team2Name']
-        if (same_team(a,s) and same_team(b,t)) or (same_team(b,s) and same_team(a,t)):
-            hits.append((x['id'],str(start)[5:16],s,t,x.get('resultType'),x.get('isForfeit'),[(m.get('resultType'),m.get('forfeitStage'),m.get('roundsPlayed')) for m in x.get('maps') or [] if m.get('resultType')!='not_played']))
-    print('SAMPLE',str(dt)[5:16],a,b,count['headshots'],count['kills'],hits,flush=True)
-    ct[hits[0][4] if len(hits)==1 else str(len(hits))]+=count['headshots']
-print("VERIFY",ct,len(out),n,client.monthly_remaining,flush=True)
+cur.execute('SET statement_timeout = 12000')
+def run(name,sql):
+    t=time.monotonic()
+    cur.execute(sql)
+    print("VERIFY", name, round(time.monotonic()-t,3),cur.fetchall(),flush=True)
+
+run("excess", """WITH stray AS (SELECT h.matchid,h.mapstatsid,count(*) AS players,min(mo.date) AS day FROM map_headshots h LEFT JOIN match_maps mm ON mm.matchid=h.matchid AND mm.mapstatsid=h.mapstatsid JOIN match_overview mo ON mo.matchid=h.matchid WHERE mm.matchid IS NULL GROUP BY 1,2)
+ SELECT count(*),sum(players),min(day),max(day),count(*) FILTER(WHERE day>=current_date-60),count(*) FILTER(WHERE NOT EXISTS(SELECT FROM match_maps k WHERE k.matchid=stray.matchid)),count(*) filter(WHERE mapstatsid<0) from stray""")
+run("source", """SELECT source,count(*),min(date),max(date),count(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM match_maps mm WHERE mm.matchid=mo.matchid)) FROM match_overview mo GROUP BY source""")
+run("strays", """SELECT h.matchid,h.mapstatsid,count(*),max(mo.date),min(mo.source) FROM map_headshots h LEFT JOIN match_maps mm ON mm.matchid=h.matchid AND mm.mapstatsid=h.mapstatsid JOIN match_overview mo ON mo.matchid=h.matchid WHERE mm.matchid IS NULL GROUP BY 1,2 ORDER BY max(mo.date) DESC LIMIT 5""")
+run("orphaned", """SELECT count(*) FROM match_maps WHERE mapstatsid IS NULL""")
+run("count", """SELECT count(*),count(*) filter(where complete),count(*) filter(where not complete) FROM (SELECT mm.matchid,mm.number,mm.mapstatsid, count(ps.playerid) AS players,
+       count(ps.playerid)>0 AND bool_and(CASE WHEN h.playerid IS NOT NULL THEN
+             (ps.k=h.k AND h.hs BETWEEN 0 AND ps.k) IS TRUE ELSE (f.hs BETWEEN 0 AND ps.k) IS TRUE END) AS complete
+FROM match_maps mm
+LEFT JOIN player_stats ps ON ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
+LEFT JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid AND h.playerid=ps.playerid
+LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+     AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
+WHERE mm.mapstatsid IS NOT NULL GROUP BY 1,2,3) q""")
+run("overdue", """SELECT count(*) filter (WHERE start_time>=current_date-14),count(*) filter (WHERE start_time<current_date-14),max(start_time) FROM prop_grades WHERE market='headshots' AND status in ('no_match','pending') AND start_time<now()-interval '6 hours'""")
+run("urls", """select m.number, m.url, s.attempts from match_maps m left join mapstats_page_status s on s.mapstatsid=m.mapstatsid and s.kind='overview' where m.matchid in (2401424,2401425)""")
+
