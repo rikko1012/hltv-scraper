@@ -20,6 +20,7 @@ Every line gets a ``status``:
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
@@ -265,6 +266,57 @@ def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = N
     return int(r["matchid"]), r["date"]
 
 
+# Full walkovers have no player stats or map pages. Only reviewed, exact fixtures
+# belong here. Never infer a walkover from absent stats or a 1-0 score.
+# https://www.hltv.org/matches/2401230/m80-vs-zotix-roman-imperium-cup-x
+WALKOVERS = {
+    (datetime(2026, 12, 17, 11, tzinfo=timezone.utc), "m80", "zotix"): 2401230,
+}
+
+
+def _roster_match(lines, matches, prop, start, nearby):
+    """Only rescue unmatched offers with independently identifiable lineups.
+
+    Require a unique series on this UTC day, five players on both sides on
+    every played map and a complete reciprocal board. One side must have an
+    exact team label. A replacement is allowed only for an abbreviated team
+    name confirmed by the four other players and all five opponents.
+    """
+    team, opp = team_key(prop.team), team_key(prop.opponent)
+    if not team or not opp or team == opp:
+        return None
+    mine = lines.get((start, team, opp), set())
+    theirs = lines.get((start, opp, team), set())
+    if len(mine) != 5 or len(theirs) != 5 or mine & theirs:
+        return None
+    matches_found = []
+    for row in nearby.itertuples(index=False):
+        if row.date != start.date():
+            continue
+        own_exact = team_key(row.team) == team
+        opp_exact = team_key(row.opponent) == opp
+        if not (own_exact or opp_exact):
+            continue
+        if not own_exact and opponent_fit(prop.team, row.team) != 1:
+            continue
+        match = matches[row.matchid]
+        own = match[match.team == row.team]
+        other = match[match.team == row.opponent]
+        played = match.number.nunique()
+        if not played or len(match) != played * 10:
+            continue
+        if any(len(side) != 5 * played or side.key.nunique() != 5 or
+               side.duplicated(["number", "key"]).any() or side.playerid.nunique() != 5
+               for side in (own, other)):
+            continue
+        if set(other.key) != theirs:
+            continue
+        if set(own.key) != mine and not (opp_exact and not own_exact and len(set(own.key) & mine) == 4):
+            continue
+        matches_found.append((row.matchid, own))
+    return matches_found[0] if len(matches_found) == 1 else None
+
+
 def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
           tz: tzinfo = timezone.utc) -> pd.DataFrame:
     now = pd.Timestamp(now or datetime.now(timezone.utc))
@@ -280,7 +332,12 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
     team_matches: dict[tuple, tuple | None] = {}  # per team, opponent and date: every line of a match shares it
 
     out = []
-    for prop in closing_lines(history, tz).itertuples(index=False):
+    closing = closing_lines(history, tz)
+    rosters = defaultdict(set)
+    for offer in closing.itertuples(index=False):
+        if pd.notna(offer.start_utc) and pd.notna(offer.seen_utc) and offer.seen_utc < offer.start_utc:
+            rosters[offer.start_utc, team_key(offer.team), team_key(offer.opponent)].add(name_key(offer.player))
+    for prop in closing.itertuples(index=False):
         row = {c: getattr(prop, c, "") for c in COLUMNS if hasattr(prop, c)}
         row.update(status="pending", result="", actual=None, map_values="", matchid=None,
                    hltv_date=None, note="")
@@ -314,6 +371,19 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     near_teams[start.date()] = _near_teams(stats, start)
                 team_matches[key] = _team_match(stats, prop, start, near_teams[start.date()])
             team_match = team_matches[key]
+            if team_match is None and "playerid" in stats.columns:
+                rescue = _roster_match(rosters, by_match, prop, start, near_teams[start.date()])
+                if rescue is not None:
+                    mid, lineup = rescue
+                    found = lineup[lineup.key == name_key(prop.player)]
+                    if not found.empty:
+                        candidates = found
+                        renamed = "Verified by both lineups at the same start time"
+                    elif not any(name_fit(prop.player, n) for n in lineup.player):
+                        row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
+                                   note="Did not play (four teammates and five opponents confirmed)")
+                        out.append(row)
+                        continue
             if team_match is not None:  # his team's match is on HLTV: is he in it under another name?
                 match = by_match[team_match[0]]
                 lineup = match[match["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]
@@ -327,6 +397,12 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     out.append(row)
                     continue
         if candidates is None or candidates.empty:
+            walked = WALKOVERS.get((start, team_key(prop.team), team_key(prop.opponent)))
+            if walked and walked not in by_match and now - start > NO_MATCH_AFTER:
+                row.update(status="void", matchid=walked, hltv_date=str(start.date()),
+                           note="Walkover before play. No maps played.")
+                out.append(row)
+                continue
             vs = f" (HLTV has this player's team vs {other} only)" if other else ""
             if now - start > NO_MATCH_AFTER:
                 row.update(status="no_match", note=f"no HLTV match for this player vs {prop.opponent} "

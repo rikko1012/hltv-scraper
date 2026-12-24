@@ -1,10 +1,23 @@
-import os,psycopg2
-con=psycopg2.connect(os.environ['DSN'])
-con.set_session(readonly=True,autocommit=True)
-cur=con.cursor()
-cur.execute("SET statement_timeout = 12000")
-cur.execute("""select mo.date,mo.matchid,t.teamid,t.name,ps.playerid,p.name,array_agg(mm.number order by mm.number),array_agg(ps.k order by mm.number),array_agg(h.hs order by mm.number)
-from match_overview mo join player_stats ps using(matchid) join players p using(playerid) join teams t using(teamid)
-join match_maps mm using(matchid,mapid) left join map_headshots h using(mapstatsid,playerid)
-where mo.matchid in (2400855,2401311,2401299) and ps.sideid=0 group by 1,2,3,4,5,6 order by 1,3,5""")
-for r in cur.fetchall(): print('READ',*r)
+from hltv_scraper.props.grade import grade,load_stats,closing_lines,team_key
+from hltv_scraper.db import Database
+from zoneinfo import ZoneInfo
+import pandas as pd
+import os
+from datetime import timedelta
+tz=ZoneInfo("America/New_York")
+history=pd.read_csv('/tmp/history.csv',dtype={'line_id':str})
+old=pd.read_csv('/tmp/graded.csv',dtype={'line_id':str})
+starts=pd.to_datetime(history['start_time'],errors='coerce').dropna()
+with Database({"dsn":os.environ["DSN"]},waits=()) as db:
+    db.con.set_session(readonly=True)
+    stats=load_stats(db,starts.min().date()-timedelta(days=1),starts.max().date()+timedelta(days=1))
+new=grade(history,stats,tz=tz)
+for r in closing_lines(history,tz).itertuples():
+    if r.start_time[:10]=='2026-12-10' and team_key(r.team) in ['nicetry','acend']:
+        print('ANCHOR',r.player,r.start_time,r.seen_utc<r.start_utc)
+a=old.merge(new,on=['book','line_id'],suffixes=('_old',''))
+changed=a[(a.status_old!=a.status)|(a.actual_old.fillna(-1)!=a.actual.fillna(-1))|(a.result_old.fillna('')!=a.result.fillna(''))|(a.matchid_old.fillna(-1)!=a.matchid.fillna(-1))]
+print('TOTAL',len(history),len(stats),len(old),len(new),len(a),len(changed),flush=True)
+for r in changed.head(52).itertuples():
+    print('CHANGE',r.start_time,r.player,r.team,r.opponent,r.market,r.status_old,r.status,r.matchid,r.actual,r.note,flush=True)
+assert changed[changed.status_old.isin(['graded','void'])].empty
