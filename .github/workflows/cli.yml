@@ -16,16 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install -q .
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: props-data
-          path: prior
-          sparse-checkout: |
-            history.csv
-            graded.csv
-          sparse-checkout-cone-mode: false
-      - run: cp prior/history.csv prior/graded.csv /tmp/
       - name: Read only checks
         env:
           DSN: ${{ secrets.HLTV_DB_DSN }}

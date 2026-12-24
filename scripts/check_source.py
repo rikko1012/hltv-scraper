@@ -1,35 +1,9 @@
-from hltv_scraper.props.grade import grade,load_stats,closing_lines,team_key
-from hltv_scraper.db import Database
-from zoneinfo import ZoneInfo
-import pandas as pd
-import os
-from datetime import timedelta
-tz=ZoneInfo("America/New_York")
-history=pd.read_csv('/tmp/history.csv',dtype={'line_id':str})
-old=pd.read_csv('/tmp/graded.csv',dtype={'line_id':str})
-starts=pd.to_datetime(history['start_time'],errors='coerce').dropna()
-with Database({"dsn":os.environ["DSN"]},waits=()) as db:
-    db.con.set_session(readonly=True)
-    stats=load_stats(db,starts.min().date()-timedelta(days=1),starts.max().date()+timedelta(days=1))
-new=grade(history,stats,tz=tz)
-for r in closing_lines(history,tz).itertuples():
-    if r.start_time[:10]=='2026-12-10' and team_key(r.team) in ['nicetry','acend']:
-        print('ANCHOR',r.player,r.start_time,r.seen_utc<r.start_utc)
-a=old.merge(new,on=['book','line_id'],suffixes=('_old',''))
-changed=a[(a.status_old!=a.status)|(a.actual_old.fillna(-1)!=a.actual.fillna(-1))|(a.result_old.fillna('')!=a.result.fillna(''))|(a.matchid_old.fillna(-1)!=a.matchid.fillna(-1))]
-print('TOTAL',len(history),len(stats),len(old),len(new),len(a),len(changed),flush=True)
-print('COUNTS',changed.groupby(['status_old','status','market']).size().to_dict(),flush=True)
-for k,g in changed.groupby(['matchid','team','opponent','status']):
-    print('SET',k,len(g),flush=True)
-    if k[3]=='graded':
-        for x in g.itertuples():
-            t=stats[(stats.matchid==x.matchid) & (stats.player.str.lower()==x.player.lower())].sort_values('number')
-            assert len(t)>0
-            vals=t[t.number<=int(str(x.maps).split('-')[-1])]
-            if '-' not in str(x.maps): vals=vals[vals.number==int(x.maps)]
-            col='hs' if x.market=='headshots' else 'k_page'
-            assert vals[col].notna().all() and vals[col].sum()==x.actual
-            assert x.result==('higher' if x.actual>x.line else 'lower' if x.actual<x.line else 'push')
-for r in changed[changed.start_time>="2026-12-10"].itertuples():
-    print('CHANGE',r.start_time,r.player,r.team,r.opponent,r.market,r.status_old,r.status,r.matchid,r.actual,r.note,flush=True)
-assert changed[changed.status_old.isin(['graded','void'])].empty
+import os,psycopg2
+con=psycopg2.connect(os.environ['DSN'])
+con.set_session(readonly=True,autocommit=True)
+cur=con.cursor()
+cur.execute("SET statement_timeout = 12000")
+cur.execute("""select q.matchid,q.team1,q.team2,q.found_at::date,t.name,array_agg(distinct p.name),array_agg(distinct ps.playerid)
+from scrape_queue q join player_stats ps using(matchid) join teams t using(teamid) join players p using(playerid)
+where q.matchid in (2399418,2399421,2399423,2400266,2400354,2400358,2400368,2400414,2400687,2401123,2401136) and ps.sideid=0 and ps.mapid<>0 group by 1,2,3,4,5 order by 1,5""")
+for r in cur.fetchall(): print('READ',*r)
