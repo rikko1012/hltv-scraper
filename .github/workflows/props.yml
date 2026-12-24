@@ -134,9 +134,15 @@ jobs:
           echo "exit status $code; books that could not be read: ${failed:-none}"
           [ "$clean" = true ]
 
+      - name: Check for recovered headshots before skipping grades
+        id: recovered
+        if: steps.plan.outputs.quick == 'true' && env.EXTERNAL_DSN != ''
+        continue-on-error: true
+        run: python scripts/hs_ready.py
+
       - name: Grade against HLTV stats
         id: grade
-        if: steps.plan.outputs.quick != 'true'  # quick reads keep the last grades
+        if: steps.plan.outputs.quick != 'true' || steps.recovered.outputs.ready == 'true'
         continue-on-error: true  # the snapshot is saved either way
         # grading must never hold up the lines: past this it stops, the last grades are kept and
         # its alert opens, and the board is still saved within the job's 10 minutes
@@ -177,7 +183,7 @@ jobs:
         # prop_lines, prop_grades and prop_status, which CS2 Scout reads like the HLTV data
         id: db
         if: always() && steps.save.outcome == 'success' && env.EXTERNAL_DSN != ''
-        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York ${{ steps.plan.outputs.quick == 'true' && '--no-grades' || '' }}
+        run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York ${{ steps.grade.outcome != 'success' && '--no-grades' || '' }}
 
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''

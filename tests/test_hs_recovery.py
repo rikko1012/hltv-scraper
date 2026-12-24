@@ -95,3 +95,24 @@ def test_partial_map_is_reported_and_conflicting_replay_never_overwrites(db):
         assert not cur.fetchall()
         cur.execute("SELECT count(*), min(hs) FROM map_headshots")
         assert cur.fetchone() == (10, 0)
+
+def test_regrade_quick_read_only_when_requested_map_ready(db):
+    from scripts.hs_ready import READY
+    from test_mapstats import _k27
+    m, nuke = _k27(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid,note)
+                       VALUES ('pp','1','headshots','pending',%s,'headshots for map 1 not scraped yet')""",
+                    (m.match_id,))
+        cur.execute(READY)
+        assert not cur.fetchone()[0]
+        cur.execute("""SELECT ps.playerid,p.name,ps.k FROM player_stats ps JOIN maps m USING(mapid)
+                       JOIN players p USING(playerid) WHERE m.name='Nuke' AND sideid=0""")
+        maps = [replay(cur.fetchall())]
+    assert recover(db, m.match_id, maps, "fixture", dry=False) == 1
+    with db.con, db.con.cursor() as cur:
+        cur.execute(READY)
+        assert cur.fetchone()[0]
+        cur.execute("UPDATE prop_grades SET note='headshots for map 2 not scraped yet'")
+        cur.execute(READY)
+        assert not cur.fetchone()[0]
