@@ -270,8 +270,15 @@ def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = N
 
 # Full walkovers have no player stats or map pages. Only reviewed, exact fixtures
 # belong here. Never infer a walkover from absent stats or a 1-0 score.
-# https://www.hltv.org/matches/2401230/m80-vs-zotix-roman-imperium-cup-x
+# Keyed by the exact book starts (including both listings for 2400837).
+# Each key maps to its reviewed https://www.hltv.org/matches/<id>/ scoreboard.
 WALKOVERS = {
+    (datetime(2026, 11, 30, 15, tzinfo=timezone.utc), "donstu", "honved"): 2400820,
+    (datetime(2026, 12, 3, 22, tzinfo=timezone.utc), "bestia", "meianoite"): 2400961,
+    (datetime(2026, 12, 4, 18, tzinfo=timezone.utc), "hypetech", "johnnyspeeds"): 2400837,
+    (datetime(2026, 12, 4, 18, 10, tzinfo=timezone.utc), "hypetech", "johnnyspeeds"): 2400837,
+    (datetime(2026, 12, 4, 22, tzinfo=timezone.utc), "lowcortisolbr", "meianoite"): 2400969,
+    (datetime(2026, 12, 5, 14, tzinfo=timezone.utc), "grit", "nexvoid"): 2401021,
     (datetime(2026, 12, 17, 11, tzinfo=timezone.utc), "m80", "zotix"): 2401230,
 }
 
@@ -482,7 +489,7 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     out.append(row)
                     continue
         if candidates is None or candidates.empty:
-            walked = WALKOVERS.get((start, team_key(prop.team), team_key(prop.opponent)))
+            walked = WALKOVERS.get((start, *sorted((team_key(prop.team), team_key(prop.opponent)))))
             if walked and walked not in by_match and now - start > NO_MATCH_AFTER:
                 row.update(status="void", matchid=walked, hltv_date=str(start.date()),
                            note="Walkover before play. No maps played.")
