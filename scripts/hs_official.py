@@ -11,6 +11,7 @@ from pathlib import Path
 from psycopg2.extras import execute_values
 from hltv_scraper.db import Database
 from hltv_scraper.hs_receipts import decode, record
+from hltv_scraper.hs_coverage import flag_regrade
 
 
 def import_map(db, sid, packed, check):
@@ -41,6 +42,7 @@ def import_map(db, sid, packed, check):
         c.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s", (sid,))
         if set(c.fetchall()) != expected:
             raise RuntimeError("Readback mismatch")
+        flag_regrade(c)
         return len(expected - old)
 
 

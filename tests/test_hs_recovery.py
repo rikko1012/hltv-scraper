@@ -229,3 +229,67 @@ def test_rebuild_from_hltv_without_downloads(db):
     with db.con, db.con.cursor() as cur:
         cur.execute("SELECT playerid,k,hs FROM map_headshots ORDER BY playerid")
         assert cur.fetchall() == truth
+
+
+def test_regrade_acks_only_the_exact_published_revision(db, monkeypatch):
+    import pandas as pd
+    import pytest
+    import psycopg2
+    from pathlib import Path
+    from hltv_scraper.hs_coverage import flag_regrade
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from scripts.hs_ready import check
+    lines = pd.DataFrame()
+    grades = pd.DataFrame([dict(book="pp", line_id="1", market="headshots", status="graded")])
+    with db.con, db.con.cursor() as c:
+        assert check(c) == (False, None)
+        flag_regrade(c)
+        ready, first = check(c)
+        assert ready and len(first) == 32
+        assert check(c) == (True, first)  # a lost job does not consume it
+        flag_regrade(c)
+        _, second = check(c)
+        assert second != first
+    for data,revision in ((grades,first), (lines,second), (None,second)):
+        db.save_props(lines, data, None, hs_revision=revision)
+        assert db.get_state("hs:regrade") == second
+    with pytest.raises(psycopg2.IntegrityError):
+        db.save_props(lines, grades, {None:{"ok": True}}, hs_revision=second)
+    assert db.get_state("hs:regrade") == second
+    db.save_props(lines, grades, None, hs_revision=second)
+    assert db.get_state("hs:regrade") is None
+    db.save_props(lines, lines, None)
+    with db.con, db.con.cursor() as c:
+        c.execute("SELECT count(*) FROM prop_grades")
+        assert c.fetchone() == (1,)
+
+
+def test_unattached_or_delayed_scores_cannot_pass_on_an_empty_map_queue(db, tmp_path, monkeypatch):
+    from hltv_scraper.hs_recovery import report
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time) VALUES
+            ('pp','archive','headshots','no_match','2026-10-10 10:00Z'),
+            ('pp','later','headshots','pending',now()+interval '1 hour'),
+            ('pp','kills','kills','pending',now()-interval '7 hours')""")
+    report(db,False)
+    alert = tmp_path / "hs-gap.md"
+    assert not alert.exists()
+    assert "before December 2026** 1" in (tmp_path / "summary").read_text()
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time) VALUES
+            ('pp','lost','headshots','no_match','2026-12-02 10:00Z'),
+            ('pp','overdue','headshots','pending',now()-interval '7 hours'),
+            ('pp','unknown','headshots','pending',NULL)""")
+        c.execute("UPDATE prop_grades SET updated_at=now()-interval '2 hours'")
+        c.execute("""INSERT INTO scraper_state(key,value,updated_at)
+                     VALUES ('hs:regrade','unpublished',now()-interval '1 hour')""")
+    report(db,False)
+    assert all(x in alert.read_text() for x in ("1 unmatched","1 headshot lines pending",
+                                                "1 unsettled","90 minutes","45 minutes"))
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE prop_grades SET status='graded', updated_at=now() WHERE market='headshots'")
+        c.execute("DELETE FROM scraper_state WHERE key='hs:regrade'")
+    report(db,False)
+    assert not alert.exists()

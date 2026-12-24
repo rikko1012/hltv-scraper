@@ -124,6 +124,10 @@ def test_props_runs_every_few_minutes_without_regrading_each_time():
     assert keep["if"] == "steps.grade.outcome != 'success'" and "[ -s " in keep["run"]  # never an empty graded.csv
     db = next(s for s in steps if "props-db" in s.get("run", ""))
     assert "--no-grades" in db["run"]
+    assert db["env"]["HS_REVISION"] == "${{ steps.recovered.outputs.revision }}"
+    poll = next(s for s in steps if s.get("id") == "recovered")
+    assert "quick" not in poll["if"]
+    assert "steps.recovered.outputs.ready" in by_name["Grade against HLTV stats"]["if"]
     budget = doc["jobs"]["snapshot"]["timeout-minutes"]
     assert budget * 60 >= by_name["Grade against HLTV stats"]["timeout-minutes"] * 60 + 150 + 180
 

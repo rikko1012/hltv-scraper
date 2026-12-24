@@ -7,6 +7,7 @@ from pathlib import Path
 from psycopg2.extras import execute_values
 
 from .parsers.common import map_key
+from .hs_coverage import flag_regrade
 from .sources.cito import CitoClient, CitoError, completed_map, embedded_stats
 
 
@@ -78,6 +79,8 @@ def apply(db, mid, detail, rows, dry=True):
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
                         (f"hs-api:{sid}", json.dumps(dict(source="cito", matchid=mid, number=number, added=sorted(missing)))))
             saved += len(missing)
+        if saved:
+            flag_regrade(cur)
     return saved, matched
 
 
@@ -188,4 +191,4 @@ if __name__ == "__main__":
         recover_api(db, GAPS, dry)
     finally:
         report(db, dry)
-        Path("hs-checked").touch()
+    Path("hs-checked").touch()

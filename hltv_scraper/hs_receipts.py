@@ -3,6 +3,7 @@ import json
 import re
 
 from psycopg2.extras import execute_values
+from .hs_coverage import flag_regrade
 
 
 def decode(roster, packed, check):
@@ -69,4 +70,6 @@ def restore(db, gaps, dry=True):
             c.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s", (sid,))
             if set(c.fetchall()) != expected:
                 raise RuntimeError("Recovered headshot table failed readback")
+        if saved:
+            flag_regrade(c)
     return saved

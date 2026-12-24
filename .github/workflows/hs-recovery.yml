@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ ! -f hs-checked ]; then
-            echo "Headshot verification failed. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > hs-gap.md
+            echo "Headshot verification failed. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> hs-gap.md
           fi
           if [ -s hs-gap.md ]; then
             cat hs-gap.md >> "$GITHUB_STEP_SUMMARY"

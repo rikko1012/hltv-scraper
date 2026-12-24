@@ -19,7 +19,7 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-from .hs_coverage import COMPLETE_MAPS, MISSING_COUNT
+from .hs_coverage import COMPLETE_MAPS, MISSING_COUNT, flag_regrade
 from .models import Event, FantasyPick, MapChances, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
@@ -455,6 +455,7 @@ class Database:
                 # (re)saved match: its map-stats pages not stored yet are worth trying right away
                 cur.execute("UPDATE mapstats_page_status SET not_before = NULL WHERE mapstatsid = ANY(%s)",
                             ([m.mapstats_id for m in match.maps if m.mapstats_id],))
+                flag_regrade(cur, match.match_id)
 
     # -- headshots (map-stats pages) ----------------------------------------------
 
@@ -549,6 +550,7 @@ class Database:
                 [(mapstats_id, match_id, r.player_id, r.k, r.hs) for r in rows],
             )
             cur.execute("DELETE FROM mapstats_page_status WHERE mapstatsid = %s AND kind = 'overview'", (mapstats_id,))
+            flag_regrade(cur, match_id)
 
     def mark_headshots_failed(self, mapstats_id: int, error: str, minutes: float = 60) -> None:
         self.mark_mapstats_failed(mapstats_id, "overview", error, minutes)
@@ -678,6 +680,7 @@ class Database:
                 execute_values(cur, "INSERT INTO map_rounds (mapstatsid, matchid, round, half, winnerid, winner_side, "
                                     "win_type) VALUES %s", rounds)
             self._mark_mapstats_page(cur, mapstats_id, "overview", match_id, MAPSTATS_VERSIONS["overview"], html)
+            flag_regrade(cur, match_id)
 
     def save_economy(self, match_id: int, mapstats_id: int, rows, html: str | None = None) -> None:
         from .parsers import MAPSTATS_VERSIONS
@@ -953,7 +956,7 @@ class Database:
         return (datetime.now(timezone.utc) - row[0]).total_seconds() < minutes * 60
 
     def save_props(self, lines: pd.DataFrame, grades: pd.DataFrame | None, status: dict | None,
-                   writer: str = "github") -> None:
+                   writer: str = "github", hs_revision: str | None = None) -> None:
         """Replace the stored board, grades and per-book status in one transaction (readers never
         see a half-written board). ``start_time`` columns must already be timezone-aware."""
         def val(v):
@@ -976,12 +979,13 @@ class Database:
             if len(lines):
                 execute_values(cur, f"INSERT INTO prop_lines ({', '.join(line_cols)}) VALUES %s "
                                     "ON CONFLICT (book, line_id) DO NOTHING", rows(lines.reindex(columns=line_cols), line_cols))
-            if grades is not None:
+            if grades is not None and len(grades):
                 cur.execute("DELETE FROM prop_grades")
-                if len(grades):
-                    execute_values(cur, f"INSERT INTO prop_grades ({', '.join(grade_cols)}) VALUES %s "
-                                        "ON CONFLICT (book, line_id) DO NOTHING",
-                                   rows(grades.reindex(columns=grade_cols), grade_cols))
+                execute_values(cur, f"INSERT INTO prop_grades ({', '.join(grade_cols)}) VALUES %s "
+                                    "ON CONFLICT (book, line_id) DO NOTHING",
+                               rows(grades.reindex(columns=grade_cols), grade_cols))
+                if hs_revision and writer == "github":
+                    cur.execute("DELETE FROM scraper_state WHERE key='hs:regrade' AND value=%s", (hs_revision,))
             if status:
                 cur.execute("DELETE FROM prop_status")
                 execute_values(cur, "INSERT INTO prop_status (book, ok, lines, source, error, checked_at, last_ok, writer) VALUES %s",

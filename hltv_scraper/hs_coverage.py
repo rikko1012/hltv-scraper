@@ -4,6 +4,24 @@ Always bind by match + map + player. Old IDs are deliberately retained in the
 archive. An official row with a conflicting kill total must cause a retry.
 """
 
+from uuid import uuid4
+
+
+def flag_regrade(cur, match_id=None):
+    """Commit with the score. A superseded Actions run cannot lose a grade request.
+
+    Routine historical reparses do not need fresh publication. A specific
+    recovery (no date filter) always does. Only the exact revision that a
+    completed grading run observed can be acknowledged by that run.
+    """
+    cur.execute("""INSERT INTO scraper_state(key,value)
+                   SELECT 'hs:regrade',%s
+                   WHERE %s::int IS NULL OR EXISTS (
+                      SELECT FROM match_overview WHERE matchid=%s AND date>=current_date-2)
+                   ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=clock_timestamp()""",
+                (uuid4().hex, match_id, match_id))
+
+
 # Across the archive, group one join instead of probing the whole roster for
 # every map. A map with no player rows never appears in this result.
 COMPLETE_MAPS = """
