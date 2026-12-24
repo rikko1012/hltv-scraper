@@ -358,3 +358,46 @@ def test_load_stats_gives_each_player_the_other_team_as_opponent(db):
     df = load_stats(db, date(2026, 10, 2), date(2026, 10, 4)).set_index("player")
     assert df.loc["ZywOo", "opponent"] == "1win" and df.loc["ZywOo", "opponentid"] == 2
     assert df.loc["Boombl4", "opponent"] == "Vitality" and df.loc["Boombl4", "opponentid"] == 1
+
+def _both_sides(book_a="XMETA", book_b="VELQOR", actual_a="XMETA", actual_b="Saint Sinners"):
+    history, data = [], []
+    for idx, (team, opp, left, right) in enumerate([(book_a, book_b, actual_a, actual_b),
+                                                     (book_b, book_a, actual_b, actual_a)]):
+        for i in range(5):
+            pid = idx*5+i+1
+            name = f"player{pid}"
+            history.append(prop(str(pid), name, "headshots", 14.5, team=team, opponent=opp))
+            for num in [1,2]:
+                data.append(dict(stat(101,num,name,15,7,team=left,opponent=right),playerid=pid))
+    return pd.DataFrame(history), pd.DataFrame(data)
+
+
+def test_renamed_opponent_requires_both_unique_lineups():
+    history, data = _both_sides()
+    def first(h, s):
+        return grade(h,s,now=NOW,tz=NY).set_index("line_id").loc["1"]
+    row = first(history, data)
+    assert (row.status,row.matchid,row.actual) == ("graded",101,14)
+    assert "both lineups" in row.note
+    assert first(history.iloc[:-1],data).status == "no_match"
+    assert first(history, pd.concat([data,data.assign(matchid=102)],ignore_index=True)).status == "no_match"
+    assert first(history, data.iloc[:-1]).status == "no_match"
+    assert first(history, data.assign(date=date(2026,10,4))).status == "no_match"
+    history.loc[9,"seen_at"] = "2026-10-03 12:00"
+    assert first(history,data).status == "no_match"
+
+
+def test_dnp_with_abbreviation_needs_nine_witnesses():
+    history,data=_both_sides("Nice Try","Acend","NT","Acend")
+    history.loc[0,"player"]="subbed"
+    row=grade(history,data,now=NOW,tz=NY).set_index("line_id").loc["1"]
+    assert (row.status,row.matchid)==("void",101)
+    history.loc[2,"player"]="other"
+    assert grade(history,data,now=NOW,tz=NY).set_index("line_id").loc["1"].status=="no_match"
+
+
+def test_full_walkover_only_at_confirmed_time():
+    lines = [prop(str(i),"Lake","headshots",13.5,team="M80",opponent="ZOTIX",
+                  start=f"2026-12-17 06:0{i}",seen="2026-12-16 20:00") for i in range(2)]
+    g=grade(pd.DataFrame(lines),STATS,now=datetime(2026,12,24,tzinfo=timezone.utc),tz=NY)
+    assert set(g.status)=={"void","no_match"} and g.actual.isna().all()
