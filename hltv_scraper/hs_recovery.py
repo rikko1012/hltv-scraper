@@ -9,7 +9,7 @@ from pathlib import Path
 
 from psycopg2.extras import execute_values
 
-from . import demos
+from . import demos, hs_receipts
 from .db import Database
 from .parsers.common import map_key
 
@@ -143,6 +143,10 @@ def main():
     restored = restore_scoreboards(db, dry)
     print("Headshot counts restored from HLTV archive", restored)
     if restored:
+        Path("hs-updated").touch()
+    recovered = hs_receipts.restore(db, GAPS, dry)
+    print("Headshot counts restored from verified HLTV receipts", recovered)
+    if recovered:
         Path("hs-updated").touch()
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS + DUE)

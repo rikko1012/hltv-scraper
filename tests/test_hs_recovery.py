@@ -149,6 +149,32 @@ def test_official_recovery_strict_and_repeatable(db, monkeypatch):
     with pytest.raises(ValueError):
         submit(delta=1)
     assert submit() == 0
+    from hltv_scraper.hs_receipts import restore
+    sid = nuke.mapstats_id
+    assert db.get_state(f"verified-hs:{sid}")
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s AND playerid=%s", (sid,roster[0][0]))
+    assert restore(db, GAPS) == 0
+    assert restore(db, GAPS, False) == 1
+    assert restore(db, GAPS, False) == 0
+    assert submit() == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s", (sid,))
+        cur.execute("UPDATE player_stats SET k=k+1 WHERE playerid=%s", (roster[1][0],))
+    assert restore(db, GAPS, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE player_stats SET k=k-1 WHERE playerid=%s", (roster[1][0],))
+    assert restore(db, GAPS, False) == 10
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE map_headshots SET hs=%s WHERE mapstatsid=%s AND playerid=%s",
+                    (roster[1][1]//2 + 1, sid,roster[1][0]))
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s AND playerid=%s", (sid,roster[0][0]))
+    assert restore(db, GAPS, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s", (sid,))
+        cur.execute("INSERT INTO mapstats_pages(mapstatsid,matchid,kind,parser_version) VALUES (%s,%s,'overview',1)",
+                    (sid,m.match_id))
+    assert restore(db, GAPS, False) == 0
 
 
 def test_rebuild_from_hltv_without_downloads(db):

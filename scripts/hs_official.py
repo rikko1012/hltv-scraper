@@ -6,47 +6,32 @@ The checksum detects transcription errors. It does not authenticate the source.
 Only a trusted operator reading official scoreboards should run this workflow.
 """
 import os
-import re
 from pathlib import Path
 
 from psycopg2.extras import execute_values
 from hltv_scraper.db import Database
-
-
-def decode(roster, packed, check):
-    if len(roster) != 10 or not re.fullmatch(r"[0-9]{40}", packed):
-        raise ValueError("Incomplete map")
-    signature = 0
-    rows = []
-    for i, (pid, kills) in enumerate(roster):
-        k, hs = divmod(int(packed[i*4:i*4+4]), 100)
-        if kills != k or hs > k:
-            raise ValueError("Kills differ from HLTV or invalid headshot count")
-        for item in (pid, k, hs):
-            signature = (signature * 31 + item) % 1000000007
-        rows.append((pid, k, hs))
-    if signature != check or not any(row[2] for row in rows):
-        raise ValueError("Roster or results checksum mismatch, or no headshots")
-    return rows
+from hltv_scraper.hs_receipts import decode, record
 
 
 def import_map(db, sid, packed, check):
     with db.con, db.con.cursor() as c:
-        c.execute("""SELECT mm.matchid,mm.mapid,mm.url FROM match_maps mm
+        c.execute("""SELECT mm.matchid,mm.mapid,mm.url,mm.number FROM match_maps mm
                      JOIN match_overview mo USING(matchid)
                      WHERE mm.mapstatsid=%s AND mo.source='hltv' AND mo.date>=current_date-21
                      FOR SHARE OF mm""", (sid,))
-        (mid, mapid, url), = c.fetchall()
+        (mid, mapid, url, number), = c.fetchall()
         if f"/mapstatsid/{sid}/" not in (url or ""):
             raise ValueError("Wrong map")
-        c.execute("""SELECT playerid,k FROM player_stats WHERE matchid=%s AND mapid=%s AND sideid=0
+        c.execute("""SELECT playerid,teamid,k FROM player_stats WHERE matchid=%s AND mapid=%s AND sideid=0
                      ORDER BY playerid FOR SHARE""", (mid, mapid))
-        rows = decode(c.fetchall(), packed, check)
+        roster = c.fetchall()
+        rows = decode([(pid,k) for pid,_,k in roster], packed, check)
         c.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s FOR UPDATE", (sid,))
         old = set(c.fetchall())
         expected = {(mid, *row) for row in rows}
         if old - expected:
             raise ValueError("Conflicting results, no changes made")
+        record(c, sid, mid, mapid, number, roster, packed, check)
         if old == expected:
             return 0
         execute_values(c, "INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs) VALUES %s",
