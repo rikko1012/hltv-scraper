@@ -283,11 +283,11 @@ def _roster_match(lines, matches, prop, start, nearby):
     name confirmed by the four other players and all five opponents.
     """
     team, opp = team_key(prop.team), team_key(prop.opponent)
-    if not team or not opp or team == opp:
+    if not team or not opp or team == opp or pd.isna(prop.seen_utc) or prop.seen_utc >= start:
         return None
     mine = lines.get((start, team, opp), set())
     theirs = lines.get((start, opp, team), set())
-    if len(mine) != 5 or len(theirs) != 5 or mine & theirs:
+    if len(mine) != 5 or len(theirs) != 5 or mine & theirs or name_key(prop.player) not in mine:
         return None
     matches_found = []
     for row in nearby.itertuples(index=False):
@@ -295,9 +295,10 @@ def _roster_match(lines, matches, prop, start, nearby):
             continue
         own_exact = team_key(row.team) == team
         opp_exact = team_key(row.opponent) == opp
-        if not (own_exact or opp_exact):
+        if not (own_exact or opp_exact) or (own_exact and opp_exact):
             continue
-        if not own_exact and opponent_fit(prop.team, row.team) != 1:
+        if not own_exact and team_key(row.team) != "".join(w[0] for w in re.findall(
+                r"[a-z0-9]+", plain(prop.team).lower())):
             continue
         match = matches[row.matchid]
         own = match[match.team == row.team]
@@ -306,7 +307,8 @@ def _roster_match(lines, matches, prop, start, nearby):
         if not played or len(match) != played * 10:
             continue
         if any(len(side) != 5 * played or side.key.nunique() != 5 or
-               side.duplicated(["number", "key"]).any() or side.playerid.nunique() != 5
+               side.duplicated(["number", "key"]).any() or side.playerid.nunique() != 5 or
+               side[["key", "playerid"]].drop_duplicates().shape[0] != 5
                for side in (own, other)):
             continue
         if set(other.key) != theirs:
@@ -334,8 +336,14 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
     out = []
     closing = closing_lines(history, tz)
     rosters = defaultdict(set)
-    for offer in closing.itertuples(index=False):
-        if pd.notna(offer.start_utc) and pd.notna(offer.seen_utc) and offer.seen_utc < offer.start_utc:
+    # Pre-start snapshots retain the lineup even if a book later moves start
+    # time for some players, e.g. Nice Try vs Acend, 04:00 to 04:10.
+    starts = pd.to_datetime(history["start_time"]).dt.tz_localize(
+        tz, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
+    seen = pd.to_datetime(history["seen_at"]).dt.tz_localize("UTC")
+    offers = history.assign(start_utc=starts)
+    for offer in offers.loc[seen < starts].itertuples(index=False):
+        if all(isinstance(x, str) and x.strip() for x in (offer.player, offer.team, offer.opponent)):
             rosters[offer.start_utc, team_key(offer.team), team_key(offer.opponent)].add(name_key(offer.player))
     for prop in closing.itertuples(index=False):
         row = {c: getattr(prop, c, "") for c in COLUMNS if hasattr(prop, c)}

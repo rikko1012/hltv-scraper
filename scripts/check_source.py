@@ -18,6 +18,18 @@ for r in closing_lines(history,tz).itertuples():
 a=old.merge(new,on=['book','line_id'],suffixes=('_old',''))
 changed=a[(a.status_old!=a.status)|(a.actual_old.fillna(-1)!=a.actual.fillna(-1))|(a.result_old.fillna('')!=a.result.fillna(''))|(a.matchid_old.fillna(-1)!=a.matchid.fillna(-1))]
 print('TOTAL',len(history),len(stats),len(old),len(new),len(a),len(changed),flush=True)
-for r in changed.head(52).itertuples():
+print('COUNTS',changed.groupby(['status_old','status','market']).size().to_dict(),flush=True)
+for k,g in changed.groupby(['matchid','team','opponent','status']):
+    print('SET',k,len(g),flush=True)
+    if k[3]=='graded':
+        for x in g.itertuples():
+            t=stats[(stats.matchid==x.matchid) & (stats.player.str.lower()==x.player.lower())].sort_values('number')
+            assert len(t)>0
+            vals=t[t.number<=int(str(x.maps).split('-')[-1])]
+            if '-' not in str(x.maps): vals=vals[vals.number==int(x.maps)]
+            col='hs' if x.market=='headshots' else 'k_page'
+            assert vals[col].notna().all() and vals[col].sum()==x.actual
+            assert x.result==('higher' if x.actual>x.line else 'lower' if x.actual<x.line else 'push')
+for r in changed[changed.start_time>="2026-12-10"].itertuples():
     print('CHANGE',r.start_time,r.player,r.team,r.opponent,r.market,r.status_old,r.status,r.matchid,r.actual,r.note,flush=True)
 assert changed[changed.status_old.isin(['graded','void'])].empty
