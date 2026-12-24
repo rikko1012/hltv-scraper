@@ -1,0 +1,59 @@
+name: Verify hosted scoreboard sources
+on:
+  push:
+    branches: [codex/hs-cloud-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install . playwright
+      - name: Verify official public table from runner
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from hltv_scraper.parsers.mapstats import parse_mapstats
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome')
+              page=browser.new_page()
+              response=page.goto('https://www.hltv.org/stats/matches/mapstatsid/246997/luntiki-vs-y27',wait_until="domcontentloaded",timeout=30000)
+              print('OFFICIAL',response.status)
+              if response.ok and page.locator("table.stats-table").count():
+                  print('TABLE',len(parse_mapstats(page.content())))
+              browser.close()
+          PY
+        continue-on-error: true
+      - name: Compare backup to exact official results
+        env:
+          DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os,time,psycopg2
+          from hltv_scraper.sources.cito import CitoClient
+          con=psycopg2.connect(os.environ["DSN"])
+          con.set_session(readonly=True,autocommit=True)
+          c=CitoClient.from_env(reserve=80)
+          for mid in [2401112,2401111,2401113,2401425,2401418,2401417,2401413,2401114,2401424,2401412]:
+              key=f"cs2-match-{mid}"
+              rows=c.get(f"/cs2/matches/{key}/player-stats")
+              if not isinstance(rows,list) or not any(type(r.get("headshots")) is int for r in rows):
+                  print("EMPTY",mid)
+              else:
+                  time.sleep(6.3)
+                  detail=c.get(f"/cs2/matches/{key}")
+                  with con.cursor() as cur:
+                      cur.execute("""SELECT mm.number,mm.mapstatsid,ps.playerid,ps.teamid,ps.k,h.hs FROM match_maps mm JOIN player_stats ps ON ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0 JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.playerid=ps.playerid WHERE mm.matchid=%s""",(mid,))
+                      data=cur.fetchall()
+                  for number in sorted(set(r[0] for r in data)):
+                      mk=key+f'-map-{number}'
+                      expected={(f'cs2-player-{pid}',f'cs2-team-{tid}',k,h) for n,sid,pid,tid,k,h in data if n==number}
+                      got={(r['playerId'],r['teamId'],r['kills'],r['headshots']) for r in rows if r.get('mapId')==mk and r.get('matchId')==key and type(r.get('headshots')) is int}
+                      print("PARITY",mid,number,detail.get('id')==key,[m.get('mapName') for m in detail.get('maps',[]) if m.get('id')==mk],len(got),len(got-expected),flush=True)
+              time.sleep(6.3)
+          PY
