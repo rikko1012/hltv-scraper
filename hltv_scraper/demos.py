@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 BASE = "https://www.hltv.org"
 MAX_BYTES = 2_500_000_000   # a series' archive is a few hundred MB; never fill the disk
 CHUNK = 1 << 20
-_DEMO_LINK = re.compile(r'data-demo-link="(/download/demo/\d+)"')
+_DEMO_LINK = re.compile(r'(?:data-demo-link|href)="(/download/demo/\d+)"')
 _ARCHIVE_MAGIC = {b"Rar!": ".rar", b"PK\x03\x04": ".zip", b"7z\xbc\xaf": ".7z"}
 
 
@@ -160,10 +160,32 @@ def unpack(archive: Path, into: Path) -> list[Path]:
 
 # -- read ---------------------------------------------------------------------------------
 
+def _steam_id(val) -> str:
+    """Normalise a demoparser2 steamid value; empty string for None, 0, or NaN."""
+    if val is None or (isinstance(val, float) and val != val):
+        return ""
+    s = str(val).strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return "" if s in ("", "0", "nan", "None") else s
+
+
+def _is_headshot(val) -> bool:
+    """True only for explicit headshot flags; never treats NaN as True."""
+    if val is True:
+        return True
+    if val is False or val is None or (isinstance(val, float) and val != val):
+        return False
+    if isinstance(val, (int, float)):
+        return val == 1
+    return isinstance(val, str) and val.strip().lower() in ("true", "1")
+
+
 def read_demo(path: Path) -> DemoMap:
     """Kills and headshot kills per player of one map, counted from the match's start: warm-up
     and a knife round before the match begins are left out, and so are suicides, team kills and
-    deaths without an attacker (the bomb, falls)."""
+    deaths without an attacker (the bomb, falls). Zero-kill players who appear as victims are still
+    registered so 10-player roster verification succeeds."""
     from demoparser2 import DemoParser   # optional dependency: only needed where demos are read
 
     parser = DemoParser(str(path))
@@ -176,20 +198,25 @@ def read_demo(path: Path) -> DemoMap:
             begun = parser.parse_event(event)
         except Exception:
             continue
-        if len(begun):
-            start = max(start, int(begun["tick"].max()))
+        if len(begun) and "tick" in begun:
+            ticks = [int(t) for t in begun["tick"] if t == t]
+            if ticks:
+                start = max(start, max(ticks))
     result = DemoMap(path.name, name)
     for row in deaths.to_dict("records"):
-        if row.get("is_warmup_period") or int(row.get("tick") or 0) < start:
+        if row.get("is_warmup_period") is True or int(row.get("tick") or 0) < start:
             continue
-        attacker, victim = row.get("attacker_steamid"), row.get("user_steamid")
+        attacker, victim = _steam_id(row.get("attacker_steamid")), _steam_id(row.get("user_steamid"))
+        if victim:
+            result.players.setdefault(victim, DemoPlayer(str(row.get("user_name") or ""), victim))
         if not attacker or attacker == victim:
             continue
         if row.get("attacker_team_num") is not None and row.get("attacker_team_num") == row.get("user_team_num"):
             continue
-        player = result.players.setdefault(str(attacker), DemoPlayer(str(row.get("attacker_name") or ""), str(attacker)))
+        player = result.players.setdefault(attacker, DemoPlayer(str(row.get("attacker_name") or ""), attacker))
         player.kills += 1
-        player.headshots += bool(row.get("headshot"))
+        if _is_headshot(row.get("headshot")):
+            player.headshots += 1
     return result
 
 
@@ -224,9 +251,29 @@ def assign(demo: DemoMap, kills: dict[int, int], nicknames: dict[int, str]) -> d
         same = [other for other, ok in kills.items() if other not in found and ok == k]
         if len(hits) == 1 and len(same) == 1:
             found[pid] = left.pop(hits[0])
-    if len(found) != len(kills) or any(found[pid].kills != k for pid, k in kills.items()):
+    if len(found) != len(kills) or any(found[pid].kills != k or not 0 <= found[pid].headshots <= k for pid, k in kills.items()):
         return None
     return {pid: (p.kills, p.headshots) for pid, p in found.items()}
+
+
+def compare_to_known(demo: DemoMap, known: dict[int, tuple[int, int]], nicknames: dict[int, str]) -> dict:
+    """Compare demo-counted (kills, headshots) player-by-player against HLTV's own map_headshots
+    counts. Returns {"matched": bool, "assigned": dict | None, "mismatches": list[dict]}."""
+    kills = {pid: k for pid, (k, _hs) in known.items()}
+    assigned = assign(demo, kills, nicknames)
+    if assigned is None:
+        return {"matched": False, "assigned": None, "mismatches": [{"reason": "roster_or_kills_mismatch"}]}
+    mismatches = []
+    for pid, (exp_k, exp_hs) in sorted(known.items()):
+        got_k, got_hs = assigned[pid]
+        if got_k != exp_k or got_hs != exp_hs:
+            mismatches.append({
+                "playerid": pid,
+                "name": nicknames.get(pid, ""),
+                "expected": [exp_k, exp_hs],
+                "got": [got_k, got_hs],
+            })
+    return {"matched": not mismatches, "assigned": assigned, "mismatches": mismatches}
 
 
 def fetch_demo_maps(fetcher, match_url: str, workdir: Path | None = None) -> tuple[str, list[DemoMap]]:
