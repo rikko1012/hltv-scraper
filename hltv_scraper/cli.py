@@ -200,7 +200,7 @@ def cmd_mapstats(args) -> int:
                 workers=args.workers)
             stored, failed = stored + s, failed + f
             budget = max(0.0, budget - (time.monotonic() - t0))
-        log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))
+        pipeline.log_coverage(db)
     return 1 if failed and not stored else 0
 
 

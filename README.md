@@ -111,6 +111,16 @@ The `data` branch (Actions mode without a database) holds `hltv.dump` (restore w
 raw page archive is left out there to keep the branch small. First run: trigger **watch** manually
 with `backfill_pages` set (e.g. `5`).
 
+## Pages HLTV refuses while the rest opens
+
+Since 2026-12-21 HLTV answers its map-stats pages (headshots per map, round history, economy) with a check the
+scans do not pass; match pages still open. Headshot counts stand on no page that opens: a match page has kills,
+deaths, ADR, KAST, swing and rating only. Such pages are asked for once and then left alone: after two refusals
+in a row for 2 hours, then 4, 8 and at most 12. Nothing tries to get past the check, no other browser takes over,
+and the rest of the scan goes on. The first page that opens ends the pause and every waiting map is read.
+Player weapon pages follow the same rule. `hltv-scraper check` shows the maps without a headshot count as
+`mapstats_refused`, and the scan log says since when and when it asks next.
+
 ## Failsafe: backup data source
 
 When HLTV cannot be scraped at all (every browser backend blocked, or a layout change breaks

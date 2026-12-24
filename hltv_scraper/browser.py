@@ -51,6 +51,14 @@ class NotFoundError(BlockedError):
         self.html = html
 
 
+class SkippedError(BlockedError):
+    """The page was not asked for at all: every page is blocked on this runner (RunBlock)."""
+
+
+class NoBrowserError(BlockedError):
+    """Our own side: no browser could be started, or FlareSolverr does not answer. HLTV was not asked."""
+
+
 class Fetcher(Protocol):
     def get(self, url: str, wait_for: str | None = None) -> str: ...
 
@@ -157,6 +165,19 @@ class _BaseFetcher:
                     raise
                 log.info("blocked on %s - retrying (%d/%d)", url, attempt + 1, self.options.challenge_retries)
                 time.sleep(5 * (attempt + 1))
+        raise AssertionError("unreachable")
+
+    def get_gently(self, url: str, wait_for: str | None = None, tries: int = 1) -> str:
+        """The page, asked for ``tries`` times at most (once unless told otherwise): for pages HLTV may refuse."""
+        for attempt in range(tries):
+            try:
+                return self._get(url, wait_for)
+            except NotFoundError:
+                raise
+            except BlockedError:
+                if attempt == tries - 1:
+                    raise
+                time.sleep(5)
         raise AssertionError("unreachable")
 
     def _get(self, url: str, wait_for: str | None = None) -> str:
@@ -275,7 +296,7 @@ class FlareSolverrFetcher(_BaseFetcher):
                 data = {"message": f"HTTP {e.code}"}
             raise BlockedError(f"FlareSolverr: {data.get('message', data)}") from None
         except (urllib.error.URLError, TimeoutError) as e:
-            raise BlockedError(f"FlareSolverr unreachable: {e}") from None
+            raise NoBrowserError(f"FlareSolverr unreachable: {e}") from None
         if data.get("status") != "ok":
             raise BlockedError(f"FlareSolverr: {data.get('message', data)}")
         return data
@@ -365,7 +386,7 @@ class RunBlock:
                 log.info("every backend was blocked on the last pages - trying %s once to see "
                          "whether the block has lifted", url)
                 return
-        raise BlockedError(f"skipped {url}: Cloudflare is blocking every backend on this runner "
+        raise SkippedError(f"skipped {url}: Cloudflare is blocking every backend on this runner "
                            f"({self.failures} pages in a row); next try within {self.probe_every / 60:.0f} min")
 
     def failed(self) -> None:
@@ -453,6 +474,28 @@ class FallbackFetcher:
             raise
         RUN_BLOCK.succeeded()
         return html
+
+    def get_gently(self, url: str, wait_for: str | None = None, tries: int = 1) -> str:
+        """For pages HLTV may refuse while everything else opens (2026-12-24: the map-stats pages, since Dec 21):
+        the browser in use asks ``tries`` times at most, no other browser takes over, and a refusal says nothing
+        about the other pages (RUN_BLOCK). On Dec 21-24 one refused page cost nine loads and nine minutes, and two
+        of them made the scan skip every page after them, although those pages still opened."""
+        if RUN_BLOCK.active:
+            raise SkippedError(f"skipped {url}: every page is blocked on this runner")
+        while True:
+            try:
+                if self.current is None:
+                    self._advance()
+            except BlockedError as e:
+                raise NoBrowserError(str(e)) from None
+            try:
+                html = self.current.get_gently(url, wait_for, tries)
+            except NoBrowserError as e:      # our browser died before it asked HLTV: that is no refusal, the next one asks
+                log.warning("%s does not answer (%s) - switching backend", self.name, e)
+                self._close()
+                continue
+            RUN_BLOCK.succeeded()
+            return html
 
     def _get_any(self, url: str, wait_for: str | None = None) -> str:
         if self.current is None:  # every backend failed on an earlier page

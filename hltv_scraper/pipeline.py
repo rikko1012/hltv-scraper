@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -11,7 +12,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
-from .browser import BlockedError, Fetcher
+from .browser import BlockedError, Fetcher, NoBrowserError, NotFoundError, SkippedError
 from .models import MapScore, Match, RankedTeam, Result, UpcomingMatch
 from .parsers import parse_events, parse_match, parse_rankings, parse_results, parse_upcoming
 from .parsers.common import match_id_from_url
@@ -279,6 +280,70 @@ def economy_url(url: str) -> str:
     return url.replace("/stats/matches/mapstatsid/", "/stats/matches/economy/mapstatsid/", 1)
 
 
+# Pages HLTV refuses while the rest of the site opens (since 2026-12-21 its map-stats pages, behind a check the scans do not
+# pass, and nothing here tries to). They are asked for once and then left alone: after ``REFUSED_LIMIT`` refusals in a row
+# for 2 hours, then 4, 8 and at most 12, across scans (the count is in the database: every scan is a new process). The first
+# page that opens ends it, and every page that waited is due at once.
+REFUSED_LIMIT = 2
+REFUSED_PAUSE_H = (2, 4, 8, 12)
+
+
+class Refusals:
+    """How often in a row HLTV refused one kind of page (overview / economy / weapons), and until when it is left alone."""
+
+    def __init__(self, db, kind: str, limit: int = REFUSED_LIMIT, now: Callable[[], datetime] | None = None):
+        self.db, self.kind, self.limit = db, kind, limit
+        self.now = now or (lambda: datetime.now(timezone.utc))
+        try:
+            state = json.loads(db.get_state(f"refused:{kind}") or "{}")
+            self.count = int(state.get("refused") or 0)
+            self.since = state.get("since")
+            self.until = datetime.fromisoformat(state["until"]) if state.get("until") else None
+        except (ValueError, TypeError, AttributeError):
+            self.count, self.since, self.until = 0, None, None
+
+    @property
+    def paused(self) -> bool:
+        return self.until is not None and self.now() < self.until
+
+    def _save(self) -> None:
+        self.db.set_state(f"refused:{self.kind}", json.dumps({
+            "refused": self.count, "since": self.since, "until": self.until.isoformat() if self.until else None}))
+
+    def refused(self) -> None:
+        now = self.now()
+        self.count += 1
+        self.since = self.since or now.isoformat()
+        step = self.count - self.limit
+        self.until = now + timedelta(hours=REFUSED_PAUSE_H[min(step, len(REFUSED_PAUSE_H) - 1)]) if step >= 0 else None
+        self._save()
+
+    def opened(self) -> None:
+        if not self.count:
+            return
+        log.info("%s: HLTV opens these pages again (refused %d times in a row since %s)", self.kind, self.count, self.since)
+        self.count, self.since, self.until = 0, None, None
+        self._save()
+        self.db.release_refused(self.kind)
+
+    def __str__(self) -> str:
+        return (f"refused {self.count} times in a row since {(self.since or '')[:16]}"
+                + (f", next try after {self.until:%Y-%m-%d %H:%M} UTC" if self.until else ""))
+
+
+def is_refusal(e) -> bool:
+    """HLTV answered this page with its check or a refusal. Not: a missing page, a scan blocked everywhere, a browser
+    of ours that did not start."""
+    return isinstance(e, BlockedError) and not isinstance(e, (NotFoundError, SkippedError, NoBrowserError))
+
+
+def _gently(fetcher, url: str, wait_for: str, tries: int = 1) -> str:
+    """One load of a page HLTV may refuse (see FallbackFetcher.get_gently)."""
+    if hasattr(fetcher, "get_gently"):
+        return fetcher.get_gently(url, wait_for, tries)
+    return fetcher.get(url, wait_for=wait_for)
+
+
 def _stamp_unchanged(db, kind: str) -> None:
     """Before reading pages: pages the new overview parser would read the same need no new read, and
     pages already read are not counted as failing."""
@@ -302,7 +367,8 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     when its kills match the match page exactly (same 10 players, same kills), so a half-loaded
     or changed page never writes wrong numbers; a mismatch queues the match page to be read
     again. ``economy``: each team's round start equipment per round; only stored when its rounds
-    add up to the map's score. Stops early after ``give_up_after`` failures in a row (blocked).
+    add up to the map's score. Stops early after ``give_up_after`` failures in a row. A page HLTV
+    refuses is asked for once, and all of them are then left alone for hours (see ``Refusals``).
     ``workers`` browsers download pages side by side (a history backfill); checking and saving
     stay one page at a time, in order. Returns (stored, failed).
     """
@@ -310,22 +376,51 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     todo = db.mapstats_todo(kind, limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
     if not todo:
         return 0, 0
+    gate = Refusals(db, kind)
+    # the economy page of a map lies behind the same door: one question is enough for both
+    for g in (gate,) if kind == "overview" else (Refusals(db, "overview"), gate):
+        if g.paused:
+            log.warning("%s: %d map-stats pages wait, left alone: HLTV %s", kind, len(todo), g)
+            return 0, 0
     log.info("%s: %d map-stats pages ready to read; reading up to %d", kind, len(todo), limit)
+    if gate.count:      # another page each time: one page that never opens must not stand for all of them
+        first = gate.count % len(todo)
+        todo = [todo[first], *todo[:first], *todo[first + 1:]]
     todo = todo[:limit]
     stored = failed = streak = 0
+    refused: list[tuple[int, str]] = []
+    opened = False
     deadline = clock() + max_seconds
     workers = max(1, workers)
     page_url = (lambda u: u) if kind == "overview" else economy_url
     wait_for = ".stats-table" if kind == "overview" else ".equipment-categories"
     with _FetcherPool(fetcher_factory, workers) as pool:
-        for start in range(0, len(todo), workers):
+        start, stop = 0, False
+        while start < len(todo) and not stop:
             if clock() > deadline:
                 log.info("%s: time budget used - the rest wait for the next scan", kind)
                 break
-            batch = todo[start:start + workers]
+            batch = todo[start:start + (1 if gate.count else workers)]      # refused last time: one page asks, not one per browser
+            start += len(batch)
             pages = pool.get_all([page_url(u if u.startswith("http") else HLTV + u) for _, _, u, _ in batch], wait_for)
-            stop = False
             for (match_id, mapstats_id, url, map_id), page in zip(batch, pages):
+                if isinstance(page, (SkippedError, NoBrowserError)):     # HLTV was not asked: nothing to learn about the page
+                    log.warning("%s: stopping for this scan: %s", kind, _short(page))
+                    stop = True
+                    break
+                if is_refusal(page):
+                    failed += 1
+                    refused.append((mapstats_id, _short(page)))
+                    gate.refused()
+                    log.info("%s %s (match %s) refused: %s", kind, mapstats_id, match_id, _short(page))
+                    if gate.paused:
+                        log.warning("%s: %d map-stats pages wait, now left alone: HLTV %s", kind, len(todo) - stored, gate)
+                        stop = True
+                        break
+                    continue
+                if not isinstance(page, Exception):
+                    opened = True
+                    gate.opened()
                 try:
                     stored += self_check_and_save(db, kind, match_id, mapstats_id, map_id, page)
                     streak = 0
@@ -342,9 +437,10 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
                         log.warning("%s: %d failures in a row - stopping for this cycle", kind, streak)
                         stop = True
                         break
-            if stop:
-                break
-    log.info("%s: %d maps stored, %d failed", kind, stored, failed)
+    if opened:      # others opened, so it was this page and not the door: it waits by itself, like any page that failed
+        for mapstats_id, why in refused:
+            db.mark_mapstats_failed(mapstats_id, kind, why)
+    log.info("%s: %d maps stored, %d failed, %d of them refused", kind, stored, failed, len(refused))
     return stored, failed
 
 
@@ -382,7 +478,7 @@ class _FetcherPool:
         """The pages in order; a failed download comes back as its exception."""
         def get(i, url):
             try:
-                return self.fetchers[i].get(url, wait_for=wait_for)
+                return _gently(self.fetchers[i], url, wait_for)
             except Exception as e:
                 return e
         if not self.threads:
@@ -487,6 +583,13 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
     todo = db.weapons_todo(limit=limit, days=days, refresh_days=refresh_days)
     if not todo:
         return 0, 0
+    gate = Refusals(db, "weapons", limit=give_up_after)
+    if gate.paused:
+        log.warning("weapons: %d player pages wait, left alone: HLTV %s", len(todo), gate)
+        return 0, 0
+    if gate.count:      # another player each time, as in scrape_mapstats
+        first = gate.count % len(todo)
+        todo = [todo[first], *todo[:first], *todo[first + 1:]]
     end = today or date.today()
     start = end - timedelta(days=days)
     log.info("weapons: %d player weapon pages to read", len(todo))
@@ -503,15 +606,27 @@ def scrape_weapons(db, fetcher_factory: Callable[[], Fetcher], limit: int = 300,
                 log.info("weapons: time budget used - the rest wait for the next scan")
                 break
             try:
-                kills = parse_weapons(fetcher.get(weapons_url(player_id, nickname, start, end),
-                                                  wait_for=".stats-row"))
+                html = _gently(fetcher, weapons_url(player_id, nickname, start, end), ".stats-row",
+                               tries=1 if gate.count else 2)
+                gate.opened()
+                kills = parse_weapons(html)
                 db.save_weapons(player_id, kills, start, end)
                 stored += 1
                 streak = 0
                 if recent_days and player_id in week_ids and clock() <= deadline:
                     read_recent_weapons(db, fetcher, player_id, nickname, end, recent_days)
+            except (SkippedError, NoBrowserError) as e:      # HLTV was not asked
+                log.warning("weapons: stopping for this scan: %s", _short(e))
+                break
             except Exception as e:
                 failed += 1
+                if is_refusal(e):
+                    gate.refused()
+                    log.info("weapons for %s (%s) refused: %s", nickname, player_id, _short(e))
+                    if gate.paused:
+                        log.warning("weapons: %d player pages wait, now left alone: HLTV %s", len(todo) - stored, gate)
+                        break
+                    continue
                 streak += 1
                 db.mark_weapons_failed(player_id, _short(e))
                 log.info("weapons for %s (%s) not stored: %s", nickname, player_id, _short(e))
@@ -532,7 +647,7 @@ def read_recent_weapons(db, fetcher, player_id: int, nickname: str, end: date, r
     window (rows cleared); anything else that fails keeps the stored rows. Never raises."""
     start = end - timedelta(days=recent_days)
     try:
-        html = fetcher.get(weapons_url(player_id, nickname, start, end), wait_for=".stats-row")
+        html = _gently(fetcher, weapons_url(player_id, nickname, start, end), ".stats-row", tries=2)
     except Exception as e:
         log.info("weapons (last %d days) for %s (%s) not read: %s", recent_days, nickname, player_id, _short(e))
         return False
@@ -621,13 +736,20 @@ def scrape_map_chances(db, fetcher_factory: Callable[[], Fetcher], hours_ahead: 
     return stored, missing, failed
 
 
+def log_coverage(db) -> None:
+    """How complete the map-stats data is, and in plain words when HLTV refuses the pages."""
+    log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))
+    gate = Refusals(db, "overview")
+    if gate.count:
+        log.warning("mapstats refused: %d maps have no headshot count: HLTV %s", db.maps_without_headshots(), gate)
+
+
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:
     """Map-stats pages (scoreboard detail, rounds, economy), weapon kills and roles: extra data
     that never fails a pass or cycle; each step has a time budget so a scan stays short."""
     for name, step in (("overview", lambda: scrape_mapstats(db, fetcher_factory, "overview", max_seconds=360)),
                        ("economy", lambda: scrape_mapstats(db, fetcher_factory, "economy", max_seconds=300)),
-                       ("mapstats coverage", lambda: log.info(
-                           "mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))),
+                       ("mapstats coverage", lambda: log_coverage(db)),
                        ("map chances", lambda: scrape_map_chances(db, fetcher_factory, max_seconds=180)),
                        ("weapons", lambda: scrape_weapons(db, fetcher_factory, max_seconds=360)),
                        ("roles", lambda: refresh_roles(db))):

@@ -178,6 +178,13 @@ HEALTH_CHECKS = [
      "(HLTV may have removed or moved the Map chances box)",
      "SELECT CASE WHEN count(*) >= 5 AND NOT bool_or(found) THEN 1 ELSE 0 END FROM map_chances_status "
      "WHERE last_error IS NULL AND checked_at > now() - interval '6 hours'"),
+    (WARN, "mapstats_refused", "maps without a headshot count while HLTV refuses its map-stats pages (they are asked "
+     "for once, then left alone for up to 12 hours, and are read again by themselves when they open)",
+     "SELECT count(*) FROM match_maps mm WHERE mm.mapstatsid IS NOT NULL "
+     "AND EXISTS (SELECT 1 FROM scraper_state WHERE key = 'refused:overview' AND (value::json->>'refused')::int > 0) "
+     "AND NOT EXISTS (SELECT 1 FROM map_headshots h WHERE h.mapstatsid = mm.mapstatsid)"),
+    (WARN, "weapons_refused", "times in a row HLTV refused a player's weapon page (same rule)",
+     "SELECT coalesce(max((value::json->>'refused')::int), 0) FROM scraper_state WHERE key = 'refused:weapons'"),
     (WARN, "stale_upcoming", "upcoming schedule is more than a day old",
      "SELECT CASE WHEN max(scraped_at) < now() - interval '1 day' THEN 1 ELSE 0 END FROM upcoming_matches"),
 ]

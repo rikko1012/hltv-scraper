@@ -693,6 +693,26 @@ class Database:
                 (mapstats_id, kind, error[:500], minutes, minutes),
             )
 
+    def release_refused(self, kind: str) -> int:
+        """The pages open again: pages that only waited because HLTV refused them (BlockedError) are due now."""
+        with self.con, self.con.cursor() as cur:
+            if kind == "weapons":
+                cur.execute("UPDATE weapons_status SET attempts = 0, not_before = NULL "
+                            "WHERE last_error LIKE 'BlockedError%' AND attempts > 0")
+            else:
+                cur.execute("UPDATE mapstats_page_status SET not_before = NULL "
+                            "WHERE kind = %s AND last_error LIKE 'BlockedError%%' AND not_before IS NOT NULL", (kind,))
+            return cur.rowcount
+
+    def maps_without_headshots(self) -> int:
+        """Played maps with a map-stats page of which no headshot count is stored."""
+        with self.con.cursor() as cur:
+            cur.execute("SELECT count(*) FROM match_maps mm WHERE mm.mapstatsid IS NOT NULL AND NOT EXISTS "
+                        "(SELECT 1 FROM map_headshots h WHERE h.mapstatsid = mm.mapstatsid)")
+            n = cur.fetchone()[0]
+        self.con.commit()
+        return n
+
     def archived_mapstats(self, kind: str, batch: int = 50):
         """(matchid, mapstatsid, html) of archived pages read by an older parser version, in batches."""
         from .parsers import MAPSTATS_VERSIONS
