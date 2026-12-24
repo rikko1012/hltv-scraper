@@ -53,7 +53,7 @@ def main():
     args = parser.parse_args()
     failed = False
     now = datetime.now(timezone.utc)
-    for workflow, max_age in (("watch.yml", 6000), ("props.yml", 4200)):
+    for workflow, max_age in (("watch.yml", 6000), ("props.yml", 4200), ("hs-recovery.yml", 10800)):
         try:
             check(args.repo, args.branch, workflow, max_age, now)
         except (RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):

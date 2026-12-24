@@ -47,7 +47,7 @@ def test_dispatch_failure_is_not_retried_or_hidden(monkeypatch):
 
 def test_scan_failure_still_checks_props(monkeypatch):
     monkeypatch.setattr("sys.argv", ["catch_up", "--repo", "owner/repo", "--branch", "main"])
-    check = Mock(side_effect=[RuntimeError("unavailable"), None])
+    check = Mock(side_effect=[RuntimeError("unavailable"), None, None])
     monkeypatch.setattr(catch, "check", check)
     assert catch.main() == 1
-    assert [c.args[2] for c in check.call_args_list] == ["watch.yml", "props.yml"]
+    assert [c.args[2] for c in check.call_args_list] == ["watch.yml", "props.yml", "hs-recovery.yml"]

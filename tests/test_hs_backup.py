@@ -44,3 +44,15 @@ def test_hosted(db, tmp_path, monkeypatch):
     rows[0]["headshots"] = rows[0]["kills"]
     with pytest.raises(ValueError):
         apply(db, mid, detail, rows, False)
+
+
+def test_old_pending_remains_in_recovery(db):
+    m, _ = _k27(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=current_date-30")
+        cur.execute(GAPS)
+        assert not cur.fetchall()
+        cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                       VALUES ('pp','old','headshots','pending',%s)""", (m.match_id,))
+        cur.execute(GAPS)
+        assert cur.fetchone()[0] == m.match_id

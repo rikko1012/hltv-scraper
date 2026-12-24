@@ -18,7 +18,7 @@ SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
 FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
-WHERE mo.date >= current_date - 21 AND mo.source='hltv' AND mm.mapstatsid IS NOT NULL
+WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source='hltv' AND mm.mapstatsid IS NOT NULL
   AND (NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
        OR EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid
                   AND ps.sideid=0 AND NOT EXISTS (SELECT FROM map_headshots h
