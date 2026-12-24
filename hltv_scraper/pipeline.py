@@ -281,7 +281,7 @@ def economy_url(url: str) -> str:
 
 
 # Pages HLTV refuses while the rest of the site opens (since 2026-12-21 its map-stats pages, behind a check the scans do not
-# pass, and nothing here tries to). They are asked for once and then left alone: after ``REFUSED_LIMIT`` refusals in a row
+# pass). They are asked for once, by the browser in use, and then left alone: after ``REFUSED_LIMIT`` refusals in a row
 # for 2 hours, then 4, 8 and at most 12, across scans (the count is in the database: every scan is a new process). The first
 # page that opens ends it, and every page that waited is due at once.
 REFUSED_LIMIT = 2

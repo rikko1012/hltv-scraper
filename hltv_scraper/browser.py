@@ -295,8 +295,12 @@ class FlareSolverrFetcher(_BaseFetcher):
             except ValueError:
                 data = {"message": f"HTTP {e.code}"}
             raise BlockedError(f"FlareSolverr: {data.get('message', data)}") from None
-        except (urllib.error.URLError, TimeoutError) as e:
+        except urllib.error.URLError as e:      # no connection: nothing was sent
             raise NoBrowserError(f"FlareSolverr unreachable: {e}") from None
+        except TimeoutError as e:               # it took the order and never answered
+            if payload["cmd"] == "request.get":     # then HLTV was asked: no other browser may ask for the same page again
+                raise BlockedError(f"FlareSolverr did not answer in time: {e}") from None
+            raise NoBrowserError(f"FlareSolverr does not answer: {e}") from None
         if data.get("status") != "ok":
             raise BlockedError(f"FlareSolverr: {data.get('message', data)}")
         return data
@@ -477,9 +481,10 @@ class FallbackFetcher:
 
     def get_gently(self, url: str, wait_for: str | None = None, tries: int = 1) -> str:
         """For pages HLTV may refuse while everything else opens (2026-12-24: the map-stats pages, since Dec 21):
-        the browser in use asks ``tries`` times at most, no other browser takes over, and a refusal says nothing
-        about the other pages (RUN_BLOCK). On Dec 21-24 one refused page cost nine loads and nine minutes, and two
-        of them made the scan skip every page after them, although those pages still opened."""
+        the browser in use asks ``tries`` times at most, and a refusal says nothing about the other pages (RUN_BLOCK).
+        Another browser asks only when ours could not be reached, so that HLTV was never asked for the page. On Dec 21-24
+        one refused page cost nine loads and nine minutes, and two of them made the scan skip every page after them,
+        although those pages still opened."""
         if RUN_BLOCK.active:
             raise SkippedError(f"skipped {url}: every page is blocked on this runner")
         while True:

@@ -229,6 +229,66 @@ def test_a_browser_of_ours_that_died_is_replaced_and_is_no_refusal(monkeypatch):
         f.get_gently("s1")
 
 
+@pytest.fixture
+def service():
+    """Our own FlareSolverr, on this machine: it opens a session and then answers, or never answers, ``hang``."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    orders, over = [], threading.Event()
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            order = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            orders.append(order["cmd"])
+            if order["cmd"] in srv.hang:
+                over.wait(10)
+                return
+            body = json.dumps({"status": "ok", "session": "s"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.hang, srv.orders, srv.url = {"request.get"}, orders, f"http://127.0.0.1:{srv.server_port}/v1"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv
+    over.set()
+    srv.shutdown()
+    srv.server_close()
+
+
+def _solver(url):       # ``_call`` waits 30 s longer than ``timeout``: one second here
+    return browser.FlareSolverrFetcher(BrowserOptions(flaresolverr_url=url, timeout=-29, delay=(0, 0)))
+
+
+def test_a_solver_that_hangs_on_the_page_has_asked_hltv(service, monkeypatch):
+    log = []
+    f = _auto(monkeypatch, a=lambda o: _solver(service.url), b=_backend(["<html>"], log, "b"))
+    with f:
+        with pytest.raises(BlockedError) as e:
+            f.get_gently("s1")
+        assert pipeline.is_refusal(e.value)
+    assert not log and service.orders.count("request.get") == 1      # no other browser asks for the same page again
+
+
+def test_a_solver_that_opens_no_session_or_is_gone_has_asked_nothing(service, monkeypatch):
+    service.hang = {"sessions.create"}
+    with pytest.raises(NoBrowserError):
+        _solver(service.url).start()
+    assert "request.get" not in service.orders
+    service.hang, log = set(), []
+    f = _auto(monkeypatch, a=lambda o: _solver(service.url), b=_backend(["ok"], log, "b"))
+    with f:
+        f.current.options.flaresolverr_url = "http://127.0.0.1:9/v1"         # nobody listens there any more
+        assert f.get_gently("s1") == "ok" and "b:s1" in log
+    assert "request.get" not in service.orders
+
+
 def test_nothing_is_asked_while_the_whole_runner_is_blocked(monkeypatch):
     log = []
     f = _auto(monkeypatch, a=_backend([], log, "a"))
