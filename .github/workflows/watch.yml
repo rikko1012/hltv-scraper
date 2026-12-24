@@ -150,6 +150,11 @@ jobs:
         run: |
           scripts/alert.sh close scan
           scripts/alert.sh close health
+      - name: Check headshots after a catch-up scan
+        # Bot-started scans do not emit workflow_run here. The same recovery job
+        # already receives workflow_run for normal scheduled and manual scans.
+        if: always() && !cancelled() && github.actor == 'github-actions[bot]' && github.ref_name == github.event.repository.default_branch && env.EXTERNAL_DSN != ''
+        run: gh workflow run hs-recovery.yml --ref "$GITHUB_REF_NAME"
       - name: Report status
         # Scans started by the Actions bot (catch-up heartbeats) do not fire the status
         # workflow on their own, so ask for the report explicitly.

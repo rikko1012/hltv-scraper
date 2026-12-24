@@ -9,27 +9,19 @@ from pathlib import Path
 
 from psycopg2.extras import execute_values
 
-from . import demos
+from . import demos, hs_receipts
 from .db import Database
+from .hs_coverage import INCOMPLETE, flag_regrade
 from .parsers.common import map_key
 
-GAPS = """
+GAPS = f"""
 SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
 FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
 WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source IN ('hltv','cito')
   AND (mm.mapstatsid IS NOT NULL OR mo.source='cito' OR p.lines > 0)
-  AND ((NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid)
-        AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid))
-       OR EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid
-                  AND ps.sideid=0 AND NOT EXISTS (SELECT FROM map_headshots h
-                      WHERE h.mapstatsid=mm.mapstatsid AND h.playerid=ps.playerid
-                      AND h.matchid=mm.matchid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)
-                  AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number
-                      AND f.mapid=mm.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
-                      AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid
-                          AND h.matchid=mm.matchid AND h.playerid=ps.playerid))))
+  AND {INCOMPLETE}
 """
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
@@ -94,6 +86,8 @@ def recover(db, mid, maps, link, dry=True):
             cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
                         (f"demo-import:{sid}", json.dumps(dict(replay=link, matchid=mid, number=number, rows=hits))))
+        if saved:
+            flag_regrade(cur)
     return saved
 
 
@@ -133,6 +127,8 @@ def restore_scoreboards(db, dry=True):
             cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s", (sid,))
             if set(cur.fetchall()) != canonical:
                 raise RuntimeError("Restored scoreboard readback mismatch")
+        if saved:
+            flag_regrade(cur)
     return saved
 
 
@@ -143,6 +139,10 @@ def main():
     restored = restore_scoreboards(db, dry)
     print("Headshot counts restored from HLTV archive", restored)
     if restored:
+        Path("hs-updated").touch()
+    recovered = hs_receipts.restore(db, GAPS, dry)
+    print("Headshot counts restored from verified HLTV receipts", recovered)
+    if recovered:
         Path("hs-updated").touch()
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS + DUE)
@@ -175,12 +175,45 @@ def main():
     report(db, dry)
 
 
+def publication_state(cur):
+    """Catch offers omitted before the map join and stale publication.
+
+    The initial audit found no unresolved December HS fixtures. Keep all
+    future incidents open until resolved, including those that age out of
+    the normal 21-day map scan. Report the older backlog separately.
+    """
+    cur.execute("""SELECT
+        count(*) FILTER (WHERE status='pending' AND start_time<now()-interval '6 hours'),
+        count(*) FILTER (WHERE status='no_match' AND start_time>=timestamptz '2026-12-01 00:00Z'),
+        count(*) FILTER (WHERE status='no_match' AND start_time<timestamptz '2026-12-01 00:00Z'),
+        count(*) FILTER (WHERE status IN ('pending','no_match') AND start_time IS NULL),
+        coalesce(max(updated_at)<now()-interval '90 minutes',
+                 EXISTS(SELECT FROM prop_lines WHERE market='headshots')),
+        EXISTS(SELECT FROM scraper_state WHERE key='hs:regrade' AND updated_at<now()-interval '45 minutes')
+        FROM prop_grades WHERE market='headshots'""")
+    pending, lost, archive, undated, stale, delayed = cur.fetchone()
+    issues = []
+    if pending:
+        issues.append(f"{pending} headshot lines pending more than 6 hours after the listed start")
+    if lost:
+        issues.append(f"{lost} unmatched headshot lines since December 1, 2026")
+    if undated:
+        issues.append(f"{undated} unsettled headshot lines without a start time")
+    if stale:
+        issues.append("No fresh headshot grading publication in 90 minutes")
+    if delayed:
+        issues.append("A committed score has waited more than 45 minutes for publication")
+    return issues, archive
+
+
 def report(db, dry):
     Path("hs-gap.md").unlink(missing_ok=True)
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS)
         gaps = cur.fetchall()
+        issues, archive = publication_state(cur)
     print("HS series still incomplete", len(gaps), "dry run", dry)
+    print("Headshot publication issues", len(issues), "unmatched before December 2026", archive)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with db.con, db.con.cursor() as cur:
             cur.execute("""SELECT count(*), count(pg.mapstatsid), max(pg.fetched_at)
@@ -192,6 +225,7 @@ def report(db, dry):
         last_scan = json.loads(db.get_state("map-scan:overview") or "{}")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print(f"**Completed series missing headshots** {len(gaps)}", file=summary)
+            print(f"\n**Unmatched headshot lines before December 2026** {archive}", file=summary)
             print(f"\n**HLTV overview pages** {pages}/{total} since seven days ago. Last read {last}.", file=summary)
             if last_scan:
                 print(f"\nLast overview scan {last_scan['checked']} | {last_scan['stored']} saved, "
@@ -199,10 +233,12 @@ def report(db, dry):
                       f"{last_scan['reason'] or 'Finished'}.", file=summary)
             if pages < total:
                 print("::warning::Some map details are unavailable even if headshots were recovered separately.")
-    if gaps:
+    if gaps or issues:
         print("::warning::Incomplete headshot results. See job summary.")
         with open("hs-gap.md", "w") as f:
-            print("Missing headshots on completed matches. Automatic retries continue.", file=f)
+            print("Headshot results need attention. Automatic retries continue.", file=f)
+            for issue in issues:
+                print(f"* {issue}", file=f)
             for mid, day, n in sorted(gaps):
                 print(f"* {day} match {mid}, {n} pending headshot offers at last grading", file=f)
                 with db.con, db.con.cursor() as cur:

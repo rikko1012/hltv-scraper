@@ -628,6 +628,7 @@ def cmd_props(args) -> int:
 def cmd_props_db(args) -> int:
     """Give the props files (scout.csv, graded.csv, status.json in DIR) to CS2 Scout: the database."""
     import json
+    import os
     from zoneinfo import ZoneInfo
 
     folder = Path(args.dir)
@@ -663,7 +664,7 @@ def cmd_props_db(args) -> int:
             log.info("props-db: the always-on worker saved props in the last %s minutes - leaving its copy",
                      args.unless_worker_active)
             return 0
-        db.save_props(lines, grades, status, writer=args.writer)
+        db.save_props(lines, grades, status, writer=args.writer, hs_revision=os.getenv("HS_REVISION"))
     log.info("props-db: %d lines (%s), %s grades saved for CS2 Scout", len(lines),
              ", ".join(f"{b} {n}" for b, n in lines["book"].value_counts().items()),
              "no" if grades is None else len(grades))

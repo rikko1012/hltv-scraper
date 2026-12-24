@@ -1,5 +1,6 @@
 """Promote a quick book scan to grading when a formerly missing map has arrived."""
 import os
+import re
 
 import psycopg2
 
@@ -20,11 +21,22 @@ SELECT EXISTS (
 )
 """
 
+def check(cur):
+    cur.execute("SELECT value FROM scraper_state WHERE key='hs:regrade'")
+    marker = cur.fetchone()
+    if marker and re.fullmatch("[a-f0-9]{32}", marker[0] or ""):
+        return True, marker[0]
+    cur.execute(READY)
+    return cur.fetchone()[0], None
+
+
 if __name__ == "__main__":
     with psycopg2.connect(os.environ["EXTERNAL_DSN"], connect_timeout=5) as con, con.cursor() as cur:
         cur.execute("SET LOCAL statement_timeout='5s'")
-        cur.execute(READY)
-        if cur.fetchone()[0]:
-            print("New headshot results available for pending grades")
+        ready, revision = check(cur)
+        if ready:
+            print("Fresh results require grading")
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print("ready=true", file=out)
+                if revision:
+                    print("revision=" + revision, file=out)

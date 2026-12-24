@@ -754,10 +754,13 @@ def scrape_map_chances(db, fetcher_factory: Callable[[], Fetcher], hours_ahead: 
 
 def log_coverage(db) -> None:
     """How complete the map-stats data is, and in plain words when HLTV refuses the pages."""
-    log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in db.mapstats_coverage().items()))
+    coverage = db.mapstats_coverage()
+    log.info("mapstats coverage: %s", ", ".join(f"{k} {v}" for k, v in coverage.items()))
     gate = Refusals(db, "overview")
     if gate.count:
-        log.warning("mapstats refused: %d maps have no headshot count: HLTV %s", db.maps_without_headshots(), gate)
+        missing = (coverage["maps"] - coverage["maps_with_headshots"]
+                   if "maps_with_headshots" in coverage else db.maps_without_headshots())
+        log.warning("mapstats refused: %d maps have no headshot count: HLTV %s", missing, gate)
 
 
 def scrape_extras(db, fetcher_factory: Callable[[], Fetcher]) -> None:

@@ -403,6 +403,21 @@ def test_full_walkover_only_at_confirmed_time():
     assert set(g.status)=={"void","no_match"} and g.actual.isna().all()
 
 
+def test_reviewed_default_uses_both_teams_time_and_no_played_maps():
+    lines = [prop(str(i), "Bench", "headshots", 13.5, team=t, opponent=o,
+                  start="2026-12-04 " + h, seen="2026-12-03 20:00")
+             for i, (t, o, h) in enumerate([
+                 ("Johnny Speeds", "Hype Tech", "13:00"), ("Hype Tech", "Johnny Speeds", "13:10"),
+                 ("Johnny Speeds", "Hype Tech", "13:01"), ("Johnny Speeds", "Other", "13:00")])]
+    g = grade(pd.DataFrame(lines), STATS, now=datetime(2026,12,24,tzinfo=timezone.utc), tz=NY).set_index("line_id")
+    assert list(g.loc[["0","1"],"matchid"]) == [2400837, 2400837]
+    assert list(g.loc[["0","1","2","3"],"status"]) == ["void","void","no_match","no_match"]
+    assert g.actual.isna().all()
+    g = grade(pd.DataFrame(lines[:1]), STATS.assign(matchid=2400837),
+              now=datetime(2026,12,24,tzinfo=timezone.utc), tz=NY)
+    assert g.iloc[0].status == "no_match"
+
+
 def test_sponsor_spelling_only_with_exact_id_complete_map_and_one_match():
     history,data = _both_sides("G2 Ares", "BET-M 33", "G2 Ares", "33")
     data["teamid"] = data.team.map({"G2 Ares": 12889, "33": 13297})

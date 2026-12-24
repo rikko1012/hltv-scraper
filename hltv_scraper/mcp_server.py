@@ -31,13 +31,14 @@ from collections.abc import Callable
 from dataclasses import asdict
 
 from . import pipeline
+from .hs_coverage import INCOMPLETE
 from .browser import BlockedError, BrowserOptions, NotFoundError, make_fetcher
 from .parsers import parse_mapstats_detail, parse_match, parse_upcoming
 
 log = logging.getLogger(__name__)
 
 REFUSALS_IN_A_ROW = 2   # then a tool stops asking: the page is refused here too
-MISSING_SQL = """
+MISSING_SQL = f"""
     SELECT mm.matchid, mm.number, mm.mapstatsid, mm.url, mm.mapid, mp.name AS map, mo.date,
            (SELECT string_agg(t.name, ' vs ' ORDER BY t.name) FROM
                (SELECT DISTINCT teamid FROM matches x WHERE x.matchid = mm.matchid) x JOIN teams t USING (teamid)) AS teams
@@ -46,7 +47,7 @@ MISSING_SQL = """
     JOIN maps mp USING (mapid)
     WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL
       AND mo.date >= current_date - %(days)s::int
-      AND NOT EXISTS (SELECT 1 FROM map_headshots h WHERE h.mapstatsid = mm.mapstatsid)
+      AND {INCOMPLETE}
     ORDER BY mo.date DESC, mm.matchid DESC, mm.number
 """
 

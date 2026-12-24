@@ -22,7 +22,9 @@ SELECT p.playerid, p.name AS player, mo.matchid, mo.date, mo.event, mo.lan, t.na
                                           AND m3.teamid = ps.teamid LIMIT 1) AS won,
        (SELECT m4.score FROM matches m4 WHERE m4.matchid = mo.matchid AND m4.mapid = 0 AND m4.sideid = 0
                                           AND m4.teamid <> ps.teamid LIMIT 1) AS lost,
-       mm.number, mp.name AS map, ps.k, coalesce(h.hs,f.hs) AS hs
+       mm.number, mp.name AS map, ps.k,
+       CASE WHEN h.playerid IS NULL THEN f.hs
+            WHEN h.k=ps.k AND h.hs BETWEEN 0 AND ps.k THEN h.hs END AS hs
 FROM players p
 JOIN player_stats ps ON ps.playerid = p.playerid AND ps.sideid = 0
 JOIN match_maps mm ON mm.matchid = ps.matchid AND mm.mapid = ps.mapid

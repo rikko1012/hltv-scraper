@@ -8,35 +8,87 @@ def run(name,sql):
     t=time.monotonic()
     cur.execute(sql)
     print("VERIFY", name, round(time.monotonic()-t,3),cur.fetchall(),flush=True)
-run("overdue", """SELECT count(*) filter (WHERE start_time>=current_date-14),count(*) filter (WHERE start_time<current_date-14),max(start_time) FROM prop_grades WHERE market='headshots' AND status in ('no_match','pending') AND start_time<now()-interval '6 hours'""")
-run("urls", """select m.number, m.url, s.attempts from match_maps m left join mapstats_page_status s on s.mapstatsid=m.mapstatsid and s.kind='overview' where m.matchid in (2401424,2401425)""")
 
-run("attached", """SELECT count(*) FROM match_maps mm WHERE mm.mapstatsid IS NOT NULL AND EXISTS(SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid)""")
-run("single", """SELECT m.matchid,m.date, (select count(*) from player_stats ps where ps.matchid=m.matchid) from match_overview m where not exists(select from match_maps mm where mm.matchid=m.matchid)""")
-run("primer", """SELECT count(*) FROM match_maps mm join match_overview mo USING(matchid) WHERE mo.date>=current_date-21 AND mm.mapstatsid IS NOT NULL AND (NOT EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0)
-    OR EXISTS (
-      SELECT FROM player_stats ps
-      LEFT JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.matchid=ps.matchid AND h.playerid=ps.playerid
-      WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
-        AND CASE WHEN h.playerid IS NOT NULL THEN (h.k=ps.k AND h.hs BETWEEN 0 AND ps.k) IS NOT TRUE
-                 ELSE NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=ps.matchid AND f.number=mm.number
-                      AND f.mapid=ps.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
-                      AND f.hs BETWEEN 0 AND ps.k) END))""")
-for name,sql in [('correlated', """SELECT count(*) FROM match_maps mm WHERE mm.mapstatsid IS NOT NULL AND (NOT EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0)
-    OR EXISTS (
-      SELECT FROM player_stats ps
-      LEFT JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.matchid=ps.matchid AND h.playerid=ps.playerid
-      WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
-        AND CASE WHEN h.playerid IS NOT NULL THEN (h.k=ps.k AND h.hs BETWEEN 0 AND ps.k) IS NOT TRUE
-                 ELSE NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=ps.matchid AND f.number=mm.number
-                      AND f.mapid=ps.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
-                      AND f.hs BETWEEN 0 AND ps.k) END))"""),('aggregate',"""SELECT count(*),count(*) filter(where complete) FROM (SELECT mm.matchid,mm.number,mm.mapstatsid, count(ps.playerid) AS players,
-       count(ps.playerid)>0 AND bool_and(CASE WHEN h.playerid IS NOT NULL THEN
-             (ps.k=h.k AND h.hs BETWEEN 0 AND ps.k) IS TRUE ELSE EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k AND f.hs BETWEEN 0 AND ps.k) END) AS complete
-FROM match_maps mm
-JOIN player_stats ps ON ps.matchid=mm.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
-LEFT JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid AND h.playerid=ps.playerid
-WHERE mm.mapstatsid IS NOT NULL GROUP BY 1,2,3) q""")]:
-    try:run(name,sql)
-    except psycopg2.errors.QueryCanceled: print("VERIFY skip slow",name)
-
+from psycopg2.extras import execute_values
+from hltv_scraper import hs_receipts,hs_coverage
+from hltv_scraper.db import Database
+from hltv_scraper.props.grade import grade,load_stats
+from hltv_scraper.hs_recovery import publication_state
+from scripts.hs_ready import check
+import gzip,re,collections,pandas as pd
+from zoneinfo import ZoneInfo
+from datetime import date
+assert c.readonly
+cur.execute("SHOW transaction_read_only")
+assert cur.fetchone()[0]=="on"
+run("missing", "SELECT "+hs_coverage.MISSING_COUNT)
+run("incidents","SELECT count(*) FROM ("+GAPS+")g")
+print('VERIFY publication',publication_state(cur),flush=True)
+cur.execute("""SELECT DISTINCT mm.matchid FROM match_maps mm JOIN scraper_state s ON s.key='verified-hs:'||mm.mapstatsid ORDER BY 1""")
+ids=[x[0] for x in cur.fetchall()]
+assert len(ids)>0 and len(ids)<100
+cur.execute("""SELECT mm.mapstatsid,h.matchid,h.playerid,h.k,h.hs FROM match_maps mm
+JOIN map_headshots h ON h.matchid=mm.matchid AND h.mapstatsid=mm.mapstatsid
+JOIN scraper_state s ON s.key='verified-hs:'||mm.mapstatsid WHERE mm.matchid=ANY(%s)""",(ids,))
+ref=set(cur.fetchall())
+cur.execute("SELECT matchid,html_gz FROM raw_pages WHERE matchid=ANY(%s)",(ids,))
+cases=collections.Counter()
+for mid,b in cur.fetchall():
+    html=gzip.decompress(bytes(b)).decode("utf-8",errors="replace")
+    cases["download_links"]+=bool(re.search('download/demo/',html))
+    cases["third_party_replay_links"]+=bool(re.search('https?://[^/]+/[^ <>"]+\\.dem',html))
+    cases["player HS columns"]+=bool(re.search(r'st-kills|data-headshot|data-hs=',html))
+print("VERIFY original pages",len(ids),cases,flush=True)
+db=Database({"dsn":"host=127.0.0.1 port=5432 dbname=trial user=postgres password=postgres"},waits=())
+assert db.con.info.host=='127.0.0.1' and db.con.info.dbname=='trial'
+db.init_schema()
+with db.con,db.con.cursor() as w:
+    for tbl,fields,where in [
+        ('maps','mapid,name','mapid in (select mapid from matches where matchid=ANY(%s))'),
+        ('teams','teamid,name','teamid in (select teamid from player_stats where matchid=ANY(%s))'),
+        ('players','playerid,name','playerid in (select playerid from player_stats where matchid=ANY(%s))'),
+        ('match_overview','matchid,event,date,source','matchid=ANY(%s)'),
+        ('matches','matchid,teamid,mapid,sideid,score','matchid=ANY(%s)'),
+        ('match_maps','matchid,number,mapid,mapstatsid,url','matchid=ANY(%s)'),
+        ('player_stats','matchid,playerid,teamid,mapid,sideid,k','matchid=ANY(%s) AND sideid=0'),
+        ('scraper_state','key,value',"key in (select 'verified-hs:'||mapstatsid from match_maps where matchid=ANY(%s))")
+    ]:
+        cur.execute("SELECT "+fields+" FROM "+tbl+" WHERE "+where,(ids,))
+        rows=cur.fetchall()
+        assert rows
+        execute_values(w,"INSERT INTO "+tbl+"("+fields+") VALUES %s ON CONFLICT DO NOTHING",rows)
+    w.execute(GAPS)
+    print('VERIFY blank',len(w.fetchall()),len(ref),len(ids),flush=True)
+assert hs_receipts.restore(db,GAPS,dry=True)==0
+restored=hs_receipts.restore(db,GAPS,dry=False)
+rerun=hs_receipts.restore(db,GAPS,dry=False)
+with db.con,db.con.cursor() as w:
+    w.execute("SELECT mapstatsid,matchid,playerid,k,hs from map_headshots")
+    got=set(w.fetchall())
+    assert got==ref and len(got)==restored and rerun==0
+    w.execute(GAPS)
+    print("VERIFY restored",restored,"unchanged",rerun,"open",len(w.fetchall()),flush=True)
+    ready,rev=check(w)
+    assert rev and ready
+    assert check(w)==(True,rev)
+history=pd.read_csv('/tmp/history.csv',dtype={'line_id':str})
+history=history[history.start_time>='2026-12-19']
+last=pd.read_csv('/tmp/graded.csv',dtype={'line_id':str})
+last=last[(last.market=='headshots')&last.matchid.isin(ids)]
+stats=load_stats(db,date(2026,12,19),date(2026,12,27))
+out=grade(history,stats,tz=ZoneInfo('America/New_York'))
+out=out[(out.market=='headshots') & out.matchid.isin(ids)]
+def snapshot(df):
+    return {(r.book,r.line_id,r.market,r.maps,float(r.line)): (r.player,r.status, r.result if r.status=='graded' else '', int(r.actual) if r.status=='graded' else None,int(r.matchid)) for r in df.itertuples()}
+expected=snapshot(last)
+actual=snapshot(out)
+print("VERIFY grades",len(expected),len(actual),len(set(expected.items())-set(actual.items())),len(set(actual.items())-set(expected.items())),flush=True)
+assert expected==actual
+out=out.copy()
+out.start_time=pd.to_datetime(out.start_time).dt.tz_localize('America/New_York').dt.tz_convert('UTC')
+db.save_props(pd.DataFrame(),out,None,hs_revision=rev)
+with db.con,db.con.cursor() as w:
+    assert check(w)==(False,None)
+    w.execute("SELECT status,count(*) FROM prop_grades GROUP BY 1")
+    print("VERIFY posted",w.fetchall(),flush=True)
+    print("PASS all score rows, no duplicate grading request, read-only live connection",flush=True)

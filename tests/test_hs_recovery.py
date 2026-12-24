@@ -24,6 +24,36 @@ def test_exact_scoreboard():
         assert not verified([m], "Nuke", roster)
 
 
+def test_coverage_excludes_retired_ids_and_partial_or_disputed_maps(db):
+    from test_mapstats import _k27
+    from hltv_scraper.mcp_server import MISSING_SQL
+    from hltv_scraper.validate import health_check
+    m, nuke = _k27(db)
+    sid = nuke.mapstats_id
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+        c.execute("""INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs)
+                     SELECT %s,matchid,playerid,k,k/2 FROM match_maps JOIN player_stats USING(matchid,mapid)
+                     WHERE sideid=0 AND mapstatsid=%s""", (9001, sid))
+        c.execute("""INSERT INTO map_headshots SELECT %s,matchid,playerid,k,hs FROM map_headshots
+                     WHERE mapstatsid=9001 ORDER BY playerid LIMIT 9""", (sid,))
+    db.set_state("refused:overview", '{"refused":1}')
+    assert db.mapstats_coverage()["maps_with_headshots"] == 0
+    assert db.headshot_coverage()["maps_with_headshots"] == 0
+    assert db.maps_without_headshots() == len(db.headshots_todo()) == 3
+    assert len(db.frame(MISSING_SQL, {"days": 1})) == 3
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO map_headshots SELECT %s,matchid,playerid,k,hs FROM map_headshots
+                     WHERE mapstatsid=9001 ORDER BY playerid DESC LIMIT 1""", (sid,))
+    assert db.maps_without_headshots() == len(db.headshots_todo()) == 2
+    assert db.mapstats_coverage()["maps_with_headshots"] == 1
+    counts = {r["check"]: r["count"] for r in health_check(db)}
+    assert counts["mapstats_refused"] == 2 and counts["overview_unread"] == 3
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE map_headshots SET k=k+1 WHERE mapstatsid=%s", (sid,))
+    assert db.maps_without_headshots() == len(db.frame(MISSING_SQL, {"days": 1})) == 3
+
+
 def test_recover_once(db):
     from test_mapstats import _k27
     m, nuke = _k27(db)
@@ -149,6 +179,32 @@ def test_official_recovery_strict_and_repeatable(db, monkeypatch):
     with pytest.raises(ValueError):
         submit(delta=1)
     assert submit() == 0
+    from hltv_scraper.hs_receipts import restore
+    sid = nuke.mapstats_id
+    assert db.get_state(f"verified-hs:{sid}")
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s AND playerid=%s", (sid,roster[0][0]))
+    assert restore(db, GAPS) == 0
+    assert restore(db, GAPS, False) == 1
+    assert restore(db, GAPS, False) == 0
+    assert submit() == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s", (sid,))
+        cur.execute("UPDATE player_stats SET k=k+1 WHERE playerid=%s", (roster[1][0],))
+    assert restore(db, GAPS, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE player_stats SET k=k-1 WHERE playerid=%s", (roster[1][0],))
+    assert restore(db, GAPS, False) == 10
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE map_headshots SET hs=%s WHERE mapstatsid=%s AND playerid=%s",
+                    (roster[1][1]//2 + 1, sid,roster[1][0]))
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s AND playerid=%s", (sid,roster[0][0]))
+    assert restore(db, GAPS, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE mapstatsid=%s", (sid,))
+        cur.execute("INSERT INTO mapstats_pages(mapstatsid,matchid,kind,parser_version) VALUES (%s,%s,'overview',1)",
+                    (sid,m.match_id))
+    assert restore(db, GAPS, False) == 0
 
 
 def test_rebuild_from_hltv_without_downloads(db):
@@ -173,3 +229,67 @@ def test_rebuild_from_hltv_without_downloads(db):
     with db.con, db.con.cursor() as cur:
         cur.execute("SELECT playerid,k,hs FROM map_headshots ORDER BY playerid")
         assert cur.fetchall() == truth
+
+
+def test_regrade_acks_only_the_exact_published_revision(db, monkeypatch):
+    import pandas as pd
+    import pytest
+    import psycopg2
+    from pathlib import Path
+    from hltv_scraper.hs_coverage import flag_regrade
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from scripts.hs_ready import check
+    lines = pd.DataFrame()
+    grades = pd.DataFrame([dict(book="pp", line_id="1", market="headshots", status="graded")])
+    with db.con, db.con.cursor() as c:
+        assert check(c) == (False, None)
+        flag_regrade(c)
+        ready, first = check(c)
+        assert ready and len(first) == 32
+        assert check(c) == (True, first)  # a lost job does not consume it
+        flag_regrade(c)
+        _, second = check(c)
+        assert second != first
+    for data,revision in ((grades,first), (lines,second), (None,second)):
+        db.save_props(lines, data, None, hs_revision=revision)
+        assert db.get_state("hs:regrade") == second
+    with pytest.raises(psycopg2.IntegrityError):
+        db.save_props(lines, grades, {None:{"ok": True}}, hs_revision=second)
+    assert db.get_state("hs:regrade") == second
+    db.save_props(lines, grades, None, hs_revision=second)
+    assert db.get_state("hs:regrade") is None
+    db.save_props(lines, lines, None)
+    with db.con, db.con.cursor() as c:
+        c.execute("SELECT count(*) FROM prop_grades")
+        assert c.fetchone() == (1,)
+
+
+def test_unattached_or_delayed_scores_cannot_pass_on_an_empty_map_queue(db, tmp_path, monkeypatch):
+    from hltv_scraper.hs_recovery import report
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time) VALUES
+            ('pp','archive','headshots','no_match','2026-10-10 10:00Z'),
+            ('pp','later','headshots','pending',now()+interval '1 hour'),
+            ('pp','kills','kills','pending',now()-interval '7 hours')""")
+    report(db,False)
+    alert = tmp_path / "hs-gap.md"
+    assert not alert.exists()
+    assert "before December 2026** 1" in (tmp_path / "summary").read_text()
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time) VALUES
+            ('pp','lost','headshots','no_match','2026-12-02 10:00Z'),
+            ('pp','overdue','headshots','pending',now()-interval '7 hours'),
+            ('pp','unknown','headshots','pending',NULL)""")
+        c.execute("UPDATE prop_grades SET updated_at=now()-interval '2 hours'")
+        c.execute("""INSERT INTO scraper_state(key,value,updated_at)
+                     VALUES ('hs:regrade','unpublished',now()-interval '1 hour')""")
+    report(db,False)
+    assert all(x in alert.read_text() for x in ("1 unmatched","1 headshot lines pending",
+                                                "1 unsettled","90 minutes","45 minutes"))
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE prop_grades SET status='graded', updated_at=now() WHERE market='headshots'")
+        c.execute("DELETE FROM scraper_state WHERE key='hs:regrade'")
+    report(db,False)
+    assert not alert.exists()

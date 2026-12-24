@@ -448,7 +448,9 @@ ALTER TABLE prop_status ADD COLUMN IF NOT EXISTS writer TEXT;
 -- (headshots) when a map's headshots are not stored. Always current: a view over the scraped tables.
 CREATE OR REPLACE VIEW player_series AS
 WITH m AS (
-    SELECT ps.playerid, ps.teamid, ps.matchid, mm.number, mp.name AS map, ps.k, coalesce(h.hs,f.hs) AS hs
+    SELECT ps.playerid, ps.teamid, ps.matchid, mm.number, mp.name AS map, ps.k,
+           CASE WHEN h.playerid IS NULL THEN f.hs
+                WHEN h.k=ps.k AND h.hs BETWEEN 0 AND ps.k THEN h.hs END AS hs
     FROM player_stats ps
     JOIN match_maps mm ON mm.matchid = ps.matchid AND mm.mapid = ps.mapid
     JOIN maps mp ON mp.mapid = mm.mapid
