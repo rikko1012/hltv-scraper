@@ -15,27 +15,40 @@ jobs:
   recover:
     if: github.ref_name == github.event.repository.default_branch && (github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: pip install . demoparser2
-      - run: command -v unrar || sudo apt-get install -y unrar || command -v 7z
+      - continue-on-error: true
+        run: command -v unrar || sudo apt-get install -y unrar || command -v 7z
       - name: Check current scoreboards
+        timeout-minutes: 18
         env:
           HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
           HS_WRITE: "1"
         run: python -m hltv_scraper.hs_recovery
+      - name: Verify remaining gaps against the match feed
+        if: always() && !cancelled()
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          HS_WRITE: "1"
+        run: python -m hltv_scraper.hs_backup
       - name: Regrade after a committed map
         if: always() && hashFiles('hs-updated') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run props.yml
       - name: Report missing results independently of book scans
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ ! -f hs-checked ]; then
+            echo "Headshot verification failed. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > hs-gap.md
+          fi
           if [ -s hs-gap.md ]; then
             cat hs-gap.md >> "$GITHUB_STEP_SUMMARY"
             scripts/alert.sh open headshots "CS2 headshot results incomplete" hs-gap.md

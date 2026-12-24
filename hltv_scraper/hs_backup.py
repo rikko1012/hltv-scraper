@@ -1,0 +1,128 @@
+"""Recovery from the existing match API when primary map pages and demos lack HS."""
+import json
+import os
+import time
+from pathlib import Path
+
+from psycopg2.extras import execute_values
+
+from .parsers.common import map_key
+from .sources.cito import CitoClient, CitoError
+
+
+def verified(mid, number, name, detail, rows, expected):
+    key = f"cs2-match-{mid}"
+    mk = f"{key}-map-{number}"
+    if not isinstance(detail, dict) or detail.get("id") != key or not isinstance(rows, list):
+        return []
+    played = [m for m in detail.get("maps") or [] if m.get("id") == mk]
+    if len(played) != 1 or played[0].get("isForfeit") or played[0].get("resultType") not in (None, "played"):
+        return []
+    if map_key(played[0].get("mapNameCanonical") or played[0].get("mapName") or "") != map_key(name):
+        return []
+    roster = {f"cs2-player-{pid}": (pid, f"cs2-team-{tid}", k) for pid, tid, k in expected}
+    if len(roster) != 10 or len(expected) != 10:
+        return []
+    hits = []
+    for r in rows:
+        if r.get("mapId") != mk:
+            continue
+        p = roster.pop(r.get("playerId"), None)
+        hs, k = r.get("headshots"), r.get("kills")
+        if (not p or r.get("matchId") != key or r.get("teamId") != p[1] or type(k) is not int or k != p[2]
+                or type(hs) is not int or not 0 <= hs <= k):
+            return []
+        hits.append((p[0], k, hs))
+    return hits if not roster and any(h for _, _, h in hits) else []
+
+
+def apply(db, mid, detail, rows, dry=True):
+    saved = matched = 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
+                       JOIN match_overview mo USING(matchid) WHERE mm.matchid=%s AND mo.source='hltv'
+                       AND mm.mapstatsid IS NOT NULL FOR SHARE OF mm""", (mid,))
+        for number, mapid, sid, name in cur.fetchall():
+            cur.execute("""SELECT playerid,teamid,k FROM player_stats
+                           WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE""", (mid, mapid))
+            hits = verified(mid, number, name, detail, rows, cur.fetchall())
+            if not hits:
+                continue
+            cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s FOR SHARE", (sid,))
+            existing = set(cur.fetchall())
+            complete = {(mid, *hit) for hit in hits}
+            if existing - complete:
+                raise ValueError(f"Conflicting scoreboard for {sid}")
+            matched += len(existing)
+            missing = complete - existing
+            if dry or not missing:
+                continue
+            execute_values(cur, "INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs) VALUES %s",
+                           [(sid, *r) for r in missing])
+            cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s", (sid,))
+            if set(cur.fetchall()) != complete:
+                raise RuntimeError("HS readback failed")
+            cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
+                           ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
+                        (f"hs-api:{sid}", json.dumps(dict(source="cito", matchid=mid, number=number, added=sorted(missing)))))
+            saved += len(missing)
+    return saved, matched
+
+
+def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
+    with db.con, db.con.cursor() as cur:
+        cur.execute(gaps + " LIMIT 1")
+        if not cur.fetchone():
+            return
+    client = client or CitoClient.from_env(reserve=80)
+    if not client:
+        print("::warning::No backup feed configured")
+        return
+    # Separate retries from the demo cooldown. Keep capacity for regular match collection.
+    with db.con, db.con.cursor() as cur:
+        cur.execute(gaps + """
+          AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-api-check:'||mo.matchid
+                          AND s.updated_at > now()-interval '12 hours')
+          ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 5""")
+        due = cur.fetchall()
+    reset = time.strftime("%Y-%m", time.gmtime())
+    budget_key = "hs-api-budget:" + reset
+    previous = db.get_state(budget_key)
+    if previous and int(previous) <= client.reserve:
+        print("::warning::Monthly backup allowance reserved for regular collection")
+        return
+    for idx, (mid, _, _) in enumerate(due):
+        if not client.has_budget:
+            break
+        try:
+            if idx:
+                sleep(6.3)
+            path = f"/cs2/matches/cs2-match-{mid}"
+            rows = client.get(path + "/player-stats")
+            if isinstance(rows, list) and any(type(r.get("headshots")) is int for r in rows):
+                sleep(6.3)
+                saved, matched = apply(db, mid, client.get(path), rows, dry)
+                print("Backup HS", mid, "saved", saved, "matched existing", matched)
+                if saved:
+                    Path("hs-updated").touch()
+        except CitoError:
+            print("::warning::Backup feed unavailable or quota reserved")
+            break
+        except (ValueError, TypeError, AttributeError):
+            print("::warning::Rejected inconsistent backup data for", mid)
+        finally:
+            if not dry and client.monthly_remaining is not None:
+                db.set_state(budget_key, str(client.monthly_remaining))
+        if not dry:
+            db.set_state(f"hs-api-check:{mid}", "checked")
+
+
+if __name__ == "__main__":
+    from .hs_recovery import Database, GAPS, report
+    dry = os.getenv("HS_WRITE") != "1"
+    db = Database({"dsn": os.environ["HLTV_DB_DSN"]}, waits=())
+    try:
+        recover_api(db, GAPS, dry)
+    finally:
+        report(db, dry)
+        Path("hs-checked").touch()

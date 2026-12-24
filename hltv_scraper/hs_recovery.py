@@ -122,6 +122,11 @@ def main():
                 print("::warning::Replay unavailable", mid, type(exc).__name__)
         if not dry:
             db.set_state(f"demo-check:{mid}", link or "no demo")
+    report(db, dry)
+
+
+def report(db, dry):
+    Path("hs-gap.md").unlink(missing_ok=True)
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS)
         gaps = cur.fetchall()
