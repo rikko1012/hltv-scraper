@@ -190,10 +190,11 @@ def cmd_demo_headshots(args) -> int:
     from .parsers import parse_match
 
     status = 0
-    with _fetcher_factory(args)() as fetcher:
+    options = _fetcher_factory(args).args[0]
+    if options:
         for url in args.urls:
             try:
-                html, maps = demos.fetch_demo_maps(fetcher, url)
+                html, maps = demos.fetch_demo_maps(options, url)
             except Exception as e:
                 log.error("%s: %s: %s", url, type(e).__name__, e)
                 status = 1

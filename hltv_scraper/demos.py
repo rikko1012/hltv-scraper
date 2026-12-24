@@ -280,17 +280,91 @@ def compare_to_known(demo: DemoMap, known: dict[int, tuple[int, int]], nicknames
     return {"matched": not mismatches, "assigned": assigned, "mismatches": mismatches}
 
 
-def fetch_demo_maps(fetcher, match_url: str, workdir: Path | None = None) -> tuple[str, list[DemoMap]]:
-    """Load the match page, download and read its demo: (match page html, one DemoMap per map).
-    Needs the FlareSolverr backend (its session's cookies carry the download)."""
-    if not hasattr(fetcher, "_call"):
-        raise DemoError("demos are downloaded through the flaresolverr backend (--browser flaresolverr)")
-    html, cookies, agent = flaresolverr_page(fetcher, match_url)
-    link = demo_link(html)
-    if link is None:
+def _via_flaresolverr(options, match_url: str, target: Path) -> tuple[str, Path]:
+    from dataclasses import replace
+
+    from .browser import BACKENDS
+
+    with BACKENDS["flaresolverr"](replace(options, backend="flaresolverr")) as fetcher:
+        html, cookies, agent = flaresolverr_page(fetcher, match_url)
+        link = demo_link(html)
+        if link is None:
+            raise DemoError(f"no demo on {match_url}")
+        return html, download(link, target, cookies, agent, match_url)
+
+
+def _via_scrapling(options, match_url: str, target: Path, wait: float = 900.0) -> tuple[str, Path]:
+    """The match page in Scrapling's browser, and the demo saved by that same browser: the
+    download is started from the open match page, like a click on "Demo download"."""
+    from scrapling.fetchers import StealthySession
+
+    got: dict = {}
+
+    def save_demo(page):
+        link = demo_link(page.content())
+        got["link"] = link
+        if link is None:
+            return
+        try:
+            with page.expect_download(timeout=60_000) as started:
+                page.evaluate("url => { window.location.href = url }", link)
+            item = started.value
+            item.save_as(str(target))   # waits for the download to finish
+            got["name"] = item.suggested_filename
+        except Exception as e:
+            got["error"] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
+            try:
+                got["title"] = page.title()
+            except Exception:
+                pass
+
+    with StealthySession(headless=options.headless, solve_cloudflare=True, disable_resources=True,
+                         timeout=max(options.timeout, wait) * 1000) as session:
+        page = session.fetch(match_url, wait_selector=".teamsBox", wait_selector_state="attached",
+                             page_action=save_demo)
+        body = page.body
+        html = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        if page.status >= 400:
+            raise BlockedError(f"HTTP {page.status} for {match_url}")
+    if got.get("link") is None:
+        if demo_link(html) is None and ".teamsBox" not in html and "teamsBox" not in html:
+            raise BlockedError(f"the match page did not open for {match_url}")
         raise DemoError(f"no demo on {match_url}")
+    if "error" in got or not target.exists():
+        raise BlockedError(f"demo download did not start in the browser ({got.get('error')}; page title "
+                           f"{got.get('title')!r}) for {got['link']}")
+    with open(target, "rb") as f:
+        head = f.read(8)
+    suffix = next((s for magic, s in _ARCHIVE_MAGIC.items() if head.startswith(magic)),
+                  ".dem" if head.startswith(b"PBDEMS2") else None)
+    if suffix is None:
+        raise DemoError(f"demo download is not an archive (starts with {head!r}, {got.get('name')})")
+    final = target.with_suffix(suffix)
+    target.rename(final)
+    log.info("demo: %.0f MB downloaded by the browser (%s)", final.stat().st_size / 1e6, got.get("name"))
+    return html, final
+
+
+def fetch_demo_maps(options, match_url: str, workdir: Path | None = None) -> tuple[str, list[DemoMap]]:
+    """Load the match page, download and read its demo: (match page html, one DemoMap per map).
+    FlareSolverr first (its session's cookies carry the download), then Scrapling's browser,
+    as the scans do when FlareSolverr's check does not clear."""
     with tempfile.TemporaryDirectory(dir=workdir) as tmp:
-        archive = download(link, Path(tmp) / "demo.bin", cookies, agent, match_url)
+        target = Path(tmp) / "demo.bin"
+        errors = []
+        for name, route in (("flaresolverr", _via_flaresolverr), ("scrapling", _via_scrapling)):
+            if options.backend not in ("auto", name):
+                continue
+            try:
+                html, archive = route(options, match_url, target)
+                break
+            except DemoError:
+                raise
+            except Exception as e:   # blocked, not installed, not running: the next one
+                log.warning("demo via %s: %s: %s", name, type(e).__name__, str(e)[:300])
+                errors.append(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+        else:
+            raise BlockedError("no browser got the demo: " + "; ".join(errors or ["no backend"]))
         maps = [read_demo(dem) for dem in unpack(archive, Path(tmp) / "x")]
     return html, maps
 
