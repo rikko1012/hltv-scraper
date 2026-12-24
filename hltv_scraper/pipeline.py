@@ -836,7 +836,7 @@ class Failsafe:
         self.matches_used += 1
         try:
             match = self.client.match(match_id)
-        except (CitoError, KeyError, TypeError) as e:  # API error or an unexpected response shape
+        except (CitoError, KeyError, TypeError, ValueError, AttributeError) as e:  # unexpected response shape
             log.warning("failsafe API could not provide match %s: %s", match_id, e)
             return False
         issues = validate_match(match, today=date.today())

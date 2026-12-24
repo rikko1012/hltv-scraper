@@ -1,4 +1,4 @@
-"""Fill missing CS2 map scores from first-party replay processing."""
+"""Repair CS2 map scores from exact archived scoreboards, then replays."""
 import gzip
 import json
 import os
@@ -18,12 +18,18 @@ SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
 FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
-WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source='hltv' AND mm.mapstatsid IS NOT NULL
-  AND (NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
+WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source IN ('hltv','cito')
+  AND (mm.mapstatsid IS NOT NULL OR mo.source='cito' OR p.lines > 0)
+  AND ((NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid)
+        AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid))
        OR EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid
                   AND ps.sideid=0 AND NOT EXISTS (SELECT FROM map_headshots h
                       WHERE h.mapstatsid=mm.mapstatsid AND h.playerid=ps.playerid
-                      AND h.matchid=mm.matchid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)))
+                      AND h.matchid=mm.matchid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)
+                  AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number
+                      AND f.mapid=mm.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
+                      AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid
+                          AND h.matchid=mm.matchid AND h.playerid=ps.playerid))))
 """
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
@@ -91,9 +97,53 @@ def recover(db, mid, maps, link, dry=True):
     return saved
 
 
+def restore_scoreboards(db, dry=True):
+    """Rebuild missing rows from saved, validated HLTV all-side stats, never from ratios."""
+    saved = 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("WITH missing AS (" + GAPS + """)
+            SELECT mm.matchid,mm.mapid,mm.mapstatsid FROM missing
+            JOIN match_maps mm USING(matchid)
+            JOIN mapstats_pages pg ON pg.mapstatsid=mm.mapstatsid AND pg.matchid=mm.matchid
+            WHERE pg.kind='overview' AND pg.parser_version>0
+            ORDER BY missing.waiting DESC, missing.date DESC, mm.number
+            FOR SHARE OF mm""")
+        for mid, mapid, sid in cur.fetchall():
+            cur.execute("""SELECT playerid,teamid,k FROM player_stats WHERE matchid=%s
+                           AND mapid=%s AND sideid=0 FOR SHARE""", (mid, mapid))
+            expected = cur.fetchall()
+            cur.execute("""SELECT playerid,teamid,k,hs FROM map_player_stats
+                           WHERE mapstatsid=%s AND matchid=%s AND sideid=0 FOR SHARE""", (sid, mid))
+            rows = cur.fetchall()
+            if (len(expected) != 10 or len(rows) != 10 or len({p for p, _, _ in expected}) != 10
+                    or set(expected) != {r[:3] for r in rows} or not any(r[3] for r in rows)
+                    or any(type(hs) is not int or type(k) is not int or not 0 <= hs <= k for _, _, k, hs in rows)):
+                continue
+            canonical = {(mid,pid,k,hs) for pid, _, k, hs in rows}
+            cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s FOR SHARE", (sid,))
+            previous = set(cur.fetchall())
+            if previous - canonical:
+                print("::warning::Conflicting stored results", sid)
+                continue
+            if previous == canonical or dry:
+                continue
+            execute_values(cur, """INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs)
+                            VALUES %s ON CONFLICT DO NOTHING""", [(sid,*r) for r in canonical - previous])
+            saved += cur.rowcount
+            cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s", (sid,))
+            if set(cur.fetchall()) != canonical:
+                raise RuntimeError("Restored scoreboard readback mismatch")
+    return saved
+
+
 def main():
     dry = os.getenv("HS_WRITE") != "1"
     db = Database({"dsn": os.environ["HLTV_DB_DSN"]}, waits=())
+    db.init_schema()
+    restored = restore_scoreboards(db, dry)
+    print("Headshot counts restored from HLTV archive", restored)
+    if restored:
+        Path("hs-updated").touch()
     with db.con, db.con.cursor() as cur:
         cur.execute(GAPS + DUE)
         due = cur.fetchall()
@@ -131,6 +181,24 @@ def report(db, dry):
         cur.execute(GAPS)
         gaps = cur.fetchall()
     print("HS series still incomplete", len(gaps), "dry run", dry)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with db.con, db.con.cursor() as cur:
+            cur.execute("""SELECT count(*), count(pg.mapstatsid), max(pg.fetched_at)
+                FROM match_maps mm JOIN match_overview mo USING(matchid)
+                LEFT JOIN mapstats_pages pg ON pg.matchid=mm.matchid AND pg.mapstatsid=mm.mapstatsid
+                     AND pg.kind='overview'
+                WHERE mo.source='hltv' AND mm.mapstatsid IS NOT NULL AND mo.date>=current_date-7""")
+            total, pages, last = cur.fetchone()
+        last_scan = json.loads(db.get_state("map-scan:overview") or "{}")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print(f"**Completed series missing headshots** {len(gaps)}", file=summary)
+            print(f"\n**HLTV overview pages** {pages}/{total} since seven days ago. Last read {last}.", file=summary)
+            if last_scan:
+                print(f"\nLast overview scan {last_scan['checked']} | {last_scan['stored']} saved, "
+                      f"{last_scan['failed']} failed, {last_scan['unread']} unread. "
+                      f"{last_scan['reason'] or 'Finished'}.", file=summary)
+            if pages < total:
+                print("::warning::Some map details are unavailable even if headshots were recovered separately.")
     if gaps:
         print("::warning::Incomplete headshot results. See job summary.")
         with open("hs-gap.md", "w") as f:

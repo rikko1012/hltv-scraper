@@ -7,21 +7,24 @@ from pathlib import Path
 from psycopg2.extras import execute_values
 
 from .parsers.common import map_key
-from .sources.cito import CitoClient, CitoError
+from .sources.cito import CitoClient, CitoError, completed_map, embedded_stats
 
 
 def verified(mid, number, name, detail, rows, expected):
     key = f"cs2-match-{mid}"
     mk = f"{key}-map-{number}"
-    if not isinstance(detail, dict) or detail.get("id") != key or not isinstance(rows, list):
+    if (not isinstance(detail, dict) or detail.get("id") != key
+            or detail.get("status", "completed") != "completed" or not isinstance(rows, list)):
         return []
     played = [m for m in detail.get("maps") or [] if m.get("id") == mk]
-    if len(played) != 1 or played[0].get("isForfeit") or played[0].get("resultType") not in (None, "played"):
+    if len(played) != 1 or not completed_map(played[0], mid, number):
         return []
     if map_key(played[0].get("mapNameCanonical") or played[0].get("mapName") or "") != map_key(name):
         return []
     roster = {f"cs2-player-{pid}": (pid, f"cs2-team-{tid}", k) for pid, tid, k in expected}
-    if len(roster) != 10 or len(expected) != 10:
+    teams = [e[1] for e in expected]
+    if (len(roster) != 10 or len(expected) != 10 or len(set(teams)) != 2
+            or any(teams.count(t) != 5 for t in set(teams))):
         return []
     hits = []
     for r in rows:
@@ -30,6 +33,7 @@ def verified(mid, number, name, detail, rows, expected):
         p = roster.pop(r.get("playerId"), None)
         hs, k = r.get("headshots"), r.get("kills")
         if (not p or r.get("matchId") != key or r.get("teamId") != p[1] or type(k) is not int or k != p[2]
+                or r.get("statsEligible") is False or r.get("isForfeit")
                 or type(hs) is not int or not 0 <= hs <= k):
             return []
         hits.append((p[0], k, hs))
@@ -40,13 +44,21 @@ def apply(db, mid, detail, rows, dry=True):
     saved = matched = 0
     with db.con, db.con.cursor() as cur:
         cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
-                       JOIN match_overview mo USING(matchid) WHERE mm.matchid=%s AND mo.source='hltv'
-                       AND mm.mapstatsid IS NOT NULL FOR SHARE OF mm""", (mid,))
+                       JOIN match_overview mo USING(matchid) WHERE mm.matchid=%s AND mo.source IN ('hltv','cito')
+                       FOR SHARE OF mm""", (mid,))
         for number, mapid, sid, name in cur.fetchall():
             cur.execute("""SELECT playerid,teamid,k FROM player_stats
                            WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE""", (mid, mapid))
-            hits = verified(mid, number, name, detail, rows, cur.fetchall())
+            roster = cur.fetchall()
+            hits = verified(mid, number, name, detail, rows, roster)
             if not hits:
+                continue
+            if sid is None:
+                teams = {pid: tid for pid,tid,_ in roster}
+                written, known = db.store_feed_hs(cur, mid, number, mapid,
+                    [(pid,teams[pid],k,hs) for pid,k,hs in hits], dry)
+                saved += written
+                matched += known
                 continue
             cur.execute("SELECT matchid,playerid,k,hs FROM map_headshots WHERE mapstatsid=%s FOR SHARE", (sid,))
             existing = set(cur.fetchall())
@@ -98,10 +110,15 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
             if idx:
                 sleep(6.3)
             path = f"/cs2/matches/cs2-match-{mid}"
-            rows = client.get(path + "/player-stats")
-            if isinstance(rows, list) and any(type(r.get("headshots")) is int for r in rows):
+            detail = client.get(path)
+            if not isinstance(detail, dict) or detail.get("id") != f"cs2-match-{mid}":
+                raise ValueError("Wrong match ID")
+            rows = embedded_stats(detail)
+            if rows is None:
                 sleep(6.3)
-                saved, matched = apply(db, mid, client.get(path), rows, dry)
+                rows = client.get(path + "/player-stats")
+            if isinstance(rows, list) and any(type(r.get("headshots")) is int for r in rows):
+                saved, matched = apply(db, mid, detail, rows, dry)
                 print("Backup HS", mid, "saved", saved, "matched existing", matched)
                 if saved:
                     Path("hs-updated").touch()
@@ -121,6 +138,7 @@ if __name__ == "__main__":
     from .hs_recovery import Database, GAPS, report
     dry = os.getenv("HS_WRITE") != "1"
     db = Database({"dsn": os.environ["HLTV_DB_DSN"]}, waits=())
+    db.init_schema()
     try:
         recover_api(db, GAPS, dry)
     finally:

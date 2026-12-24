@@ -439,6 +439,10 @@ class Database:
                     [(match.match_id, m.number, self._map_id(cur, m.map), m.mapstats_id, m.mapstats_url,
                       m.start_ct, m.picked_by) for m in match.maps],
                 )
+            if source == "cito":
+                for m in match.maps:
+                    if m.feed_headshots:
+                        self.store_feed_hs(cur, match.match_id, m.number, self._map_id(cur, m.map), m.feed_headshots)
             cur.execute("DELETE FROM map_vetoes WHERE matchid = %s", (match.match_id,))
             if match.vetoes:
                 execute_values(
@@ -452,6 +456,33 @@ class Database:
                             ([m.mapstats_id for m in match.maps if m.mapstats_id],))
 
     # -- headshots (map-stats pages) ----------------------------------------------
+
+    @staticmethod
+    def store_feed_hs(cur, mid, number, mapid, rows, dry=False):
+        """Keep independent results with no fabricated HLTV URL or mapstats ID."""
+        cur.execute("""SELECT playerid,teamid,k FROM player_stats WHERE matchid=%s AND mapid=%s
+                       AND sideid=0 FOR SHARE""", (mid,mapid))
+        expected = cur.fetchall()
+        if (len(rows) != 10 or len(expected) != 10 or len({r[0] for r in rows}) != 10
+                or set(expected) != {r[:3] for r in rows} or not any(r[3] for r in rows)
+                or any(type(r[3]) is not int or not 0 <= r[3] <= r[2] for r in rows)):
+            raise ValueError("Invalid backup scoreboard")
+        cur.execute("""SELECT mapid,playerid,teamid,k,hs FROM feed_map_hs
+                       WHERE matchid=%s AND number=%s FOR SHARE""", (mid,number))
+        existing = set(cur.fetchall())
+        full = {(mapid,*r) for r in rows}
+        if existing - full:
+            raise ValueError(f"Conflicting backup results for {mid} map {number}")
+        if dry or existing == full:
+            return 0, len(existing)
+        execute_values(cur, """INSERT INTO feed_map_hs(matchid,number,mapid,playerid,teamid,k,hs)
+                       VALUES %s ON CONFLICT DO NOTHING""", [(mid,number,*r) for r in full - existing])
+        count = cur.rowcount
+        cur.execute("""SELECT mapid,playerid,teamid,k,hs FROM feed_map_hs
+                       WHERE matchid=%s AND number=%s""", (mid,number))
+        if set(cur.fetchall()) != full:
+            raise RuntimeError("Backup scoreboard readback mismatch")
+        return count, len(existing)
 
     def headshots_todo(self, limit: int = 80, days: int | None = None, oldest_first: bool = False,
                        shard: tuple[int, int] | None = None) -> list[tuple]:

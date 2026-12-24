@@ -9,13 +9,13 @@ SELECT EXISTS (
     JOIN match_maps mm ON mm.matchid=p.matchid
       AND p.note='headshots for map ' || mm.number || ' not scraped yet'
     WHERE p.market='headshots' AND p.status='pending'
-      AND mm.mapstatsid IS NOT NULL
-      AND (SELECT count(*) FROM map_headshots h
-           WHERE h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid)=10
-      AND NOT EXISTS (
-          SELECT FROM player_stats ps WHERE ps.matchid=p.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
-          AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid
-                          AND h.playerid=ps.playerid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)
+      AND (SELECT count(*)=10 AND count(DISTINCT ps.playerid)=10 AND
+                  bool_and(coalesce(h.k=ps.k AND h.hs BETWEEN 0 AND ps.k, f.hs IS NOT NULL, false))
+           FROM player_stats ps
+           LEFT JOIN map_headshots h ON h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid AND h.playerid=ps.playerid
+           LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+                AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
+           WHERE ps.matchid=p.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
       )
 )
 """

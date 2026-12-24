@@ -150,7 +150,7 @@ def map_numbers(maps: str) -> list[int]:
 STATS_SQL = """
 SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
        o.name AS opponent, o.teamid AS opponentid,
-       ps.k AS k_page, h.k AS k_stats, h.hs
+       ps.k AS k_page, h.k AS k_stats, coalesce(h.hs,f.hs) AS hs
 FROM match_overview mo
 JOIN match_maps mm ON mm.matchid = mo.matchid
 JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.sideid = 0
@@ -162,7 +162,9 @@ LEFT JOIN LATERAL (
     WHERE s.matchid = mo.matchid AND s.mapid = 0 AND s.teamid <> ps.teamid
     LIMIT 1
 ) o ON TRUE
-LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid AND h.matchid = mm.matchid
+LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+     AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
 WHERE mo.date BETWEEN %(start)s AND %(end)s
 """
 
