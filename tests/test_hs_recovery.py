@@ -42,13 +42,12 @@ def test_recover_once(db):
 
 def test_workflow_replay_unavailable(db, monkeypatch, tmp_path):
     import gzip
-    from datetime import date, timedelta
     from test_mapstats import _k27
     from hltv_scraper import hs_recovery as hs
 
     m, _ = _k27(db)
     with db.con, db.con.cursor() as cur:
-        cur.execute("UPDATE match_overview SET date=%s", (date.today()-timedelta(days=1),))
+        cur.execute("UPDATE match_overview SET date=current_date")
         cur.execute("INSERT INTO raw_pages(matchid,url,html_gz) VALUES (%s,%s,%s)",
                     (m.match_id, "https://www.hltv.org/matches/2398978/example",
                      gzip.compress(b'<a data-demo-link="/download/demo/123"></a>')))
@@ -71,3 +70,28 @@ def test_workflow_replay_unavailable(db, monkeypatch, tmp_path):
     assert "2398978" in (tmp_path / "hs-gap.md").read_text()
     assert not (tmp_path / "hs-updated").exists()
     assert db.maps_without_headshots() == 3
+
+
+def test_partial_map_is_reported_and_conflicting_replay_never_overwrites(db):
+    from test_mapstats import _k27
+    m, nuke = _k27(db)
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=current_date")
+        cur.execute("UPDATE match_maps SET mapstatsid=NULL WHERE mapstatsid<>%s", (nuke.mapstats_id,))
+        cur.execute('''SELECT ps.playerid,p.name,ps.k FROM player_stats ps JOIN maps m USING(mapid)
+                       JOIN players p USING(playerid) WHERE m.name='Nuke' AND sideid=0 ORDER BY ps.k DESC''')
+        roster = cur.fetchall()
+        pid, nick, k = roster[0]
+        cur.execute("INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs) VALUES (%s,%s,%s,%s,0)",
+                    (nuke.mapstats_id, m.match_id, pid, k))
+        cur.execute(GAPS)
+        assert len(cur.fetchall()) == 1
+    demo = replay(roster)
+    assert recover(db, m.match_id, [demo], "fixture", dry=False) == 0
+    demo.players[str(pid)].headshots = 0
+    assert recover(db, m.match_id, [demo], "fixture", dry=False) == 1
+    with db.con, db.con.cursor() as cur:
+        cur.execute(GAPS)
+        assert not cur.fetchall()
+        cur.execute("SELECT count(*), min(hs) FROM map_headshots")
+        assert cur.fetchone() == (10, 0)

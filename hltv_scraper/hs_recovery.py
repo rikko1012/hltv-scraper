@@ -19,7 +19,11 @@ FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
 WHERE mo.date >= current_date - 21 AND mo.source='hltv' AND mm.mapstatsid IS NOT NULL
-  AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
+  AND (NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
+       OR EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid
+                  AND ps.sideid=0 AND NOT EXISTS (SELECT FROM map_headshots h
+                      WHERE h.mapstatsid=mm.mapstatsid AND h.playerid=ps.playerid
+                      AND h.matchid=mm.matchid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)))
 """
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
@@ -59,8 +63,7 @@ def recover(db, mid, maps, link, dry=True):
     saved = 0
     with db.con, db.con.cursor() as cur:
         cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
-                       WHERE matchid=%s AND mapstatsid IS NOT NULL AND NOT EXISTS
-                       (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid) FOR SHARE OF mm""", (mid,))
+                       WHERE matchid=%s AND mapstatsid IS NOT NULL FOR SHARE OF mm""", (mid,))
         for number, mapid, sid, name in cur.fetchall():
             cur.execute("""SELECT ps.playerid,p.name,ps.k FROM player_stats ps JOIN players p USING(playerid)
                            WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE OF ps""", (mid, mapid))
@@ -68,9 +71,18 @@ def recover(db, mid, maps, link, dry=True):
             print("HS", mid, number, sid, "verified", len(hits), flush=True)
             if not hits or dry:
                 continue
+            cur.execute("SELECT playerid,k,hs,matchid FROM map_headshots WHERE mapstatsid=%s FOR SHARE", (sid,))
+            prior = cur.fetchall()
+            existing = {(pid, k, hs) for pid, k, hs, _ in prior}
+            if any(match_id != mid for *_, match_id in prior) or existing.difference(hits):
+                print("::warning::Existing results conflict with replay", sid)
+                continue
+            missing = [hit for hit in hits if hit not in existing]
+            if not missing:
+                continue
             execute_values(cur, """INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs)
-                           VALUES %s ON CONFLICT DO NOTHING""", [(sid, mid, *hit) for hit in hits])
-            if cur.rowcount != len(hits):
+                           VALUES %s ON CONFLICT DO NOTHING""", [(sid, mid, *hit) for hit in missing])
+            if cur.rowcount != len(missing):
                 raise RuntimeError("Concurrent scoreboard write, rolling back series")
             saved += 1
             cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
@@ -111,15 +123,20 @@ def main():
         if not dry:
             db.set_state(f"demo-check:{mid}", link or "no demo")
     with db.con, db.con.cursor() as cur:
-        cur.execute(GAPS + " AND mo.date < current_date AND p.lines > 0")
+        cur.execute(GAPS + " AND p.lines > 0")
         gaps = cur.fetchall()
-    print("HS older series still incomplete", len(gaps), "dry run", dry)
+    print("HS series still incomplete", len(gaps), "dry run", dry)
     if gaps:
         print("::warning::Incomplete headshot results. See job summary.")
         with open("hs-gap.md", "w") as f:
             print("Missing headshots on completed matches. Automatic retries continue.", file=f)
             for mid, day, n in sorted(gaps):
                 print(f"* {day} match {mid}, {n} pending headshot offers at last grading", file=f)
+                with db.con, db.con.cursor() as cur:
+                    cur.execute("""SELECT number,url FROM match_maps WHERE matchid=%s ORDER BY number""", (mid,))
+                    for number, url in cur.fetchall():
+                        if url and re.fullmatch(r"/stats/matches/mapstatsid/[0-9]+/[a-zA-Z0-9-]+", url):
+                            print(f"  * [Map {number}](https://www.hltv.org{url})", file=f)
 
 
 if __name__ == "__main__":
