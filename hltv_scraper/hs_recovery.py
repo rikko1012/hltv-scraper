@@ -1,0 +1,105 @@
+"""Fill missing CS2 map scores from first-party replay processing."""
+import gzip
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from psycopg2.extras import execute_values
+
+from . import demos
+from .db import Database
+from .parsers.common import map_key
+
+GAPS = """
+SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
+FROM match_overview mo JOIN match_maps mm USING(matchid)
+LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
+           WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
+WHERE mo.date >= current_date - 21 AND mo.source='hltv' AND mm.mapstatsid IS NOT NULL
+  AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid)
+"""
+DUE = """
+ AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
+                 AND s.updated_at > now()-interval '12 hours')
+ ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 5
+"""
+
+
+def verified(maps, name, expected):
+    matching = [m for m in maps if map_key(m.map) == map_key(name)]
+    if len(matching) != 1 or len(expected) != 10:
+        return []
+    players = matching[0].players
+    if len(players) != 10:
+        return []
+    by_name = {demos._key(p.name): p for p in players.values()}
+    if len(by_name) != 10 or "" in by_name:
+        return []
+    result = []
+    for pid, nick, kills in expected:
+        player = by_name.pop(demos._key(nick), None)
+        if not player or player.kills != kills or not 0 <= player.headshots <= kills:
+            return []
+        result.append((pid, kills, player.headshots))
+    return result if any(row[2] for row in result) else []
+
+
+def recover(db, mid, maps, link, dry=True):
+    with db.con, db.con.cursor() as cur:
+        cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
+                       WHERE matchid=%s AND mapstatsid IS NOT NULL AND NOT EXISTS
+                       (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid) FOR SHARE OF mm""", (mid,))
+        for number, mapid, sid, name in cur.fetchall():
+            cur.execute("""SELECT ps.playerid,p.name,ps.k FROM player_stats ps JOIN players p USING(playerid)
+                           WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE OF ps""", (mid, mapid))
+            hits = verified(maps, name, cur.fetchall())
+            print("HS", mid, number, sid, "verified", len(hits), flush=True)
+            if not hits or dry:
+                continue
+            execute_values(cur, """INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs)
+                           VALUES %s ON CONFLICT DO NOTHING""", [(sid, mid, *hit) for hit in hits])
+            if cur.rowcount != len(hits):
+                raise RuntimeError("Concurrent scoreboard write, rolling back series")
+            cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
+                           ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
+                        (f"demo-import:{sid}", json.dumps(dict(replay=link, matchid=mid, number=number, rows=hits))))
+
+
+def main():
+    dry = os.getenv("HS_WRITE") != "1"
+    db = Database({"dsn": os.environ["HLTV_DB_DSN"]}, waits=())
+    with db.con, db.con.cursor() as cur:
+        cur.execute(GAPS + DUE)
+        due = cur.fetchall()
+    for mid, _, _ in due:
+        with db.con, db.con.cursor() as cur:
+            cur.execute("SELECT url,html_gz FROM raw_pages WHERE matchid=%s", (mid,))
+            page = cur.fetchone()
+        link = demos.demo_link(gzip.decompress(bytes(page[1])).decode(errors="replace")) if page else None
+        if link:
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive = demos.download(link, Path(tmp) / "demo.bin", {}, "PropGrader/1.0", page[0])
+                    maps = [demos.read_demo(path) for path in demos.unpack(archive, Path(tmp) / "maps")]
+                recover(db, mid, maps, link, dry)
+            except demos.BlockedError:
+                print("::warning::Replay download refused. Ending downloads for this scan.")
+                break
+            except demos.DemoError as exc:
+                print("::warning::Replay unavailable", mid, type(exc).__name__)
+        if not dry:
+            db.set_state(f"demo-check:{mid}", link or "no demo")
+    with db.con, db.con.cursor() as cur:
+        cur.execute(GAPS + " AND mo.date < current_date AND p.lines > 0")
+        gaps = cur.fetchall()
+    print("HS older series still incomplete", len(gaps), "dry run", dry)
+    if gaps:
+        with open("hs-gap.md", "w") as f:
+            print("Missing headshots on completed matches. Automatic retries continue.", file=f)
+            for mid, day, n in sorted(gaps):
+                print(f"* {day} match {mid}, {n} pending headshot offers at last grading", file=f)
+
+
+if __name__ == "__main__":
+    main()
