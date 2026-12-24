@@ -361,6 +361,15 @@ class Database:
                     (match.match_id, url, psycopg2.Binary(gzip.compress(compact_html(html).encode("utf-8"))),
                      [match.team1.team_id, match.team2.team_id]),
                 )
+            if source == "cito":
+                # A primary read may have won the race while the fallback was
+                # in flight. Lock queue then match in the same order as HLTV.
+                cur.execute("SELECT matchid FROM scrape_queue WHERE matchid=%s FOR UPDATE", (match.match_id,))
+                cur.execute("INSERT INTO match_overview(matchid,event,date,parser_version,source) "
+                            "VALUES (%s,%s,%s,0,'cito') ON CONFLICT (matchid) DO NOTHING RETURNING matchid",
+                            (match.match_id, match.event, match.date))
+                if not cur.fetchone():
+                    return
             if source == "hltv":
                 cur.execute(
                     "UPDATE scrape_queue SET status = 'done', last_error = NULL, updated_at = now() WHERE matchid = %s",

@@ -189,6 +189,8 @@ if __name__ == "__main__":
     db.init_schema()
     try:
         recover_api(db, GAPS, dry)
+        from .hs_fixtures import recover_missing
+        recover_missing(db, dry)
     finally:
         report(db, dry)
     Path("hs-checked").touch()

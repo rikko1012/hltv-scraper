@@ -231,6 +231,24 @@ ALTER TABLE scrape_queue ADD COLUMN IF NOT EXISTS not_before TIMESTAMPTZ;
 ALTER TABLE match_overview ADD COLUMN IF NOT EXISTS source VARCHAR(16) NOT NULL DEFAULT 'hltv';
 
 -- Small key/value store for scheduler state (e.g. when the fallback source was last used).
+-- One compact row per named HLTV fixture. Unlike upcoming_matches this survives
+-- replacement of the schedule between short-lived watch workers.
+CREATE TABLE IF NOT EXISTS hs_fixtures (
+    matchid     INT PRIMARY KEY,
+    starts      TIMESTAMPTZ NOT NULL,
+    team1       TEXT NOT NULL,
+    team2       TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    event       TEXT NOT NULL,
+    format      TEXT NOT NULL,
+    seen_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    live_at     TIMESTAMPTZ,
+    default_at  TIMESTAMPTZ,
+    checked_at  TIMESTAMPTZ,
+    confirmed   JSONB
+);
+CREATE INDEX IF NOT EXISTS hs_fixtures_starts ON hs_fixtures(starts);
+
 CREATE TABLE IF NOT EXISTS scraper_state (
     key        VARCHAR(64) PRIMARY KEY,
     value      TEXT,

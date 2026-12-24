@@ -121,6 +121,7 @@ def collect_results(
     stop_when_caught_up: bool = True,
     start: date | None = None,
     end: date | None = None,
+    record_defaults=None,
 ) -> list[Result]:
     """Walk the results pages and return new matches between tracked teams.
 
@@ -141,6 +142,8 @@ def collect_results(
         page += 1
         if not results:
             break
+        if record_defaults is not None:
+            record_defaults(results)
         new = [r for r in results if relevant(r, team_names, known_ids) and r.match_id not in todo]
         for r in new:
             todo[r.match_id] = r
@@ -923,7 +926,8 @@ def update(
 
             team_names = {t.name.lower() for t in rankings if t.rank <= top} if top else None
             known = db.known_match_ids() | db.queued_match_ids()
-            found = collect_results(fetcher, team_names, known, max_pages, stop_when_caught_up, start, end)
+            found = collect_results(fetcher, team_names, known, max_pages, stop_when_caught_up, start, end,
+                                    record_defaults=lambda rows: _remember(db, rows, results=True))
             log.info("queued %d new matches", db.enqueue(found))
     except Exception:
         if failsafe is None or not failsafe.listings(top, db.known_match_ids() | db.queued_match_ids()):
@@ -964,9 +968,21 @@ def refresh_events(db, fetcher: Fetcher) -> int:
     return len(events)
 
 
+def _remember(db, rows, results=False):
+    """A ledger failure must never prevent the normal scan from publishing."""
+    if not hasattr(db, "con"):
+        return
+    try:
+        from .hs_fixtures import remember, mark_defaults
+        (mark_defaults if results else remember)(db, rows)
+    except Exception:
+        log.exception("Could not retain HLTV fixture identities for headshot reconciliation")
+
+
 def refresh_upcoming(db, fetcher: Fetcher) -> list[UpcomingMatch]:
     matches = scrape_upcoming(fetcher)
     db.save_upcoming(matches)
+    _remember(db, matches)
     log.info("upcoming: %d matches, %d live", len(matches), sum(m.live for m in matches))
     return matches
 
@@ -1112,7 +1128,8 @@ def watch(
                                 log.info("%d live matches just finished", db.enqueue(just_finished))
                             found = collect_results(fetcher, team_names,
                                                     known | {r.match_id for r in just_finished},
-                                                    max_pages=CATCH_UP_PAGES)
+                                                    max_pages=CATCH_UP_PAGES,
+                                                    record_defaults=lambda rows: _remember(db, rows, results=True))
                             if found:
                                 log.info("queued %d new results", db.enqueue(found))
                         except Exception as e:
@@ -1133,6 +1150,14 @@ def watch(
                 else:  # partial: logged; the stale_* health checks alert if it keeps happening
                     log.warning("HLTV %s failed this cycle; will retry next cycle", "/".join(broken))
 
+            if "schedule" not in broken and "results" not in broken and hasattr(db, "con"):
+                try:
+                    from .hs_fixtures import resume_live
+                    resumed = resume_live(db)
+                    if resumed:
+                        log.info("queued %d previously live HLTV fixtures from earlier scans", resumed)
+                except Exception:
+                    log.exception("Could not resume previously live matches")
             report = scrape_queue(db, fetcher_factory, workers, max_attempts=max_attempts,
                                   wait_minutes=wait_minutes, failsafe=failsafe, limit=SCAN_QUEUE_LIMIT)
             scrape_extras(db, fetcher_factory)
