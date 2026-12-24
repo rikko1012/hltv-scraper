@@ -401,3 +401,41 @@ def test_full_walkover_only_at_confirmed_time():
                   start=f"2026-12-17 06:0{i}",seen="2026-12-16 20:00") for i in range(2)]
     g=grade(pd.DataFrame(lines),STATS,now=datetime(2026,12,24,tzinfo=timezone.utc),tz=NY)
     assert set(g.status)=={"void","no_match"} and g.actual.isna().all()
+
+
+def test_sponsor_spelling_only_with_exact_id_complete_map_and_one_match():
+    history,data = _both_sides("G2 Ares", "BET-M 33", "G2 Ares", "33")
+    data["teamid"] = data.team.map({"G2 Ares": 12889, "33": 13297})
+    one = history.iloc[:1]
+    def result(s):
+        return grade(one, s, now=NOW, tz=NY).iloc[0]
+    assert result(data).actual == 14
+    assert result(data[data.playerid != 10]).status == "no_match"
+    assert result(data.assign(teamid=500)).status == "no_match"
+    assert result(data.assign(date=date(2026,10,4))).status == "no_match"
+    assert result(pd.concat([data,data.assign(matchid=102)],ignore_index=True)).status == "no_match"
+    one = one.assign(player="Replacement")
+    assert result(data).status == "no_match"
+
+
+def test_young27_substitute_requires_both_rosters():
+    history,data = _both_sides("Young27", "WW Team", "Y27", "WW")
+    data["teamid"] = data.team.map({"Y27": 14025, "WW": 12967})
+    history.loc[0,"player"]="subbed"
+    def first(h):
+        return grade(h,data,now=NOW,tz=NY).set_index("line_id").loc["1"]
+    assert first(history).status == "void"
+    assert first(history.iloc[:-1]).status == "no_match"
+
+
+def test_verified_player_name_needs_both_ids_and_exact_club():
+    h,s = _both_sides("Nuclear TigeRES", "WW", "Nuclear TigeRES", "WW")
+    s["teamid"] = s.team.map({"Nuclear TigeRES":13027, "WW":12967})
+    s.loc[s.playerid==1, ["player","playerid"]] = ["ayuki",25807]
+    h = h.iloc[:1].assign(player="ayukiii")
+    def first(lines,stats):
+        return grade(lines,stats,now=NOW,tz=NY).iloc[0]
+    row = first(h,s)
+    assert row.status == "graded" and row.actual == 14 and "player ID" in row.note
+    assert first(h,s.assign(playerid=9988)).status != "graded"
+    assert first(h,s.assign(teamid=4999)).status != "graded"
