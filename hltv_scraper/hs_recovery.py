@@ -11,25 +11,17 @@ from psycopg2.extras import execute_values
 
 from . import demos, hs_receipts
 from .db import Database
+from .hs_coverage import INCOMPLETE
 from .parsers.common import map_key
 
-GAPS = """
+GAPS = f"""
 SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
 FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
 WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source IN ('hltv','cito')
   AND (mm.mapstatsid IS NOT NULL OR mo.source='cito' OR p.lines > 0)
-  AND ((NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid AND h.matchid=mm.matchid)
-        AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid))
-       OR EXISTS (SELECT FROM player_stats ps WHERE ps.matchid=mm.matchid AND ps.mapid=mm.mapid
-                  AND ps.sideid=0 AND NOT EXISTS (SELECT FROM map_headshots h
-                      WHERE h.mapstatsid=mm.mapstatsid AND h.playerid=ps.playerid
-                      AND h.matchid=mm.matchid AND h.k=ps.k AND h.hs BETWEEN 0 AND ps.k)
-                  AND NOT EXISTS (SELECT FROM feed_map_hs f WHERE f.matchid=mm.matchid AND f.number=mm.number
-                      AND f.mapid=mm.mapid AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
-                      AND NOT EXISTS (SELECT FROM map_headshots h WHERE h.mapstatsid=mm.mapstatsid
-                          AND h.matchid=mm.matchid AND h.playerid=ps.playerid))))
+  AND {INCOMPLETE}
 """
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid

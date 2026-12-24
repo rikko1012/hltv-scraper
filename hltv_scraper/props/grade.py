@@ -150,7 +150,9 @@ def map_numbers(maps: str) -> list[int]:
 STATS_SQL = """
 SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
        o.name AS opponent, o.teamid AS opponentid,
-       ps.k AS k_page, h.k AS k_stats, coalesce(h.hs,f.hs) AS hs
+       ps.k AS k_page, CASE WHEN h.k=ps.k THEN h.k END AS k_stats,
+       CASE WHEN h.playerid IS NULL THEN f.hs
+            WHEN h.k=ps.k AND h.hs BETWEEN 0 AND ps.k THEN h.hs END AS hs
 FROM match_overview mo
 JOIN match_maps mm ON mm.matchid = mo.matchid
 JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.sideid = 0

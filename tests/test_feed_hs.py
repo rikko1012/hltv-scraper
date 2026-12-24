@@ -242,6 +242,14 @@ def test_recovery_after_incomplete_match(db, tmp_path, monkeypatch):
         cur.execute("INSERT INTO map_headshots VALUES (100,%s,24045,7,4)", (m.match_id,))
         cur.execute("SELECT hs_1_2 FROM player_series WHERE playerid=24045")
         assert cur.fetchone() == (16,)
+        cur.execute("UPDATE map_headshots SET k=8 WHERE mapstatsid=100")
+        cur.execute("SELECT hs_1_2 FROM player_series WHERE playerid=24045")
+        assert cur.fetchone() == (None,)
+        cur.execute(history.SQL, {"keys":["h0nest"],"since":m.date})
+        assert {r[-1] for r in cur.fetchall()} == {None,12}
+        cur.execute(grade.STATS_SQL, {"start":m.date,"end":m.date})
+        assert {r[-1] for r in cur.fetchall() if r[3]==24045} == {None,12}
+        cur.execute("UPDATE map_headshots SET k=7 WHERE mapstatsid=100")
         cur.execute("UPDATE player_stats SET k=k+1 WHERE k=20 AND playerid=24045")
         cur.execute("SELECT hs_1_2 FROM player_series WHERE playerid=24045")
         assert cur.fetchone() == (None,)

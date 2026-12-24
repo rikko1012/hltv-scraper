@@ -24,6 +24,36 @@ def test_exact_scoreboard():
         assert not verified([m], "Nuke", roster)
 
 
+def test_coverage_excludes_retired_ids_and_partial_or_disputed_maps(db):
+    from test_mapstats import _k27
+    from hltv_scraper.mcp_server import MISSING_SQL
+    from hltv_scraper.validate import health_check
+    m, nuke = _k27(db)
+    sid = nuke.mapstats_id
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+        c.execute("""INSERT INTO map_headshots(mapstatsid,matchid,playerid,k,hs)
+                     SELECT %s,matchid,playerid,k,k/2 FROM match_maps JOIN player_stats USING(matchid,mapid)
+                     WHERE sideid=0 AND mapstatsid=%s""", (9001, sid))
+        c.execute("""INSERT INTO map_headshots SELECT %s,matchid,playerid,k,hs FROM map_headshots
+                     WHERE mapstatsid=9001 ORDER BY playerid LIMIT 9""", (sid,))
+    db.set_state("refused:overview", '{"refused":1}')
+    assert db.mapstats_coverage()["maps_with_headshots"] == 0
+    assert db.headshot_coverage()["maps_with_headshots"] == 0
+    assert db.maps_without_headshots() == len(db.headshots_todo()) == 3
+    assert len(db.frame(MISSING_SQL, {"days": 1})) == 3
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO map_headshots SELECT %s,matchid,playerid,k,hs FROM map_headshots
+                     WHERE mapstatsid=9001 ORDER BY playerid DESC LIMIT 1""", (sid,))
+    assert db.maps_without_headshots() == len(db.headshots_todo()) == 2
+    assert db.mapstats_coverage()["maps_with_headshots"] == 1
+    counts = {r["check"]: r["count"] for r in health_check(db)}
+    assert counts["mapstats_refused"] == 2 and counts["overview_unread"] == 3
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE map_headshots SET k=k+1 WHERE mapstatsid=%s", (sid,))
+    assert db.maps_without_headshots() == len(db.frame(MISSING_SQL, {"days": 1})) == 3
+
+
 def test_recover_once(db):
     from test_mapstats import _k27
     m, nuke = _k27(db)

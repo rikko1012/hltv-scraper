@@ -19,6 +19,7 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
+from .hs_coverage import COMPLETE_MAPS, MISSING_COUNT
 from .models import Event, FantasyPick, MapChances, Match, RankedTeam, Result, UpcomingMatch
 from .parsers.common import canonical_map_name, map_key
 
@@ -496,7 +497,7 @@ class Database:
                 f"""SELECT mm.matchid, mm.mapstatsid, mm.url, mm.mapid
                    FROM match_maps mm
                    JOIN match_overview mo USING (matchid)
-                   LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid
+                   LEFT JOIN ({COMPLETE_MAPS}) h USING (matchid, number, mapstatsid)
                    LEFT JOIN mapstats_page_status st ON st.mapstatsid = mm.mapstatsid AND st.kind = 'overview'
                    WHERE mm.mapstatsid IS NOT NULL AND mm.url IS NOT NULL AND h.mapstatsid IS NULL
                      AND (%s::int IS NULL OR mo.date >= current_date - %s::int)
@@ -515,7 +516,7 @@ class Database:
         """How complete the headshot data is, over every stored match."""
         with self.con.cursor() as cur:
             cur.execute(
-                """SELECT count(DISTINCT mo.matchid),
+                f"""SELECT count(DISTINCT mo.matchid),
                           count(DISTINCT mo.matchid) FILTER (WHERE mm.matchid IS NULL),
                           count(mm.mapstatsid),
                           count(h.mapstatsid),
@@ -523,7 +524,7 @@ class Database:
                           count(*) FILTER (WHERE mm.matchid IS NOT NULL AND mm.mapstatsid IS NULL)
                    FROM match_overview mo
                    LEFT JOIN match_maps mm USING (matchid)
-                   LEFT JOIN (SELECT DISTINCT mapstatsid FROM map_headshots) h ON h.mapstatsid = mm.mapstatsid
+                   LEFT JOIN ({COMPLETE_MAPS}) h USING (matchid, number, mapstatsid)
                    LEFT JOIN mapstats_page_status st ON st.mapstatsid = mm.mapstatsid AND st.kind = 'overview'"""
             )
             row = cur.fetchone()
@@ -736,10 +737,9 @@ class Database:
             return cur.rowcount
 
     def maps_without_headshots(self) -> int:
-        """Played maps with a map-stats page of which no headshot count is stored."""
+        """Played maps with a stats ID and at least one missing or inconsistent count."""
         with self.con.cursor() as cur:
-            cur.execute("SELECT count(*) FROM match_maps mm WHERE mm.mapstatsid IS NOT NULL AND NOT EXISTS "
-                        "(SELECT 1 FROM map_headshots h WHERE h.mapstatsid = mm.mapstatsid)")
+            cur.execute(f"SELECT {MISSING_COUNT}")
             n = cur.fetchone()[0]
         self.con.commit()
         return n
@@ -766,11 +766,14 @@ class Database:
         """How complete the map-stats data is: maps, maps with each page kind, failing pages."""
         with self.con.cursor() as cur:
             cur.execute(
-                """SELECT (SELECT count(*) FROM match_maps WHERE mapstatsid IS NOT NULL),
-                          (SELECT count(*) FROM mapstats_pages WHERE kind = 'overview'),
-                          (SELECT count(*) FROM mapstats_pages WHERE kind = 'economy'),
-                          (SELECT count(DISTINCT mapstatsid) FROM map_headshots),
-                          (SELECT count(DISTINCT mapstatsid) FROM map_rounds),
+                f"""SELECT (SELECT count(*) FROM match_maps WHERE mapstatsid IS NOT NULL),
+                          (SELECT count(*) FROM mapstats_pages JOIN match_maps USING (matchid,mapstatsid)
+                              WHERE kind = 'overview'),
+                          (SELECT count(*) FROM mapstats_pages JOIN match_maps USING (matchid,mapstatsid)
+                              WHERE kind = 'economy'),
+                          (SELECT count(*) FROM ({COMPLETE_MAPS}) h),
+                          (SELECT count(*) FROM match_maps mm WHERE EXISTS (
+                             SELECT FROM map_rounds r WHERE r.matchid=mm.matchid AND r.mapstatsid=mm.mapstatsid)),
                           (SELECT count(*) FROM mapstats_page_status WHERE attempts > 0),
                           (SELECT count(*) FROM match_maps WHERE start_ct IS NOT NULL),
                           (SELECT count(DISTINCT matchid) FROM map_vetoes)"""
