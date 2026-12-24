@@ -1,20 +1,41 @@
-import time,os
-from collections import Counter
-from hltv_scraper.sources.cito import CitoClient, CitoError
-client=CitoClient.from_env(reserve=200)
-ids=[2400837,2401021,2400969,2400961,2401230,2401112,2401418,2401425,2399934,2399932]
-try:
- d=client.get('/cs2/matches',ids=','.join(f'cs2-match-{x}' for x in ids),expand='full')
- print('CHECK batch',len(d),client.monthly_remaining,flush=True)
- for x in d:
-    result=[(a.get('mapNumber'),a.get('mapName'),a.get('resultType'),a.get('forfeitStage'),a.get('roundsPlayed'),len(a.get('playerStats') or []),sum(type(st.get('headshots'))==int for st in a.get('playerStats') or [])) for a in x.get('maps',[])]
-    print('VERIFY',x.get('id'),x.get('status'),x.get('startsAt'),x.get('team1Name'),x.get('team2Name'),x.get('isForfeit'),x.get('resultType'),x.get('forfeitedMaps'),result,flush=True)
-except CitoError as ex:
- print("CHECK batch unavailable",str(ex)[:135])
-time.sleep(6.4)
-d=client.get('/cs2/matches',**{'from':'2026-12-03','to':'2026-12-05','limit':200})
-print('CHECK date',len(d),Counter(x.get("resultType") for x in d),flush=True)
-for x in d:
- if x.get('isForfeit') or x['id'] in (f'cs2-match-{mid}' for mid in ids):
-    print('VERIFY window',x['id'],x.get('status'),x.get('startsAt'),x.get('team1Name'),x.get('team2Name'),x.get('resultType'),[(m.get('mapNumber'),m.get('resultType'),m.get("forfeitStage"),m.get("roundsPlayed")) for m in x.get("maps",[])],flush=True)
-print('REMAINING',client.monthly_remaining)
+from datetime import date,datetime,timedelta,timezone
+import time,os,psycopg2
+from hltv_scraper.props.grade import team_key,same_team
+from hltv_scraper.sources.cito import CitoClient,CitoError
+from collections import defaultdict,Counter
+c=psycopg2.connect(os.environ['DSN'])
+c.set_session(readonly=True,autocommit=True)
+cur=c.cursor()
+cur.execute("""select start_time,team,opponent,market,count(*) from prop_grades
+where status='no_match' and start_time>=current_date-85 group by 1,2,3,4""")
+offers=defaultdict(Counter)
+for start,team,opp,market,n in cur.fetchall():
+    offers[(start,*sorted((team_key(team),team_key(opp))))][market]+=n
+dates=sorted({r[0].date() for r in offers})
+client=CitoClient.from_env(reserve=220)
+out=[]
+n=0
+while dates:
+    day=dates[0]
+    end=max(r for r in dates if r<=day+timedelta(days=2))
+    dates=[r for r in dates if r>end]
+    for page in [1,2]:
+        if n:time.sleep(6.5)
+        n+=1
+        d=client.get('/cs2/matches',date_start=day.isoformat(),date_end=end.isoformat(),limit=200,page=page)
+        print('CHECK',day,end,page,len(d),client.monthly_remaining,flush=True)
+        out.extend(d)
+        if len(d)<200:break
+    if n>=24:break
+ct=Counter()
+for (dt,a,b),count in sorted(offers.items(),reverse=True):
+    hits=[]
+    for x in out:
+        start=datetime.fromisoformat(x['startsAt'].replace('Z','+00:00'))
+        if abs(start-dt)>timedelta(hours=30):continue
+        s,t=x['team1Name'],x['team2Name']
+        if (same_team(a,s) and same_team(b,t)) or (same_team(b,s) and same_team(a,t)):
+            hits.append((x['id'],str(start)[5:16],s,t,x.get('resultType'),x.get('isForfeit'),[(m.get('resultType'),m.get('forfeitStage'),m.get('roundsPlayed')) for m in x.get('maps') or [] if m.get('resultType')!='not_played']))
+    print('SAMPLE',str(dt)[5:16],a,b,count['headshots'],count['kills'],hits,flush=True)
+    ct[hits[0][4] if len(hits)==1 else str(len(hits))]+=count['headshots']
+print("VERIFY",ct,len(out),n,client.monthly_remaining,flush=True)
