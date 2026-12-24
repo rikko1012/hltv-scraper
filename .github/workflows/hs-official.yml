@@ -1,0 +1,24 @@
+name: Restore official map results
+on:
+  push:
+    branches: [codex/hs-official-repair]
+permissions:
+  contents: read
+  actions: write
+concurrency: hs-recovery
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install .
+      - run: python official_hs.py
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+      - name: Regrade closing offers
+        run: gh workflow run props.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
