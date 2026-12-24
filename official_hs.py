@@ -54,6 +54,13 @@ def main():
             if c.fetchall()!=rows:
                 raise ValueError("readback mismatch")
             print("VERIFIED",sid,mid,"added",10-len(old),flush=True)
+    with db.con,db.con.cursor() as cur:
+        cur.execute("""SELECT count(*),count(h.hs),count(*) FILTER (WHERE ps.k IS DISTINCT FROM h.k)
+                       FROM match_overview mo JOIN match_maps mm USING(matchid)
+                       JOIN player_stats ps ON ps.matchid=mo.matchid AND ps.mapid=mm.mapid AND ps.sideid=0
+                       LEFT JOIN map_headshots h ON mm.mapstatsid=h.mapstatsid AND h.playerid=ps.playerid
+                       WHERE mo.date BETWEEN '2026-12-21' AND '2026-12-24'""")
+        print("AUDIT eligible,stored,kill mismatches",cur.fetchone())
     if failed:
         raise SystemExit(str(failed))
 
