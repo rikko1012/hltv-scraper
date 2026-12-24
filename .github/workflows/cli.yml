@@ -47,6 +47,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}  # Camoufox's release lookup is rate-limited without it
         run: pip install -q "camoufox[geoip]" -c .github/reader-constraints.txt && python -m camoufox fetch
+      - name: Demo reader (for demo-headshots)
+        continue-on-error: true
+        run: |
+          pip install -q demoparser2
+          command -v unrar >/dev/null || sudo apt-get install -y -qq unrar >/dev/null 2>&1 || sudo apt-get install -y -qq p7zip-full p7zip-rar >/dev/null 2>&1 || true
+          for t in unrar 7z 7zz unar bsdtar; do command -v $t || true; done
       - name: Wait for FlareSolverr
         run: for i in $(seq 1 30); do curl -sf http://localhost:8191/ && exit 0; sleep 2; done; exit 1
       - name: Props data (for map-history, grade)

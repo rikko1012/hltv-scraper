@@ -1,0 +1,238 @@
+"""Headshot kills per player and map from a match's demo (the GOTV recording HLTV links on the
+match page), for when the map-stats pages cannot be read.
+
+Since 2026-12-21 HLTV answers its map-stats pages - the only pages that show headshot counts -
+with a check the scans do not pass, while match pages still open. A match page links the demo
+of the series ("Demo download", ``data-demo-link="/download/demo/<id>"``): one archive with a
+``.dem`` file per map, in which every kill is recorded with its headshot flag. The demo is
+downloaded with the session the match page was just read with (same browser check, nothing
+added), unpacked, and each map's kills are counted per player.
+
+A map's headshots are only stored when its kills agree with the match page for all ten players
+(the same guard as for the map-stats pages), so a wrong demo, a restarted map or a parsing
+slip never reaches the database.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .browser import BlockedError
+from .parsers.common import canonical_map_name
+
+log = logging.getLogger(__name__)
+
+BASE = "https://www.hltv.org"
+MAX_BYTES = 2_500_000_000   # a series' archive is a few hundred MB; never fill the disk
+CHUNK = 1 << 20
+_DEMO_LINK = re.compile(r'data-demo-link="(/download/demo/\d+)"')
+_ARCHIVE_MAGIC = {b"Rar!": ".rar", b"PK\x03\x04": ".zip", b"7z\xbc\xaf": ".7z"}
+
+
+class DemoError(RuntimeError):
+    """The demo could not be downloaded, unpacked or read."""
+
+
+def demo_link(html: str) -> str | None:
+    """The match page's demo download URL, None when the match has no demo."""
+    m = _DEMO_LINK.search(html)
+    return BASE + m.group(1) if m else None
+
+
+@dataclass
+class DemoPlayer:
+    name: str
+    steam_id: str
+    kills: int = 0
+    headshots: int = 0
+
+
+@dataclass
+class DemoMap:
+    """One map of a demo: enemy kills and headshot kills per player (by Steam id)."""
+
+    file: str
+    map: str                                     # canonical map name ("Dust 2")
+    players: dict[str, DemoPlayer] = field(default_factory=dict)
+
+
+# -- download -----------------------------------------------------------------------------
+
+def flaresolverr_page(fetcher, url: str) -> tuple[str, dict[str, str], str]:
+    """Load ``url`` through the fetcher's FlareSolverr session: (html, cookies, user agent).
+    The cookies are what the browser holds for hltv.org after the page opened."""
+    solution = fetcher._call({"cmd": "request.get", "url": url, "session": fetcher._session,
+                              "maxTimeout": int(min(fetcher.options.timeout, fetcher.options.solve_timeout) * 1000)})["solution"]
+    html = solution.get("response", "")
+    if solution.get("status", 200) >= 400:
+        raise BlockedError(f"HTTP {solution.get('status')} for {url}")
+    cookies = {c["name"]: c["value"] for c in solution.get("cookies") or []}
+    return html, cookies, solution.get("userAgent") or ""
+
+
+def download(url: str, target: Path, cookies: dict[str, str], user_agent: str, referer: str,
+             max_bytes: int = MAX_BYTES, opener=urllib.request.urlopen) -> Path:
+    """Stream the demo archive to ``target`` (the suffix follows the archive type)."""
+    request = urllib.request.Request(url, headers={
+        "User-Agent": user_agent, "Referer": referer, "Accept": "*/*",
+        "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
+    })
+    try:
+        response = opener(request, timeout=120)
+    except urllib.error.HTTPError as e:
+        why = e.headers.get("cf-mitigated") or ""
+        raise (BlockedError if e.code in (403, 429, 503) else DemoError)(
+            f"demo download: HTTP {e.code}{' (' + why + ')' if why else ''} for {url}") from None
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise DemoError(f"demo download failed: {e}") from None
+    with response:
+        kind = response.headers.get("Content-Type", "")
+        size = 0
+        head = b""
+        with open(target, "wb") as out:
+            while True:
+                block = response.read(CHUNK)
+                if not block:
+                    break
+                if not head:
+                    head = block[:8]
+                size += len(block)
+                if size > max_bytes:
+                    raise DemoError(f"demo archive larger than {max_bytes} bytes - not downloaded")
+                out.write(block)
+    suffix = next((s for magic, s in _ARCHIVE_MAGIC.items() if head.startswith(magic)), None)
+    if suffix is None:
+        if kind.startswith("text/html") or head.lstrip().startswith(b"<"):
+            raise BlockedError(f"demo download answered with a page, not an archive ({kind}) for {url}")
+        if head.startswith(b"PBDEMS2"):
+            suffix = ".dem"
+        else:
+            raise DemoError(f"demo download is not an archive (starts with {head!r}, {kind})")
+    final = target.with_suffix(suffix)
+    target.rename(final)
+    log.info("demo: %.0f MB downloaded from %s", size / 1e6, response.url if hasattr(response, "url") else url)
+    return final
+
+
+# -- unpack -------------------------------------------------------------------------------
+
+def unpack(archive: Path, into: Path) -> list[Path]:
+    """The ``.dem`` files of the archive, in name order (m1, m2, m3)."""
+    into.mkdir(parents=True, exist_ok=True)
+    if archive.suffix == ".dem":
+        return [archive]
+    commands = [["unrar", "x", "-o+", "-inul", str(archive), str(into) + "/"],
+                ["7z", "x", "-y", f"-o{into}", str(archive)],
+                ["7zz", "x", "-y", f"-o{into}", str(archive)],
+                ["unar", "-f", "-o", str(into), str(archive)],
+                ["bsdtar", "-xf", str(archive), "-C", str(into)]]
+    errors = []
+    for cmd in commands:
+        if shutil.which(cmd[0]) is None:
+            continue
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        demos = sorted(into.rglob("*.dem"))
+        if demos:
+            return demos
+        errors.append(f"{cmd[0]}: exit {done.returncode} {(done.stderr or done.stdout).strip()[-200:]}")
+    raise DemoError("could not unpack the demo archive (" + ("; ".join(errors) or "no unrar / 7z / unar / bsdtar") + ")")
+
+
+# -- read ---------------------------------------------------------------------------------
+
+def read_demo(path: Path) -> DemoMap:
+    """Kills and headshot kills per player of one map, counted from the match's start: warm-up
+    and a knife round before the match begins are left out, and so are suicides, team kills and
+    deaths without an attacker (the bomb, falls)."""
+    from demoparser2 import DemoParser   # optional dependency: only needed where demos are read
+
+    parser = DemoParser(str(path))
+    header = parser.parse_header()
+    name = canonical_map_name(str(header.get("map_name", "")).removeprefix("de_").replace("_", " ").title())
+    deaths = parser.parse_event("player_death", player=["team_num"], other=["is_warmup_period"])
+    start = 0
+    for event in ("round_announce_match_start", "begin_new_match"):
+        try:
+            begun = parser.parse_event(event)
+        except Exception:
+            continue
+        if len(begun):
+            start = max(start, int(begun["tick"].max()))
+    result = DemoMap(path.name, name)
+    for row in deaths.to_dict("records"):
+        if row.get("is_warmup_period") or int(row.get("tick") or 0) < start:
+            continue
+        attacker, victim = row.get("attacker_steamid"), row.get("user_steamid")
+        if not attacker or attacker == victim:
+            continue
+        if row.get("attacker_team_num") is not None and row.get("attacker_team_num") == row.get("user_team_num"):
+            continue
+        player = result.players.setdefault(str(attacker), DemoPlayer(str(row.get("attacker_name") or ""), str(attacker)))
+        player.kills += 1
+        player.headshots += bool(row.get("headshot"))
+    return result
+
+
+# -- match the demo's players with HLTV's ---------------------------------------------------
+
+def _key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def assign(demo: DemoMap, kills: dict[int, int], nicknames: dict[int, str]) -> dict[int, tuple[int, int]] | None:
+    """{HLTV player id: (kills, headshots)} when every HLTV player of the map is found in the
+    demo with exactly the kills of the match page; None otherwise (nothing is stored then).
+
+    A player is found by nickname (ignoring case, spaces and signs; a team tag around the name
+    is fine) and, failing that, by a kill count no other open player shares."""
+    if not kills or len(demo.players) < len(kills):
+        return None
+    left = dict(demo.players)
+    found: dict[int, DemoPlayer] = {}
+    for pid in kills:
+        nick = _key(nicknames.get(pid, ""))
+        if not nick:
+            continue
+        hits = [sid for sid, p in left.items() if _key(p.name) == nick] or \
+               [sid for sid, p in left.items() if len(nick) >= 3 and nick in _key(p.name)]
+        if len(hits) == 1:
+            found[pid] = left.pop(hits[0])
+    for pid, k in kills.items():
+        if pid in found:
+            continue
+        hits = [sid for sid, p in left.items() if p.kills == k]
+        same = [other for other, ok in kills.items() if other not in found and ok == k]
+        if len(hits) == 1 and len(same) == 1:
+            found[pid] = left.pop(hits[0])
+    if len(found) != len(kills) or any(found[pid].kills != k for pid, k in kills.items()):
+        return None
+    return {pid: (p.kills, p.headshots) for pid, p in found.items()}
+
+
+def fetch_demo_maps(fetcher, match_url: str, workdir: Path | None = None) -> tuple[str, list[DemoMap]]:
+    """Load the match page, download and read its demo: (match page html, one DemoMap per map).
+    Needs the FlareSolverr backend (its session's cookies carry the download)."""
+    if not hasattr(fetcher, "_call"):
+        raise DemoError("demos are downloaded through the flaresolverr backend (--browser flaresolverr)")
+    html, cookies, agent = flaresolverr_page(fetcher, match_url)
+    link = demo_link(html)
+    if link is None:
+        raise DemoError(f"no demo on {match_url}")
+    with tempfile.TemporaryDirectory(dir=workdir) as tmp:
+        archive = download(link, Path(tmp) / "demo.bin", cookies, agent, match_url)
+        maps = [read_demo(dem) for dem in unpack(archive, Path(tmp) / "x")]
+    return html, maps
+
+
+def describe(maps: list[DemoMap]) -> str:
+    return json.dumps([{"file": m.file, "map": m.map,
+                        "players": {p.name: [p.kills, p.headshots] for p in m.players.values()}} for m in maps])

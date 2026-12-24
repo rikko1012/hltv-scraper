@@ -183,6 +183,37 @@ def cmd_fetch(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_demo_headshots(args) -> int:
+    """Headshots per player and map counted from a match's demo, next to the match page's kills
+    (no database): shows whether a match's demo can stand in for its map-stats pages."""
+    from . import demos
+    from .parsers import parse_match
+
+    status = 0
+    with _fetcher_factory(args)() as fetcher:
+        for url in args.urls:
+            try:
+                html, maps = demos.fetch_demo_maps(fetcher, url)
+            except Exception as e:
+                log.error("%s: %s: %s", url, type(e).__name__, e)
+                status = 1
+                continue
+            match = parse_match(html, pipeline.parse_match_id(url))
+            print(f"# {url}")
+            for demo in maps:
+                kills = {s.player_id: s.k for s in match.player_stats
+                         if s.map == demo.map and s.side == "total" and s.k is not None}
+                found = demos.assign(demo, kills, match.players)
+                print(f"## {demo.file}: {demo.map} - {'kills agree for all ' + str(len(kills)) + ' players' if found else 'NOT matched'}")
+                print("demo:", sorted(((p.name, p.kills, p.headshots) for p in demo.players.values()), key=lambda r: -r[1]))
+                print("hltv:", sorted(((match.players.get(pid, pid), k) for pid, k in kills.items()), key=lambda r: -r[1]))
+                if found:
+                    print("headshots:", {match.players.get(pid, pid): hs for pid, (_, hs) in found.items()})
+                else:
+                    status = 1
+    return status
+
+
 def cmd_mapstats(args) -> int:
     """Map-stats pages for stored matches (every scan does some; this catches up a backlog)."""
     kinds = ["overview", "economy"] if args.kind == "all" else [args.kind]
@@ -794,6 +825,11 @@ def build_parser() -> argparse.ArgumentParser:
     _browser_args(p)
     _db_args(p)
     p.set_defaults(func=cmd_map_chances)
+
+    p = sub.add_parser("demo-headshots", help="headshots per map counted from a match's demo, checked against the match page")
+    p.add_argument("urls", nargs="+", metavar="URL")
+    _browser_args(p)
+    p.set_defaults(func=cmd_demo_headshots)
 
     p = sub.add_parser("match", help="scrape one or more match pages")
     p.add_argument("urls", nargs="+", metavar="URL")
