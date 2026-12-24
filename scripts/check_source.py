@@ -9,26 +9,61 @@ def run(name,sql):
     cur.execute(sql)
     print("VERIFY", name, round(time.monotonic()-t,3),cur.fetchall(),flush=True)
 
-run("next","""select matchid,time AT TIME ZONE 'utc',team1,team2,format,url from upcoming_matches order by time limit 3""")
-run("opening","""select start_time AT TIME ZONE 'utc',team,opponent,count(*) from prop_grades where market='headshots' and status='pending' and start_time<now()+interval '11 hours' group by 1,2,3 order by 1""")
-run("lookup","""select mo.matchid,mo.date,mm.number,s.teamid,t.name,string_agg(p.name,',' order by p.name)
- from match_overview mo join match_maps mm using(matchid) join player_stats s on s.matchid=mo.matchid and s.mapid=mm.mapid and s.sideid=0
- join players p on p.playerid=s.playerid join teams t on t.teamid=s.teamid where mo.matchid in (2400360,2401124,2400469,2399934)
- group by 1,2,3,4,5 order by 1,3,4""")
-run("check-old","""select matchid,event,date from match_overview where matchid in (2399178,2399177,2399183,2399188,2398405,2398408,2399569,2399577,2399331,2399911,2399115,2399889,2400173,2400289,2400125,2400129,2400291,2400439,2400387,2400333,2400104,2400337,2400341,2400247,2400342,2400111,2400469,2400428,2400259,2400634,2400641)""")
-run("stored-pairs","""select distinct mo.date,mo.matchid,t.name,o.name from match_overview mo join matches s using(matchid)
- join teams t using(teamid) join matches r on r.matchid=s.matchid and s.mapid=r.mapid and r.teamid<>s.teamid join teams o on o.teamid=r.teamid
- where s.mapid=0 and (mo.date='2026-10-12' and t.teamid=8947 or mo.date='2026-10-30' and t.name='BASEMENT BOYS'
- or mo.date='2026-11-14' and t.name in ('ex-Zero Tenacity','WW') or mo.date='2026-10-23' and t.name in ('Isurus','Hacha'))""")
-run("fixture-queues","""select matchid,status,attempts,format from scrape_queue where matchid in (2400469,2399183,2400289,2400291,2398405,2401259)""")
-run("budget","""select key,value from scraper_state where key='hs-api-budget:2026-12'""")
-run("stats","""select count(*),count(*) filter(where source='cito') from match_overview""")
+from datetime import datetime, timezone
+from hltv_scraper.db import Database
+from hltv_scraper import hs_fixtures as h
+from hltv_scraper.models import UpcomingMatch,Result
 from hltv_scraper.sources.cito import CitoClient
+from hltv_scraper.hs_recovery import GAPS
+from psycopg2.extras import execute_values
+import os,re,gzip
+cur.execute("""SELECT matchid,time,team1,team2,event,format,stars,live,url,title FROM upcoming_matches""")
+up=[UpcomingMatch(*row) for row in cur.fetchall()]
+test=Database({"dsn":"host=127.0.0.1 port=5432 dbname=trial user=postgres password=postgres"},waits=())
+test.init_schema()
+h.remember(test,up)
+with test.con,test.con.cursor() as t:
+    t.execute("SELECT matchid,starts,team1,team2 FROM hs_fixtures WHERE matchid=2401259")
+    mid,at,a,b=t.fetchone()
+    cur.execute("SELECT book,team,opponent FROM prop_grades WHERE market='headshots' AND start_time=%s", (at,))
+    import collections
+    print("VERIFY next",mid,at,collections.Counter(x for x,y,z in cur.fetchall() if h.pair(y,z)==h.pair(a,b)))
+cur.execute("""SELECT m.matchid,m.date,mm.number,ps.teamid,t.name,string_agg(p.name||'='||ps.playerid::text,',' order by p.name) FROM match_overview m
+left join match_maps mm using(matchid) left join player_stats ps on ps.matchid=m.matchid and ps.mapid=mm.mapid and ps.sideid=0
+left join teams t on t.teamid=ps.teamid left join players p on p.playerid=ps.playerid
+where m.matchid in (2400291,2400469,2399932,2399523,2400360)
+group by 1,2,3,4,5 order by 1,3,4""")
+for r in cur.fetchall():print("DETAIL lineup",r)
+cur.execute("""select matchid,html_gz from raw_pages where matchid in (2399932,2399934,2399523,2400469,2400291,2401124,2400360)""")
+from bs4 import BeautifulSoup
+for i,b in cur.fetchall():
+    page=BeautifulSoup(gzip.decompress(bytes(b)),"html.parser")
+    dt=page.select_one('.date[data-unix],.time[data-unix]')
+    print("DETAIL pg", i,datetime.fromtimestamp(int(dt['data-unix'])/1000,timezone.utc) if dt else None, " ".join(s.get_text(' ',strip=True) for s in page.select('.preformatted-text'))[:210])
 client=CitoClient.from_env(reserve=80)
-if client and client.has_budget:
-    for mid,d in client.scoreboards([2400961,2401021,2401259]).items():
-        print('SAMPLE',mid,{k:d.get(k) for k in ('team1Name','team2Name','status','team1Score','team2Score','bestOf','startsAt','resultType','isForfeit')})
-        for m in d.get('maps') or []:
-            print('SAMPLE',mid,{k:m[k] for k in ('mapNumber','id','matchId','status','resultType','isForfeit','forfeitStage','roundsPlayed','team1Score','team2Score','statsEligible') if k in m},type(m.get('playerStats')),len(m.get('playerStats') or []))
-    print("CHECK",client.monthly_remaining)
+feed=client.scoreboards([2401112,2400961])
+print("VERIFY credits",client.monthly_remaining)
+for mid,d in feed.items():
+    dt=datetime.fromisoformat(d['startsAt'].replace("Z","+00:00"))
+    if mid==2400961:dt=datetime(2026,12,3,22,tzinfo=timezone.utc)
+    m=UpcomingMatch(mid,dt,d['team1Name'],d['team2Name'],d.get("eventName"),"bo3",0,False,f"https://www.hltv.org/matches/{mid}/trial")
+    h.remember(test,[m])
+    if mid==2400961:
+        h.mark_defaults(test,[Result(mid,m.team1,0,m.team2,1,m.event,m.url,"def")])
+    with test.con,test.con.cursor() as t:
+        t.execute("""INSERT INTO prop_grades(book,line_id,start_time,team,opponent,market,status) VALUES ('testing',%s,%s,%s,%s,'headshots','pending')""",(str(mid),dt,m.team1,m.team2))
+calls=[]
+client.scoreboards=lambda ids:calls.append(ids) or feed
+h.recover_missing(test,False,client)
+h.recover_missing(test,False,client)
+assert len(calls)==1
+with test.con,test.con.cursor() as t:
+    t.execute("""SELECT number,playerid,k,hs FROM feed_map_hs WHERE matchid=2401112""")
+    actual=set(t.fetchall())
+    cur.execute("""SELECT mm.number,h.playerid,h.k,h.hs FROM map_headshots h JOIN match_maps mm USING(matchid,mapstatsid) WHERE h.matchid=2401112""")
+    expected=set(cur.fetchall())
+    print("VERIFY hosted",len(actual),len(expected),len(actual^expected),len(calls))
+    assert len(expected)==30 and actual==expected
+assert set(h.confirmed_walkovers(test).values())=={2400961}
+print("PASS preplay default and full match with verified headshots, duplicate run skipped")
 
