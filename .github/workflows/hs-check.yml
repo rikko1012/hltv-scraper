@@ -15,20 +15,16 @@ jobs:
       - run: pip install .
       - name: Read field coverage only
         env:
-          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          DSN: ${{ secrets.HLTV_DB_DSN }}
         run: |
           python - <<'PY'
-          from hltv_scraper.sources.cito import CitoClient,CitoError
-          c=CitoClient()
-          try:
-              import time,collections
-              for mid in [2401112,2401418,2401111,2401113,2401412,2401417,2401424,2401413]:
-                  if not c.has_budget: break
-                  rows=c.get(f"/cs2/matches/cs2-match-{mid}/player-stats") or []
-                  if isinstance(rows,list) and rows:
-                      print("SOURCE", mid,rows[0]["playerId"],rows[0]["matchId"],rows[0]["teamId"],collections.Counter((r['mapId'],type(r.get('headshots')).__name__) for r in rows),flush=True)
-                  else: print("SOURCE missing",mid)
-                  time.sleep(6.2)
-          except CitoError:
-              print('SOURCE unavailable')
+          import os,gzip,psycopg2,re
+          from bs4 import BeautifulSoup
+          con=psycopg2.connect(os.environ['DSN'])
+          con.set_session(readonly=True)
+          with con.cursor() as cur:
+              cur.execute("""select r.matchid,r.html_gz,r.url from raw_pages r join (select distinct matchid from prop_grades where market='headshots' and status='pending' and start_time>now()-interval '14 days') g using(matchid) order by matchid desc limit 20""")
+              for m,h,url in cur:
+                  html=gzip.decompress(bytes(h)).decode('utf8')
+                  print("SOURCE",m,url,re.findall(r'/download/demo/\d+',html)[:2],len(re.findall(r'killfeed|kill-feed|headshot|killHistory',html,re.I)))
           PY
