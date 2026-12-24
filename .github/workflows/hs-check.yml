@@ -15,17 +15,20 @@ jobs:
       - run: pip install .
       - name: Read field coverage only
         env:
-          DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
         run: |
           python - <<'PY'
-          import os,gzip,psycopg2,re
-          from bs4 import BeautifulSoup
-          con=psycopg2.connect(os.environ['DSN'])
-          con.set_session(readonly=True)
-          with con.cursor() as cur:
-              cur.execute("""select mo.date,mo.matchid, r.html_gz, array_agg(mm.url) from match_overview mo join match_maps mm using(matchid) join raw_pages r using(matchid) where mo.date>=current_date-5 group by mo.date,mo.matchid,r.html_gz order by 1 desc,2 desc limit 3""")
-              for d,m,h,urls in cur:
-                  soup=BeautifulSoup(gzip.decompress(bytes(h)),'html.parser')
-                  print('PAGES',d,m,urls,sorted(set(a['href'].split('?')[0] for a in soup.select('a[href*="/stats/matches/"]')))[:10])
-                  print('FIELDS', [t.get_text(strip=True) for t in soup.select('table.totalstats tr:first-child td')][:14],len(re.findall('headshot',str(soup),re.I)))
+          from hltv_scraper.sources.cito import CitoClient,CitoError
+          c=CitoClient()
+          try:
+              for mid in [2401425,2401114]:
+                  rows=c.get(f"/cs2/matches/cs2-match-{mid}/player-stats") or []
+                  print('SOURCE',mid,len(rows),c.monthly_remaining)
+                  if isinstance(rows,list) and rows:
+                      print('STATS',[(r['mapId'],r['kills'],r['headshots']) for r in rows[:12]],rows[0].get('unavailableFields'),rows[0].get('source'))
+                      detail=c.get(f"/cs2/matches/cs2-match-{mid}")
+                      print('MAPS',[(m.get('id'),m.get('mapName'),m.get('name')) for m in detail.get('maps',[])])
+                  elif isinstance(rows,dict): print('ENVELOPE',list(rows)[:15])
+          except CitoError:
+              print('SOURCE unavailable')
           PY
