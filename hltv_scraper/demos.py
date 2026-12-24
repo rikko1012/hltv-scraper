@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -280,6 +281,80 @@ def compare_to_known(demo: DemoMap, known: dict[int, tuple[int, int]], nicknames
     return {"matched": not mismatches, "assigned": assigned, "mismatches": mismatches}
 
 
+FLARESOLVERR_IMAGE = "ghcr.io/flaresolverr/flaresolverr"
+_IN_BROWSER = "find / -xdev -type f -newer /tmp/.demo-mark -path '*ownloads/*' 2>/dev/null"
+
+
+def _docker(*args: str, timeout: float = 60) -> str:
+    done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
+    if done.returncode:
+        raise DemoError(f"docker {args[0]}: {(done.stderr or done.stdout).strip()[:200]}")
+    return done.stdout
+
+
+def _flaresolverr_container() -> str | None:
+    """The id of the FlareSolverr container on this machine, when there is one and docker can
+    reach it (the workflows run it as a service container next to the job)."""
+    if shutil.which("docker") is None:
+        return None
+    try:
+        for line in _docker("ps", "--format", "{{.ID}} {{.Image}}").splitlines():
+            cid, _, image = line.partition(" ")
+            if image.startswith(FLARESOLVERR_IMAGE):
+                return cid
+    except (DemoError, OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def browser_download(fetcher, container: str, link: str, target: Path, start: float = 60.0,
+                     wait: float = 900.0, sleep=time.sleep, docker=_docker) -> Path:
+    """Have FlareSolverr's own browser save the demo, as a click on "Demo download" on the
+    open match page would, and copy the file out of its container. The browser that opened the
+    match page is the one asking for the file; nothing is replayed from outside it."""
+    docker("exec", container, "touch", "/tmp/.demo-mark")
+    answer = ""
+    try:   # a download leaves the open page as it is; FlareSolverr answers with that page
+        solution = fetcher._call({"cmd": "request.get", "url": link, "session": fetcher._session,
+                                  "maxTimeout": int(start * 1000)}).get("solution") or {}
+        title = re.search(r"<title[^>]*>([^<]*)", solution.get("response") or "")
+        answer = f"HTTP {solution.get('status')}, page {title.group(1).strip()[:80] if title else None!r}"
+    except BlockedError as e:
+        answer = str(e)[:160]
+    log.info("demo: the browser was sent to %s (%s)", link, answer)
+    waited = 0.0
+    while True:
+        files = [f for f in docker("exec", container, "sh", "-c", _IN_BROWSER).splitlines() if f]
+        done = [f for f in files if not f.endswith((".crdownload", ".tmp"))]
+        if done and len(done) == len(files):
+            break
+        if (not files and waited >= start) or waited >= wait:
+            raise BlockedError(f"the browser did not {'finish' if files else 'start'} the demo download "
+                               f"for {link} ({answer})")
+        sleep(5)
+        waited += 5
+    docker("cp", f"{container}:{done[0]}", str(target), timeout=600)
+    docker("exec", container, "rm", "-f", done[0])
+    if target.stat().st_size > MAX_BYTES:
+        raise DemoError(f"demo archive larger than {MAX_BYTES} bytes")
+    return _named_by_content(target, done[0])
+
+
+def _named_by_content(target: Path, name: str) -> Path:
+    with open(target, "rb") as f:
+        head = f.read(8)
+    suffix = next((s for magic, s in _ARCHIVE_MAGIC.items() if head.startswith(magic)),
+                  ".dem" if head.startswith(b"PBDEMS2") else None)
+    if suffix is None:
+        if head.lstrip().startswith(b"<"):
+            raise BlockedError(f"demo download answered with a page, not an archive ({name})")
+        raise DemoError(f"demo download is not an archive (starts with {head!r}, {name})")
+    final = target.with_suffix(suffix)
+    target.rename(final)
+    log.info("demo: %.0f MB downloaded by the browser (%s)", final.stat().st_size / 1e6, name)
+    return final
+
+
 def _via_flaresolverr(options, match_url: str, target: Path) -> tuple[str, Path]:
     from dataclasses import replace
 
@@ -290,6 +365,9 @@ def _via_flaresolverr(options, match_url: str, target: Path) -> tuple[str, Path]
         link = demo_link(html)
         if link is None:
             raise DemoError(f"no demo on {match_url}")
+        container = _flaresolverr_container()
+        if container:
+            return html, browser_download(fetcher, container, link, target)
         return html, download(link, target, cookies, agent, match_url)
 
 
@@ -302,6 +380,12 @@ def _via_scrapling(options, match_url: str, target: Path, wait: float = 900.0) -
 
     def save_demo(page):
         link = demo_link(page.content())
+        if link is None:   # the page may still be loading; a refused page ends here in a minute
+            try:
+                page.wait_for_selector(".teamsBox", state="attached", timeout=60_000)
+            except Exception:
+                pass
+            link = demo_link(page.content())
         got["link"] = link
         if link is None:
             return
@@ -320,8 +404,7 @@ def _via_scrapling(options, match_url: str, target: Path, wait: float = 900.0) -
 
     with StealthySession(headless=options.headless, solve_cloudflare=True, disable_resources=True,
                          timeout=max(options.timeout, wait) * 1000) as session:
-        page = session.fetch(match_url, wait_selector=".teamsBox", wait_selector_state="attached",
-                             page_action=save_demo)
+        page = session.fetch(match_url, page_action=save_demo)
         body = page.body
         html = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
         if page.status >= 400:
@@ -333,16 +416,7 @@ def _via_scrapling(options, match_url: str, target: Path, wait: float = 900.0) -
     if "error" in got or not target.exists():
         raise BlockedError(f"demo download did not start in the browser ({got.get('error')}; page title "
                            f"{got.get('title')!r}) for {got['link']}")
-    with open(target, "rb") as f:
-        head = f.read(8)
-    suffix = next((s for magic, s in _ARCHIVE_MAGIC.items() if head.startswith(magic)),
-                  ".dem" if head.startswith(b"PBDEMS2") else None)
-    if suffix is None:
-        raise DemoError(f"demo download is not an archive (starts with {head!r}, {got.get('name')})")
-    final = target.with_suffix(suffix)
-    target.rename(final)
-    log.info("demo: %.0f MB downloaded by the browser (%s)", final.stat().st_size / 1e6, got.get("name"))
-    return html, final
+    return html, _named_by_content(target, got.get("name") or "")
 
 
 def fetch_demo_maps(options, match_url: str, workdir: Path | None = None) -> tuple[str, list[DemoMap]]:
