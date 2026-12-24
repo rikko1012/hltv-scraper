@@ -96,7 +96,9 @@ def test_partial_map_is_reported_and_conflicting_replay_never_overwrites(db):
         cur.execute("SELECT count(*), min(hs) FROM map_headshots")
         assert cur.fetchone() == (10, 0)
 
-def test_regrade_quick_read_only_when_requested_map_ready(db):
+def test_regrade_quick_read_only_when_requested_map_ready(db, monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     from scripts.hs_ready import READY
     from test_mapstats import _k27
     m, nuke = _k27(db)
@@ -118,7 +120,9 @@ def test_regrade_quick_read_only_when_requested_map_ready(db):
         assert not cur.fetchone()[0]
 
 
-def test_official_recovery_strict_and_repeatable(db):
+def test_official_recovery_strict_and_repeatable(db, monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     import pytest
     from scripts.hs_official import import_map
     from test_mapstats import _k27
