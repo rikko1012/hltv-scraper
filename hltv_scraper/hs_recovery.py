@@ -2,6 +2,7 @@
 import gzip
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ DUE = """
 
 def verified(maps, name, expected):
     matching = [m for m in maps if map_key(m.map) == map_key(name)]
-    if len(matching) != 1 or len(expected) != 10:
+    if len(matching) != 1 or len(expected) != 10 or not matching[0].complete_flags:
         return []
     players = matching[0].players
     if len(players) != 10:
@@ -39,7 +40,15 @@ def verified(maps, name, expected):
         return []
     result = []
     for pid, nick, kills in expected:
-        player = by_name.pop(demos._key(nick), None)
+        key = demos._key(nick)
+        if key not in by_name and len(key) >= 3:
+            # Allow a separated team tag, never infer player identity from kills alone.
+            candidates = [k for k, p in by_name.items()
+                          if key in [demos._key(t) for t in re.split(r"[\s|\[\]]+", p.name)]]
+            if len(candidates) != 1:
+                return []
+            key = candidates[0]
+        player = by_name.pop(key, None)
         if not player or player.kills != kills or not 0 <= player.headshots <= kills:
             return []
         result.append((pid, kills, player.headshots))

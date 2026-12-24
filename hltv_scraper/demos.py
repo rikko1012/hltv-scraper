@@ -63,6 +63,7 @@ class DemoMap:
     file: str
     map: str                                     # canonical map name ("Dust 2")
     players: dict[str, DemoPlayer] = field(default_factory=dict)
+    complete_flags: bool = True
 
 
 # -- download -----------------------------------------------------------------------------
@@ -215,7 +216,10 @@ def read_demo(path: Path) -> DemoMap:
             continue
         player = result.players.setdefault(attacker, DemoPlayer(str(row.get("attacker_name") or ""), attacker))
         player.kills += 1
-        if _is_headshot(row.get("headshot")):
+        flag = row.get("headshot")
+        if not _is_headshot(flag) and str(flag).strip().lower() not in ("false", "0", "0.0"):
+            result.complete_flags = False
+        if _is_headshot(flag):
             player.headshots += 1
     return result
 

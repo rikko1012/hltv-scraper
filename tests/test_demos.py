@@ -73,6 +73,7 @@ def test_read_demo_handles_nan_hs_warmup_teamkill_and_zero_kill_player(monkeypat
 
     m = demos.read_demo(Path("m1_mirage.dem"))
     assert m.map == "Mirage"
+    assert not m.complete_flags
     assert m.players["101"].kills == 2
     assert m.players["101"].headshots == 1          # NaN was NOT counted as headshot
     assert "202" in m.players                       # 0-kill victim preserved

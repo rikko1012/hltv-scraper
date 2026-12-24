@@ -11,6 +11,11 @@ def test_exact_scoreboard():
     roster = [(p, f"nick{p}", 10) for p in range(10)]
     m = replay(roster)
     assert len(verified([m], "Nuke", roster)) == 10
+    m.players["0"].name = "[TAG] nick0"
+    assert len(verified([m], "Nuke", roster)) == 10
+    m.complete_flags = False
+    assert not verified([m], "Nuke", roster)
+    m.complete_flags = True
     assert not verified([m], "Dust 2", roster)
     assert not verified([m, m], "Nuke", roster)
     assert not verified([m], "Nuke", roster[:-1])
