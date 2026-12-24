@@ -30,6 +30,7 @@ import pandas as pd
 
 from . import plain
 from .board import prop_keys
+from .confirmed import REVIEWED_SERIES, WALKOVERS
 
 COLUMNS = ["line_id", "book", "start_time", "player", "team", "opponent", "market", "maps", "line", "odds_type",
            "seen_at",
@@ -270,21 +271,6 @@ def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = N
     return int(r["matchid"]), r["date"]
 
 
-# Full walkovers have no player stats or map pages. Only reviewed, exact fixtures
-# belong here. Never infer a walkover from absent stats or a 1-0 score.
-# Keyed by the exact book starts (including both listings for 2400837).
-# Each key maps to its reviewed https://www.hltv.org/matches/<id>/ scoreboard.
-WALKOVERS = {
-    (datetime(2026, 11, 30, 15, tzinfo=timezone.utc), "donstu", "honved"): 2400820,
-    (datetime(2026, 12, 3, 22, tzinfo=timezone.utc), "bestia", "meianoite"): 2400961,
-    (datetime(2026, 12, 4, 18, tzinfo=timezone.utc), "hypetech", "johnnyspeeds"): 2400837,
-    (datetime(2026, 12, 4, 18, 10, tzinfo=timezone.utc), "hypetech", "johnnyspeeds"): 2400837,
-    (datetime(2026, 12, 4, 22, tzinfo=timezone.utc), "lowcortisolbr", "meianoite"): 2400969,
-    (datetime(2026, 12, 5, 14, tzinfo=timezone.utc), "grit", "nexvoid"): 2401021,
-    (datetime(2026, 12, 17, 11, tzinfo=timezone.utc), "m80", "zotix"): 2401230,
-}
-
-
 # These book spellings have been verified against both rosters, e.g.
 # 2400339, 2400346, 2401039, 2401142 (33) and 2401418 (Y27).
 # Never broaden same_team(): a bare two-digit substring isn't an identity.
@@ -306,6 +292,36 @@ def _lineup_player(lineup, prop):
         return exact
     nick, pid, tid = alias
     return lineup[(lineup.key == nick) & (lineup.playerid == pid) & (lineup.teamid == tid)]
+
+
+def _reviewed_series(matches, prop, start):
+    """Use explicit historical evidence only for the exact fixture and verified teams."""
+    entry = REVIEWED_SERIES.get((start, team_key(prop.team), team_key(prop.opponent)))
+    if not entry or pd.isna(prop.seen_utc) or prop.seen_utc >= start:
+        return None
+    mid, tid, rival, absent = entry
+    rows = matches.get(mid)
+    if (rows is None or not {"teamid", "playerid"} <= set(rows.columns)
+            or set(rows.teamid) != {tid, rival} or set(rows.date) != {start.date()}
+            or rows.playerid.isna().any() or rows.duplicated(["number", "playerid"]).any()
+            or set(rows.number) != set(range(1, rows.number.nunique() + 1))):
+        return None
+    for (n, team), members in rows.groupby(["number", "teamid"]):
+        # One mid-map substitution documented in the official match report.
+        if mid == 2400360 and n == 1 and team == 13355:
+            if set(members.playerid) != {25424, 22536, 20709, 23047, 18670, 22930}:
+                return None
+        elif len(members) != 5:
+            return None
+    if rows.groupby(["number", "teamid"]).ngroups != rows.number.nunique() * 2:
+        return None
+    lineup = rows[rows.teamid == tid]
+    hit = _lineup_player(lineup, prop)
+    if not hit.empty and hit.playerid.nunique() == 1:
+        return mid, hit
+    if name_key(prop.player) in absent and not any(name_fit(prop.player, name) for name in rows.player):
+        return mid, None
+    return None
 
 
 def _verified_book_name(matches, prop, start, nearby):
@@ -441,6 +457,16 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                         fit = candidates.index.isin(via.index).astype(int)
                         fit = pd.Series(fit, index=candidates.index)
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
+        if candidates is None or candidates.empty:
+            reviewed = _reviewed_series(by_match, prop, start)
+            if reviewed:
+                mid, candidates = reviewed
+                if candidates is None:
+                    row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
+                               note="Did not play. Verified against the recorded HLTV rosters.")
+                    out.append(row)
+                    continue
+                renamed = "Verified by recorded book start, match ID and both HLTV team IDs"
         if candidates is None or candidates.empty:
             key = (str(prop.team), str(prop.opponent), start.date())
             if key not in team_matches:
