@@ -93,6 +93,20 @@ def test_bot_started_runs_ask_for_their_status_report(name):
     assert f"workflow={name}" in step["run"] and "run_id=" in step["run"]
 
 
+def test_headshot_recovery_after_every_scan_including_catch_up():
+    folder = Path(__file__).parents[1] / ".github/workflows"
+    watch = yaml.safe_load((folder / "watch.yml").read_text(encoding="utf-8"))
+    calls = [s for s in watch["jobs"]["scan"]["steps"] if "gh workflow run hs-recovery.yml" in s.get("run", "")]
+    assert len(calls) == 1 and watch["permissions"]["actions"] == "write"
+    assert all(v in calls[0]["if"] for v in ("always()", "!cancelled()", "github-actions[bot]",
+                                              "default_branch", "env.EXTERNAL_DSN != ''"))
+    assert '--ref "$GITHUB_REF_NAME"' in calls[0]["run"]
+    recovery = yaml.safe_load((folder / "hs-recovery.yml").read_text(encoding="utf-8"))
+    triggers = recovery.get(True, recovery.get("on"))
+    assert triggers["workflow_run"] == {"workflows": ["watch"], "types": ["completed"]}
+    assert "schedule" in triggers and "workflow_dispatch" in triggers
+
+
 def test_props_runs_every_few_minutes_without_regrading_each_time():
     """GitHub fired 3 of 48 hourly props cron slots on 2026-12-03/04, so lines were up to ~2 h old:
     each run starts the next one (failed ones too), and quick reads skip grading but never lose the grades."""

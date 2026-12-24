@@ -20,21 +20,27 @@ def gh(*args):
     raise RuntimeError("GitHub request failed after three attempts")
 
 
-def overdue(runs, now, max_age):
+def overdue(runs, now, max_age, failed_age=None):
     if not runs:
         return True
     # Inspect more than the newest run: a newer completed run can coexist with
     # an older queued/running run. Never pile more work onto either one.
     if any(run["status"] != "completed" for run in runs):
         return False
-    newest = max(datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")) for r in runs)
+    latest = max(runs, key=lambda r: datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")))
+    newest = datetime.fromisoformat(latest["createdAt"].replace("Z", "+00:00"))
+    if failed_age is not None and latest.get("conclusion") in {"failure", "cancelled", "timed_out", "startup_failure"}:
+        # Do not run three hours on an unverified result after a runner or database failure.
+        # Observe the cooldown from the failed run's end, even for a long timeout.
+        newest = datetime.fromisoformat((latest.get("updatedAt") or latest["createdAt"]).replace("Z", "+00:00"))
+        max_age = min(max_age, failed_age)
     return (now - newest).total_seconds() > max_age
 
 
 def check(repo, branch, workflow, max_age, now):
     runs = json.loads(gh("run", "list", "-R", repo, "--workflow", workflow,
-                         "--branch", branch, "--limit", "100", "--json", "createdAt,status"))
-    if not overdue(runs, now, max_age):
+                         "--branch", branch, "--limit", "100", "--json", "createdAt,updatedAt,status,conclusion"))
+    if not overdue(runs, now, max_age, failed_age=900 if workflow == "hs-recovery.yml" else None):
         print(f"{workflow}: recent or already queued/running")
         return
     # Dispatch is not retried: an ambiguous response might already have started

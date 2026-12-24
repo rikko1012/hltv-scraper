@@ -27,6 +27,17 @@ def test_older_active_run_blocks_duplicate_dispatch(status):
     assert not catch.overdue([row(90), row(180, status)], NOW, 4200)
 
 
+@pytest.mark.parametrize("end", ["failure", "cancelled", "timed_out", "startup_failure"])
+def test_unverified_recovery_checks_retry_with_a_cooldown(end):
+    failed = dict(row(50), conclusion=end, updatedAt=row(16)["createdAt"])
+    assert catch.overdue([row(100), failed], NOW, 10800, 900)
+    assert not catch.overdue([failed], NOW, 10800)
+    assert not catch.overdue([failed, dict(row(20),conclusion="success")], NOW, 10800, 900)
+    assert not catch.overdue([failed, row(60,"queued")], NOW, 10800, 900)
+    failed["updatedAt"] = row(12)["createdAt"]
+    assert not catch.overdue([failed], NOW, 10800, 900)
+
+
 def test_api_failure_cannot_dispatch(monkeypatch):
     monkeypatch.setattr(catch, "gh", Mock(side_effect=RuntimeError("unavailable")))
     dispatch = Mock()
