@@ -138,6 +138,9 @@ def test_a_scan_that_never_asked_hltv_counts_nothing(clock, error):
     db, door = StubDb(), Down()
     assert pipeline.scrape_mapstats(db, lambda: door, "overview") == (0, 0)
     assert len(door.asked) == 1 and not db.failed and "refused:overview" not in db.state
+    result = json.loads(db.state["map-scan:overview"])
+    assert result["unread"] == 5 and result["reason"] == type(error).__name__
+    assert result["stored"] == result["refused"] == result["failed"] == 0
 
 
 def test_the_count_is_told_as_refused(clock, caplog):
