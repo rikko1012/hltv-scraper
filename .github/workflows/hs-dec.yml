@@ -1,0 +1,25 @@
+name: Reconcile Dec 21 to 24 missing CS2 results
+on:
+  push:
+    branches: [codex/hs-dec-reconcile]
+permissions:
+  contents: read
+concurrency: hs-recovery
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/local-postgres.sh hltv_test
+      - run: pip install . pytest
+      - run: python -m pytest tests/test_dec.py -q
+        env:
+          HLTV_TEST_DSN: host=localhost port=5432 dbname=hltv_test user=postgres password=postgres
+      - run: python reconcile_dec.py
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          RECONCILE: verified-only
