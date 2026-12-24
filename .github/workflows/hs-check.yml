@@ -15,22 +15,17 @@ jobs:
       - run: pip install .
       - name: Read field coverage only
         env:
-          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          DSN: ${{ secrets.HLTV_DB_DSN }}
         run: |
           python - <<'PY'
-          from hltv_scraper.sources.cito import CitoClient,CitoError
-          c=CitoClient()
-          try:
-              rows=c.get("/cs2/matches/cs2-match-2401425/player-stats") or []
-              def inspect(x,depth=0):
-                  if depth>5: return
-                  if isinstance(x,dict):
-                      print("COVERAGE",sorted(x)[:60])
-                      for y in list(x.values())[:8]: inspect(y,depth+1)
-                  if isinstance(x,list) and x: inspect(x[0],depth+1)
-              inspect(rows)
-          except CitoError as e:
-              import re
-              print("COVERAGE unavailable",re.findall(r'HTTP [0-9]+',str(e)))
+          import os,gzip,psycopg2,re
+          from bs4 import BeautifulSoup
+          con=psycopg2.connect(os.environ['DSN'])
+          con.set_session(readonly=True)
+          with con.cursor() as cur:
+              cur.execute("""select mo.date,mo.matchid, r.html_gz, array_agg(mm.url) from match_overview mo join match_maps mm using(matchid) join raw_pages r using(matchid) where mo.date>=current_date-5 group by mo.date,mo.matchid,r.html_gz order by 1 desc,2 desc limit 3""")
+              for d,m,h,urls in cur:
+                  soup=BeautifulSoup(gzip.decompress(bytes(h)),'html.parser')
+                  print('PAGES',d,m,urls,sorted(set(a['href'].split('?')[0] for a in soup.select('a[href*="/stats/matches/"]')))[:10])
+                  print('FIELDS', [t.get_text(strip=True) for t in soup.select('table.totalstats tr:first-child td')][:14],len(re.findall('headshot',str(soup),re.I)))
           PY
-
