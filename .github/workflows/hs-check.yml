@@ -21,14 +21,14 @@ jobs:
           from hltv_scraper.sources.cito import CitoClient,CitoError
           c=CitoClient()
           try:
-              for mid in [2401425,2401114]:
+              import time,collections
+              for mid in [2401112,2401418,2401111,2401113,2401412,2401417,2401424,2401413]:
+                  if not c.has_budget: break
                   rows=c.get(f"/cs2/matches/cs2-match-{mid}/player-stats") or []
-                  print('SOURCE',mid,len(rows),c.monthly_remaining)
                   if isinstance(rows,list) and rows:
-                      print('STATS',[(r['mapId'],r['kills'],r['headshots']) for r in rows[:12]],rows[0].get('unavailableFields'),rows[0].get('source'))
-                      detail=c.get(f"/cs2/matches/cs2-match-{mid}")
-                      print('MAPS',[(m.get('id'),m.get('mapName'),m.get('name')) for m in detail.get('maps',[])])
-                  elif isinstance(rows,dict): print('ENVELOPE',list(rows)[:15])
+                      print("SOURCE", mid,rows[0]["playerId"],rows[0]["matchId"],rows[0]["teamId"],collections.Counter((r['mapId'],type(r.get('headshots')).__name__) for r in rows),flush=True)
+                  else: print("SOURCE missing",mid)
+                  time.sleep(6.2)
           except CitoError:
               print('SOURCE unavailable')
           PY
