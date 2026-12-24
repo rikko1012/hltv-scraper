@@ -21,10 +21,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
-from ..models import Match, MapScore, PlayerStat, RankedTeam, Result, Team, UpcomingMatch
+from ..models import Match, MapPlayed, MapScore, PlayerStat, RankedTeam, Result, Team, UpcomingMatch
 from ..parsers.common import canonical_map_name
 
 log = logging.getLogger(__name__)
@@ -127,7 +127,11 @@ class CitoClient:
 
     def match(self, match_id: int) -> Match:
         detail = self.get(f"/cs2/matches/cs2-match-{match_id}")
-        stats = self.get(f"/cs2/matches/cs2-match-{match_id}/player-stats") or []
+        if not isinstance(detail, dict) or detail.get("id") != f"cs2-match-{match_id}":
+            raise CitoError(f"match {match_id}: unexpected response")
+        stats = embedded_stats(detail)
+        if stats is None:
+            stats = self.get(f"/cs2/matches/cs2-match-{match_id}/player-stats") or []
         return to_match(detail, stats)
 
 
@@ -178,7 +182,36 @@ def to_ranked_team(x: dict) -> RankedTeam | None:
                       points=x.get("points") or 0)
 
 
+def embedded_stats(detail: dict) -> list[dict] | None:
+    """Use the single-call response only when every played map has full player rows."""
+    rows = []
+    for m in detail.get("maps") or []:
+        if not isinstance(m, dict):
+            raise CitoError("invalid map response")
+        if m.get("resultType") not in (None, "played") or m.get("isForfeit"):
+            continue
+        players = m.get("playerStats")
+        if (not isinstance(players, list) or len(players) != 10 or
+                any(not isinstance(p, dict) or type(p.get("headshots")) is not int
+                    or type(p.get("kills")) is not int or p.get("mapId") != m.get("id")
+                    or p.get("matchId") != detail.get("id") for p in players)):
+            return None
+        rows.extend(players)
+    return rows or None
+
+
+def completed_map(m: dict, mid: int, number: int) -> bool:
+    key = f"cs2-match-{mid}"
+    return (m.get("id") == f"{key}-map-{number}"
+            and m.get("matchId", key) == key and m.get("mapNumber", number) == number
+            and m.get("status", "completed") == "completed" and not m.get("isForfeit")
+            and m.get("resultType") in (None, "played") and m.get("statsEligible") is not False)
+
+
 def to_match(detail: dict, stats: list[dict]) -> Match:
+    if (not isinstance(detail, dict) or detail.get("status") != "completed" or
+            not isinstance(stats, list) or any(not isinstance(s, dict) for s in stats)):
+        raise CitoError("incomplete match or player response")
     match_id = hltv_id(detail["id"])
     t1, t2 = hltv_id(detail.get("team1Id")), hltv_id(detail.get("team2Id"))
     if t1 is None or t2 is None:
@@ -186,9 +219,13 @@ def to_match(detail: dict, stats: list[dict]) -> Match:
     if max(t1, t2) > MAX_ID:
         raise CitoError(f"match {match_id}: team ids are not HLTV ids")
     starts = _time(detail.get("startsAt"))
+    if (not starts or not match_id or not 0 < match_id <= MAX_ID
+            or detail["id"] != f"cs2-match-{match_id}" or t1 == t2 or min(t1,t2) < 1
+            or (detail["team1Id"], detail["team2Id"]) != (f"cs2-team-{t1}", f"cs2-team-{t2}")):
+        raise CitoError("missing timestamp or invalid match/team identity")
     match = Match(
         match_id=match_id,
-        date=starts.date() if starts else datetime.now().date(),
+        date=starts.date(),
         event=detail.get("eventName") or "",
         team1=Team(t1, detail.get("team1Name") or ""),
         team2=Team(t2, detail.get("team2Name") or ""),
@@ -198,33 +235,66 @@ def to_match(detail: dict, stats: list[dict]) -> Match:
                          MapScore(t2, "All", "total", detail.get("team2Score") or 0)]
 
     maps: dict[str, tuple[str, int]] = {}  # cito map id -> (name, rounds)
+    ordered = {}
+    wins = [0, 0]
     match.forfeited_maps = sum(1 for m in detail.get("maps") or [] if m.get("isForfeit"))
     for m in detail.get("maps") or []:
         if m.get("team1Score") is None or m.get("isForfeit") or m.get("resultType") not in (None, "played"):
             continue
         name = canonical_map_name(m.get("mapNameCanonical") or m.get("mapName") or "")
+        number = m.get("mapNumber")
+        scores = (m.get("team1Score"), m.get("team2Score"))
+        if (type(number) is not int or not 1 <= number <= 5 or number in ordered
+                or not completed_map(m, match_id, number) or not name or name in ordered.values()
+                or any(type(n) is not int or n < 0 for n in scores) or scores[0] == scores[1]):
+            raise CitoError(f"match {match_id}: inconsistent map result")
+        ordered[number] = name
+        wins[int(scores[0] < scores[1])] += 1
         maps[m["id"]] = (name, m["team1Score"] + m["team2Score"])
         # Cito gives halves but not which side a team started on, so only totals are stored.
         match.scores += [MapScore(t1, name, "total", m["team1Score"]), MapScore(t2, name, "total", m["team2Score"])]
 
+    best_of = detail.get("bestOf")
+    if (not ordered or sorted(ordered) != list(range(1, len(ordered) + 1))
+            or match.forfeited_maps or wins != [detail.get("team1Score"), detail.get("team2Score")]
+            or best_of not in (1, 2, 3, 5)
+            or (len(ordered) != 2 if best_of == 2 else max(wins) != best_of // 2 + 1)):
+        raise CitoError(f"match {match_id}: incomplete or disputed series")
+
     per_player = defaultdict(list)  # (player, team) -> [(rounds, stat row)]
+    rosters = defaultdict(dict)
     for s in stats:
         if s.get("mapId") not in maps:
             continue
         name, rounds = maps[s["mapId"]]
         player, team = hltv_id(s.get("playerId")), hltv_id(s.get("teamId"))
         if player is None or team is None:
-            continue
+            raise CitoError(f"match {match_id}: missing player identity")
         if player > MAX_ID or team > MAX_ID:
             # 2026-11-20, match 2400546: a player id that is not an HLTV id (too big for the
             # database's integer columns) crashed the save and with it the whole scan
             raise CitoError(f"match {match_id}: player {s.get('playerId')} / team {s.get('teamId')} is not an HLTV id")
-        match.players.setdefault(player, (s.get("player") or {}).get("nickname") or s.get("playerName") or "")
+        k, hs = s.get("kills"), s.get("headshots")
+        nick = (s.get("player") or {}).get("nickname") or s.get("playerName") or ""
+        if (player <= 0 or not nick or player in rosters[name] or team not in (t1, t2)
+                or s["playerId"] != f"cs2-player-{player}" or s["teamId"] != f"cs2-team-{team}"
+                or s.get("matchId") != detail["id"] or s.get("isForfeit") or s.get("statsEligible") is False
+                or type(k) is not int or k < 0 or (hs is not None and (type(hs) is not int or not 0 <= hs <= k))):
+            raise CitoError(f"match {match_id}: inconsistent player scoreboard")
+        rosters[name][player] = (player, team, k, hs)
+        match.players.setdefault(player, nick)
         match.player_stats.append(_stat(player, team, name, "total", s, ""))
         if s.get("sideDataAvailable"):
             match.player_stats.append(_stat(player, team, name, "ct", s, "ct"))
             match.player_stats.append(_stat(player, team, name, "t", s, "t"))
         per_player[(player, team)].append((rounds, s))
+
+    for number, name in sorted(ordered.items()):
+        entries = tuple(rosters[name].values())
+        if Counter(row[1] for row in entries) != {t1: 5, t2: 5}:
+            raise CitoError(f"match {match_id}: incomplete lineup on map {number}")
+        full_hs = all(r[3] is not None for r in entries) and any(r[3] for r in entries)
+        match.maps.append(MapPlayed(name, number, feed_headshots=entries if full_hs else ()))
 
     # Series totals are not provided: kills/deaths summed, rates weighted by rounds.
     for (player, team), rows in per_player.items():

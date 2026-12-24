@@ -150,7 +150,7 @@ def map_numbers(maps: str) -> list[int]:
 STATS_SQL = """
 SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
        o.name AS opponent, o.teamid AS opponentid,
-       ps.k AS k_page, h.k AS k_stats, h.hs
+       ps.k AS k_page, h.k AS k_stats, coalesce(h.hs,f.hs) AS hs
 FROM match_overview mo
 JOIN match_maps mm ON mm.matchid = mo.matchid
 JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.sideid = 0
@@ -162,7 +162,9 @@ LEFT JOIN LATERAL (
     WHERE s.matchid = mo.matchid AND s.mapid = 0 AND s.teamid <> ps.teamid
     LIMIT 1
 ) o ON TRUE
-LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid AND h.matchid = mm.matchid
+LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+     AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
 WHERE mo.date BETWEEN %(start)s AND %(end)s
 """
 
@@ -274,6 +276,43 @@ WALKOVERS = {
 }
 
 
+# These book spellings have been verified against both rosters, e.g.
+# 2400339, 2400346, 2401039, 2401142 (33) and 2401418 (Y27).
+# Never broaden same_team(): a bare two-digit substring isn't an identity.
+_BOOK_TEAM_IDS = {"betm33": ("33", 13297), "young27": ("y27", 14025)}
+
+
+def _verified_book_name(matches, prop, start, nearby):
+    """Exact day, one confirmed team ID, one exact opponent, a unique series and complete maps."""
+    team, opp = team_key(prop.team), team_key(prop.opponent)
+    if not ((team in _BOOK_TEAM_IDS) ^ (opp in _BOOK_TEAM_IDS)):
+        return None
+    if pd.isna(prop.seen_utc) or prop.seen_utc >= start:
+        return None
+    own_name = _BOOK_TEAM_IDS.get(team, (team, None))[0]
+    opp_name = _BOOK_TEAM_IDS.get(opp, (opp, None))[0]
+    found = []
+    for row in nearby.itertuples(index=False):
+        if (row.date != start.date() or team_key(row.team) != own_name
+                or team_key(row.opponent) != opp_name):
+            continue
+        match = matches[row.matchid]
+        if "teamid" not in match.columns:
+            continue
+        own, other = match[match.team == row.team], match[match.team == row.opponent]
+        alias, lineup = (team, own) if team in _BOOK_TEAM_IDS else (opp, other)
+        if set(lineup.teamid) != {_BOOK_TEAM_IDS[alias][1]}:
+            continue
+        if (match.teamid.nunique() != 2 or match.teamid.isna().any() or match.playerid.isna().any()
+                or match.duplicated(["number","playerid"]).any()
+                or len(match) != 10 * match.number.nunique()
+                or any(side.teamid.nunique() != 1 or len(side) != 5 * match.number.nunique()
+                       or not side.groupby("number").key.nunique().eq(5).all() for side in (own,other))):
+            return None
+        found.append((row.matchid, own))
+    return found[0] if len(found) == 1 else None
+
+
 def _roster_match(lines, matches, prop, start, nearby):
     """Only rescue unmatched offers with independently identifiable lineups.
 
@@ -380,18 +419,30 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 team_matches[key] = _team_match(stats, prop, start, near_teams[start.date()])
             team_match = team_matches[key]
             if team_match is None and "playerid" in stats.columns:
-                rescue = _roster_match(rosters, by_match, prop, start, near_teams[start.date()])
+                identified = _verified_book_name(by_match, prop, start, near_teams[start.date()])
+                rescue = identified or _roster_match(rosters, by_match, prop, start, near_teams[start.date()])
                 if rescue is not None:
                     mid, lineup = rescue
                     found = lineup[lineup.key == name_key(prop.player)]
-                    if not found.empty:
+                    if not found.empty and found.playerid.nunique() == 1:
                         candidates = found
-                        renamed = "Verified by both lineups at the same start time"
+                        renamed = ("Verified by team ID and opponent on the match date" if identified
+                                   else "Verified by both lineups at the same start time")
                     elif not any(name_fit(prop.player, n) for n in lineup.player):
-                        row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
-                                   note="Did not play (four teammates and five opponents confirmed)")
-                        out.append(row)
-                        continue
+                        dnp_verified = not identified
+                        if identified:
+                            # Do not void an unknown spelling just because a team name is known.
+                            our = rosters.get((start,team_key(prop.team),team_key(prop.opponent)), set())
+                            their = rosters.get((start,team_key(prop.opponent),team_key(prop.team)), set())
+                            rivals = by_match[mid][by_match[mid].team != lineup.team.iloc[0]]
+                            dnp_verified = (len(our) == 5 and name_key(prop.player) in our
+                                            and len(our & set(lineup.key)) == 4 and len(their) == 5
+                                            and set(rivals.key) == their and lineup.key.nunique() == 5)
+                        if dnp_verified:
+                            row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
+                                       note="Did not play (four teammates and five opponents confirmed)")
+                            out.append(row)
+                            continue
             if team_match is not None:  # his team's match is on HLTV: is he in it under another name?
                 match = by_match[team_match[0]]
                 lineup = match[match["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]

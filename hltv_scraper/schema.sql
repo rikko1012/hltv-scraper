@@ -262,6 +262,22 @@ CREATE TABLE IF NOT EXISTS map_headshots (
     PRIMARY KEY (mapstatsid, playerid)
 );
 
+-- Backup results without an HLTV mapstatsid. A result can only be read for
+-- the same map in the same order with the same team, player and kill count.
+-- Keep them when an official match replaces the backup. Official rows win.
+CREATE TABLE IF NOT EXISTS feed_map_hs (
+    matchid INT NOT NULL REFERENCES match_overview (matchid) ON DELETE CASCADE,
+    number INT NOT NULL CHECK (number BETWEEN 1 AND 5),
+    mapid INT NOT NULL REFERENCES maps (mapid),
+    playerid INT NOT NULL,
+    teamid INT NOT NULL,
+    k INT NOT NULL,
+    hs INT NOT NULL CHECK (hs BETWEEN 0 AND k),
+    source TEXT NOT NULL DEFAULT 'cito',
+    received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (matchid,number,playerid)
+);
+
 -- Map-stats pages that failed to load or parse: retried later, a few times.
 CREATE TABLE IF NOT EXISTS mapstats_status (
     mapstatsid INT PRIMARY KEY,
@@ -432,11 +448,13 @@ ALTER TABLE prop_status ADD COLUMN IF NOT EXISTS writer TEXT;
 -- (headshots) when a map's headshots are not stored. Always current: a view over the scraped tables.
 CREATE OR REPLACE VIEW player_series AS
 WITH m AS (
-    SELECT ps.playerid, ps.teamid, ps.matchid, mm.number, mp.name AS map, ps.k, h.hs
+    SELECT ps.playerid, ps.teamid, ps.matchid, mm.number, mp.name AS map, ps.k, coalesce(h.hs,f.hs) AS hs
     FROM player_stats ps
     JOIN match_maps mm ON mm.matchid = ps.matchid AND mm.mapid = ps.mapid
     JOIN maps mp ON mp.mapid = mm.mapid
-    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+    LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid AND h.matchid = mm.matchid
+    LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+         AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
     WHERE ps.sideid = 0
 ), n AS (
     SELECT matchid, count(*) AS maps_in_series FROM match_maps GROUP BY matchid

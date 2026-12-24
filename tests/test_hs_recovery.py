@@ -149,3 +149,27 @@ def test_official_recovery_strict_and_repeatable(db, monkeypatch):
     with pytest.raises(ValueError):
         submit(delta=1)
     assert submit() == 0
+
+
+def test_rebuild_from_hltv_without_downloads(db):
+    from test_mapstats import _k27, OVERVIEW, load, parse_mapstats_detail
+    from hltv_scraper.hs_recovery import restore_scoreboards
+
+    m, nuke = _k27(db)
+    sid = nuke.mapstats_id
+    db.save_mapstats_overview(m.match_id, sid, parse_mapstats_detail(load(OVERVIEW)))
+    with db.con, db.con.cursor() as cur:
+        cur.execute("UPDATE match_overview SET date=current_date")
+        cur.execute("SELECT playerid,k,hs FROM map_headshots ORDER BY playerid")
+        truth = cur.fetchall()
+        cur.execute("DELETE FROM map_headshots WHERE playerid=%s", (truth[0][0],))
+        cur.execute("UPDATE map_headshots SET hs=k+1 WHERE playerid=%s", (truth[1][0],))
+    assert restore_scoreboards(db, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("DELETE FROM map_headshots WHERE playerid=%s", (truth[1][0],))
+    assert restore_scoreboards(db) == 0
+    assert restore_scoreboards(db, False) == 2
+    assert restore_scoreboards(db, False) == 0
+    with db.con, db.con.cursor() as cur:
+        cur.execute("SELECT playerid,k,hs FROM map_headshots ORDER BY playerid")
+        assert cur.fetchall() == truth

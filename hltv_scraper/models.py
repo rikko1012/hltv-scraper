@@ -108,6 +108,7 @@ class MapPlayed:
     mapstats_url: str | None = None
     start_ct: int | None = None    # team that started the map on the CT side
     picked_by: int | None = None   # team that picked the map in the veto (None: decider / unknown)
+    feed_headshots: tuple[tuple[int, int, int, int], ...] = ()  # player, team, kills, HS
 
 
 @dataclass(frozen=True)

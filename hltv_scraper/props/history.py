@@ -22,14 +22,16 @@ SELECT p.playerid, p.name AS player, mo.matchid, mo.date, mo.event, mo.lan, t.na
                                           AND m3.teamid = ps.teamid LIMIT 1) AS won,
        (SELECT m4.score FROM matches m4 WHERE m4.matchid = mo.matchid AND m4.mapid = 0 AND m4.sideid = 0
                                           AND m4.teamid <> ps.teamid LIMIT 1) AS lost,
-       mm.number, mp.name AS map, ps.k, h.hs
+       mm.number, mp.name AS map, ps.k, coalesce(h.hs,f.hs) AS hs
 FROM players p
 JOIN player_stats ps ON ps.playerid = p.playerid AND ps.sideid = 0
 JOIN match_maps mm ON mm.matchid = ps.matchid AND mm.mapid = ps.mapid
 JOIN maps mp ON mp.mapid = mm.mapid
 JOIN match_overview mo ON mo.matchid = ps.matchid
 JOIN teams t ON t.teamid = ps.teamid
-LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid
+LEFT JOIN map_headshots h ON h.mapstatsid = mm.mapstatsid AND h.playerid = ps.playerid AND h.matchid = mm.matchid
+LEFT JOIN feed_map_hs f ON f.matchid=mm.matchid AND f.number=mm.number AND f.mapid=mm.mapid
+     AND f.playerid=ps.playerid AND f.teamid=ps.teamid AND f.k=ps.k
 WHERE lower(regexp_replace(p.name, '[^a-zA-Z0-9]', '', 'g')) = ANY(%(keys)s) AND mo.date >= %(since)s
 """
 

@@ -374,19 +374,31 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     """
     _stamp_unchanged(db, kind)
     todo = db.mapstats_todo(kind, limit=100_000, days=days, oldest_first=oldest_first, shard=shard)
+    def record(stored=0, failed=0, refused=0, stopped=None):
+        waiting = len(todo) - stored - failed
+        if shard is None and not days and not oldest_first:
+            db.set_state("map-scan:" + kind, json.dumps({
+                "checked": datetime.now(timezone.utc).isoformat(), "stored": stored,
+                "failed": failed, "refused": refused, "unread": waiting, "reason": stopped,
+            }))
+        log.info("%s: %d maps stored, %d failed, %d of them refused, %d unread (%s)",
+                 kind, stored, failed, refused, waiting, stopped or "finished")
+
     if not todo:
+        record()
         return 0, 0
     gate = Refusals(db, kind)
     # the economy page of a map lies behind the same door: one question is enough for both
     for g in (gate,) if kind == "overview" else (Refusals(db, "overview"), gate):
         if g.paused:
+            record(stopped="cooldown")
             log.warning("%s: %d map-stats pages wait, left alone: HLTV %s", kind, len(todo), g)
             return 0, 0
     log.info("%s: %d map-stats pages ready to read; reading up to %d", kind, len(todo), limit)
     if gate.count:      # another page each time: one page that never opens must not stand for all of them
         first = gate.count % len(todo)
         todo = [todo[first], *todo[:first], *todo[first + 1:]]
-    todo = todo[:limit]
+    stopped = "limit" if len(todo) > limit else None
     stored = failed = streak = 0
     refused: list[tuple[int, str]] = []
     opened = False
@@ -396,15 +408,17 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
     wait_for = ".stats-table" if kind == "overview" else ".equipment-categories"
     with _FetcherPool(fetcher_factory, workers) as pool:
         start, stop = 0, False
-        while start < len(todo) and not stop:
+        while start < min(limit, len(todo)) and not stop:
             if clock() > deadline:
+                stopped = "time budget"
                 log.info("%s: time budget used - the rest wait for the next scan", kind)
                 break
-            batch = todo[start:start + (1 if gate.count else workers)]      # refused last time: one page asks, not one per browser
+            batch = todo[start:min(limit, start + (1 if gate.count else workers))]      # refused last time: one page asks, not one per browser
             start += len(batch)
             pages = pool.get_all([page_url(u if u.startswith("http") else HLTV + u) for _, _, u, _ in batch], wait_for)
             for (match_id, mapstats_id, url, map_id), page in zip(batch, pages):
                 if isinstance(page, (SkippedError, NoBrowserError)):     # HLTV was not asked: nothing to learn about the page
+                    stopped = type(page).__name__
                     log.warning("%s: stopping for this scan: %s", kind, _short(page))
                     stop = True
                     break
@@ -414,6 +428,7 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
                     gate.refused()
                     log.info("%s %s (match %s) refused: %s", kind, mapstats_id, match_id, _short(page))
                     if gate.paused:
+                        stopped = "refused"
                         log.warning("%s: %d map-stats pages wait, now left alone: HLTV %s", kind, len(todo) - stored, gate)
                         stop = True
                         break
@@ -434,13 +449,14 @@ def scrape_mapstats(db, fetcher_factory: Callable[[], Fetcher], kind: str = "ove
                         # (next queue pass), then this map-stats page is tried again right away
                         log.info("match %s queued to be read again (stats changed on HLTV)", match_id)
                     if streak >= give_up_after:
+                        stopped = "failed"
                         log.warning("%s: %d failures in a row - stopping for this cycle", kind, streak)
                         stop = True
                         break
     if opened:      # others opened, so it was this page and not the door: it waits by itself, like any page that failed
         for mapstats_id, why in refused:
             db.mark_mapstats_failed(mapstats_id, kind, why)
-    log.info("%s: %d maps stored, %d failed, %d of them refused", kind, stored, failed, len(refused))
+    record(stored, failed, len(refused), stopped)
     return stored, failed
 
 
@@ -820,7 +836,7 @@ class Failsafe:
         self.matches_used += 1
         try:
             match = self.client.match(match_id)
-        except (CitoError, KeyError, TypeError) as e:  # API error or an unexpected response shape
+        except (CitoError, KeyError, TypeError, ValueError, AttributeError) as e:  # unexpected response shape
             log.warning("failsafe API could not provide match %s: %s", match_id, e)
             return False
         issues = validate_match(match, today=date.today())
