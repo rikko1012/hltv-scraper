@@ -70,8 +70,19 @@ class DemoMap:
 def flaresolverr_page(fetcher, url: str) -> tuple[str, dict[str, str], str]:
     """Load ``url`` through the fetcher's FlareSolverr session: (html, cookies, user agent).
     The cookies are what the browser holds for hltv.org after the page opened."""
-    solution = fetcher._call({"cmd": "request.get", "url": url, "session": fetcher._session,
-                              "maxTimeout": int(min(fetcher.options.timeout, fetcher.options.solve_timeout) * 1000)})["solution"]
+    solution = None
+    for attempt in range(fetcher.options.challenge_retries + 1):
+        try:   # as the fetcher's own get(): a check that does not clear gets a fresh session
+            solution = fetcher._call({
+                "cmd": "request.get", "url": url, "session": fetcher._session,
+                "maxTimeout": int(min(fetcher.options.timeout, fetcher.options.solve_timeout) * 1000)})["solution"]
+            break
+        except BlockedError as e:
+            if attempt == fetcher.options.challenge_retries:
+                raise
+            log.info("blocked on %s (%s) - retrying with a fresh session (%d/%d)", url, e, attempt + 1,
+                     fetcher.options.challenge_retries)
+            fetcher._new_session()
     html = solution.get("response", "")
     if solution.get("status", 200) >= 400:
         raise BlockedError(f"HTTP {solution.get('status')} for {url}")
