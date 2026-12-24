@@ -7,7 +7,7 @@ c=psycopg2.connect(os.environ['DSN'])
 c.set_session(readonly=True,autocommit=True)
 cur=c.cursor()
 cur.execute("""select start_time,team,opponent,market,count(*) from prop_grades
-where status='no_match' and start_time>=current_date-85 group by 1,2,3,4""")
+where status='no_match' and start_time>=current_date-28 group by 1,2,3,4""")
 offers=defaultdict(Counter)
 for start,team,opp,market,n in cur.fetchall():
     offers[(start,*sorted((team_key(team),team_key(opp))))][market]+=n
@@ -26,7 +26,7 @@ while dates:
         print('CHECK',day,end,page,len(d),client.monthly_remaining,flush=True)
         out.extend(d)
         if len(d)<200:break
-    if n>=24:break
+    if n>=6:break
 ct=Counter()
 for (dt,a,b),count in sorted(offers.items(),reverse=True):
     hits=[]
