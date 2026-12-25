@@ -1,6 +1,7 @@
 """Recovery from the existing match API when primary map pages and demos lack HS."""
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -9,6 +10,62 @@ from psycopg2.extras import execute_values
 from .parsers.common import map_key
 from .hs_coverage import flag_regrade
 from .sources.cito import CitoClient, CitoError, completed_map, embedded_stats
+
+
+def bind_steam_ids(mid, number, detail, rows, lineup, scores):
+    """Resolve replay IDs against the official map only. Never save a global alias.
+
+    Some replay scoreboards use Steam64 for all or part of the roster.
+    Require the correct result for both sides, then an exact one-to-one match
+    on team, nickname, kills and deaths. The usual HS checks still apply.
+    """
+    key = f"cs2-match-{mid}"
+    mk = f"{key}-map-{number}"
+    maps = [m for m in detail.get("maps") or [] if m.get("id") == mk]
+    if (len(maps) != 1 or not completed_map(maps[0], mid, number)
+            or detail.get("id") != key or detail.get("status") != "completed"
+            or detail.get("isForfeit") or detail.get("statsEligible") is False):
+        return []
+    score_by_id = {f"cs2-team-{t}": s for t, s in scores}
+    if len(score_by_id) != 2 or len(scores) != 2 or len(set(score_by_id.values())) != 2:
+        return []
+    host = [(detail.get(f"team{i}Id"), maps[0].get(f"team{i}Score")) for i in (1, 2)]
+    if any(type(v) is not int or v < 0 for _, v in host) or dict(host) != score_by_id:
+        return []
+    if len(lineup) != 10 or len({p for p, *_ in lineup}) != 10:
+        return []
+    expected = {}
+    for pid, team, k, d, nick in lineup:
+        tid = f"cs2-team-{team}"
+        if (tid not in score_by_id or not nick or type(k) is not int or type(d) is not int
+                or not nick.strip() or (tid, nick.casefold()) in expected):
+            return []
+        expected[tid, nick.casefold()] = (pid, k, d)
+    bound, ids = [], set()
+    for row in rows:
+        if row.get("mapId") != mk:
+            continue
+        raw, name = row.get("playerId"), row.get("playerName")
+        if (not isinstance(raw, str) or raw in ids or not isinstance(name, str)
+                or row.get("matchId") != key or row.get("isForfeit") or row.get("statsEligible") is False):
+            return []
+        ids.add(raw)
+        person = expected.pop((row.get("teamId"), name.casefold()), None)
+        if not person:
+            return []
+        pid, k, d = person
+        if (type(row.get("kills")) is not int or row["kills"] != k
+                or type(row.get("deaths")) is not int or row["deaths"] != d):
+            return []
+        if raw != f"cs2-player-{pid}":
+            if not re.fullmatch(r"cs2-player-steam-7656119[0-9]{10}", raw):
+                return []
+            player = row.get("player")
+            if (not isinstance(player, dict) or player.get("id") != raw
+                    or str(player.get("nickname")).casefold() != name.casefold()):
+                return []
+        bound.append(dict(row, playerId=f"cs2-player-{pid}"))
+    return bound if not expected else []
 
 
 def verified(mid, number, name, detail, rows, expected):
@@ -44,14 +101,26 @@ def verified(mid, number, name, detail, rows, expected):
 def apply(db, mid, detail, rows, dry=True):
     saved = matched = 0
     with db.con, db.con.cursor() as cur:
-        cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name FROM match_maps mm JOIN maps m USING(mapid)
+        cur.execute("""SELECT mm.number,mm.mapid,mm.mapstatsid,m.name,mo.source FROM match_maps mm JOIN maps m USING(mapid)
                        JOIN match_overview mo USING(matchid) WHERE mm.matchid=%s AND mo.source IN ('hltv','cito')
                        FOR SHARE OF mm""", (mid,))
-        for number, mapid, sid, name in cur.fetchall():
-            cur.execute("""SELECT playerid,teamid,k FROM player_stats
-                           WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE""", (mid, mapid))
-            roster = cur.fetchall()
-            hits = verified(mid, number, name, detail, rows, roster)
+        for number, mapid, sid, name, source in cur.fetchall():
+            cur.execute("""SELECT ps.playerid,ps.teamid,ps.k,ps.d,p.name
+                           FROM player_stats ps JOIN players p USING(playerid)
+                           WHERE matchid=%s AND mapid=%s AND sideid=0 FOR SHARE OF ps""", (mid, mapid))
+            lineup = cur.fetchall()
+            roster = [p[:3] for p in lineup]
+            candidate = rows
+            steam = any(r.get("mapId") == f"cs2-match-{mid}-map-{number}"
+                        and str(r.get("playerId")).startswith("cs2-player-steam-") for r in rows)
+            if steam:
+                if source != "hltv":
+                    continue
+                cur.execute("""SELECT teamid,score FROM matches WHERE matchid=%s AND mapid=%s
+                               AND sideid=0 FOR SHARE""", (mid, mapid))
+                candidate = bind_steam_ids(mid, number, detail, rows, lineup, cur.fetchall())
+                print("Replay players matched to HLTV", mid, number, len(candidate))
+            hits = verified(mid, number, name, detail, candidate, roster)
             if not hits:
                 continue
             if sid is None:
@@ -77,7 +146,9 @@ def apply(db, mid, detail, rows, dry=True):
                 raise RuntimeError("HS readback failed")
             cur.execute("""INSERT INTO scraper_state(key,value) VALUES (%s,%s)
                            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()""",
-                        (f"hs-api:{sid}", json.dumps(dict(source="cito", matchid=mid, number=number, added=sorted(missing)))))
+                        (f"hs-api:{sid}", json.dumps(dict(source="cito", matchid=mid, number=number,
+                                                         id_scheme="replay" if steam else "hltv",
+                                                         added=sorted(missing)))))
             saved += len(missing)
         if saved:
             flag_regrade(cur)

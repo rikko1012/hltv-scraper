@@ -4,6 +4,43 @@ from hltv_scraper.hs_recovery import GAPS
 from test_mapstats import _k27
 
 
+def test_steam_replay_requires_whole_exact_hltv_scoreboard(db):
+    m, nuke = _k27(db)
+    mid = m.match_id
+    key = f"cs2-match-{mid}"
+    with db.con, db.con.cursor() as c:
+        # The compact K27 fixture supplies only K. Populate a synthetic
+        # death column so mismatches can be rejected independently of kills.
+        c.execute("UPDATE player_stats SET d=10+mod(playerid,10) WHERE matchid=%s", (mid,))
+        c.execute("""SELECT mm.number,ps.playerid,ps.teamid,ps.k,ps.d,p.name FROM player_stats ps
+                     JOIN match_maps mm USING(matchid,mapid) JOIN players p USING(playerid)
+                     WHERE mm.mapstatsid=%s AND sideid=0 ORDER BY ps.playerid""", (nuke.mapstats_id,))
+        lineup = c.fetchall()
+    number = lineup[0][0]
+    mk = f"{key}-map-{number}"
+    (a, ax), (b, bx) = db.map_team_scores(nuke.mapstats_id).items()
+    played = dict(id=mk, mapName="Nuke", team1Score=ax, team2Score=bx)
+    detail = dict(id=key, status="completed", team1Id=f"cs2-team-{a}", team2Id=f"cs2-team-{b}", maps=[played])
+    rows = []
+    for i, (_, pid, tid, k, d, nick) in enumerate(lineup):
+        raw = f"cs2-player-steam-{76561198774029735+i}"
+        rows.append(dict(matchId=key, mapId=mk, playerId=raw, playerName=nick.lower(),
+                         player=dict(id=raw, nickname=nick), teamId=f"cs2-team-{tid}",
+                         kills=k, deaths=d, headshots=k//2))
+    for change in (dict(playerId="cs2-player-7"),dict(playerName="unknown"),dict(player={}),
+                   dict(deaths=500),dict(kills=300),dict(headshots=None),dict(teamId="cs2-team-1"),
+                   dict(playerId=rows[1]["playerId"], player=dict(rows[0]["player"],id=rows[1]["playerId"]))):
+        assert apply(db,mid,detail,[dict(rows[0],**change),*rows[1:]],False) == (0,0)
+    assert apply(db,mid,dict(detail,maps=[dict(played,team1Score=150)]),rows,False) == (0,0)
+    assert apply(db,mid,detail,rows[:-1],False) == (0,0)
+    assert apply(db,mid,detail,rows[::-1],False) == (10,0)
+    assert apply(db,mid,detail,rows,False) == (0,10)
+    with db.con, db.con.cursor() as c:
+        c.execute("SELECT playerid,k,hs FROM map_headshots ORDER BY playerid")
+        assert c.fetchall() == [(pid,k,k//2) for _,pid,_,k,_,_ in lineup]
+    assert db.get_state("hs:regrade")
+
+
 def test_hosted(db, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     m, nuke = _k27(db)

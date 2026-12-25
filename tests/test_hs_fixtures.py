@@ -67,6 +67,29 @@ def example(f):
                            playerStats=[],team1Score=None,team2Score=None)])
 
 
+def test_book_full_label_matches_only_verified_zero_round_fixture_at_that_start(db):
+    m = replace(planned(db, 7), team1="The Huns", team2="WXM")
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE prop_grades SET team='Wept Xyloid Melancholy', opponent='The Huns'")
+    fixtures.remember(db, [m])
+    fixtures.mark_defaults(db, [Result(MID,"The Huns",0,"WXM",1,"X",URL,"def")])
+    f, = fixtures.due(db)
+    assert fixtures.confirm(db, f, dict(example(f),team1Name="The Huns",team2Name="WXM"))
+    rows = pd.DataFrame([prop(str(i),"outccc","headshots",10.5,team="Wept Xyloid Melancholy",
+                              opponent=op, start=(m.time.astimezone(timezone.utc)+timedelta(minutes=shift)).strftime("%Y-%m-%d %H:%M"),
+                              seen="2025-01-01 00:00")
+                         for i,(op,shift) in enumerate([("The Huns",0),("The Huns",1),("Other",0)])])
+    def check(data):
+        return grade(rows,data,now=m.time+timedelta(hours=6),
+                     verified_defaults=fixtures.confirmed_walkovers(db)).set_index("line_id")
+    outcomes = check(STATS)
+    assert outcomes.loc["0","status"]=="void" and outcomes.loc["0","matchid"]==MID
+    assert outcomes.actual.isna().all() and set(outcomes.loc[["1","2"],"status"])=={"pending"}
+    assert check(STATS.assign(matchid=MID)).loc["0","status"]=="pending"
+    fixtures.remember(db,[replace(m,match_id=MID+1,url=URL.replace(str(MID),str(MID+1)))])
+    assert not fixtures.confirmed_walkovers(db)
+
+
 @pytest.mark.parametrize("change", [
     {"roundsPlayed":1}, {"roundsPlayed":None}, {"playerStats":[{}]}, {"playerStats":None},
     {"matchId":"wrong"}, {"status":"live"}, {"forfeitStage":"during_map"}, {"statsEligible":True},
