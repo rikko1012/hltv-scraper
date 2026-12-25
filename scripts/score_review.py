@@ -28,7 +28,7 @@ client=CitoClient.from_env(reserve=80)
 data=client.scoreboards([2401259,2401262])
 d=data[2401259]
 rows=[p for m in d['maps'] for p in m['playerStats']]
-print("CHECK match-dry-run",hs.apply(db,2401259,d,rows,dry=True))
+
 with db.con, db.con.cursor() as c:
  c.execute("SELECT number,mapid,mapstatsid FROM match_maps WHERE matchid=2401259")
  for num,mp,sid in c.fetchall():
@@ -37,6 +37,9 @@ with db.con, db.con.cursor() as c:
   c.execute("SELECT teamid,score FROM matches WHERE matchid=2401259 AND mapid=%s AND sideid=0",(mp,))
   score=c.fetchall()
   s=d["maps"][num-1]
+  bound=hs.bind_steam_ids(2401259,num,d,rows,local,score)
+  hits=hs.verified(2401259,num,s["mapName"],d,bound,[p[:3] for p in local])
+  print("CHECK bound",num,len(bound),len(hits),len(set(maps[sid]) & set(hits)))
   print("CHECK cross",num,score,d["team1Id"],s["team1Score"],d["team2Id"],s["team2Score"],local)
   print("CHECK api",num,[(r["playerName"],r["teamId"],r["kills"],r["deaths"],r["player"]["nickname"]) for r in s['playerStats']])
 planned=f.due(db)
