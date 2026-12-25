@@ -16,15 +16,11 @@ from psycopg2.extras import execute_values
 
 from .hs_coverage import flag_regrade
 from .models import Result
-from .props.grade import team_key
+from .props.grade import fixture_pair as pair
 from .sources.cito import CitoClient, CitoError, embedded_stats, to_match
 from .validate import ERROR, RETRY, validate_match
 
 log = logging.getLogger(__name__)
-
-
-def pair(a, b):
-    return tuple(sorted((team_key(a or ""), team_key(b or ""))))
 
 
 def official_url(mid, url):
@@ -183,16 +179,18 @@ def confirm(db, f, detail):
 
 def confirmed_walkovers(db):
     with db.con, db.con.cursor() as cur:
-        cur.execute("""SELECT starts,team1,team2,matchid FROM hs_fixtures f
-              WHERE confirmed IS NOT NULL AND default_at IS NOT NULL AND live_at IS NULL
+        cur.execute("""SELECT starts,team1,team2,matchid,
+                (confirmed IS NOT NULL AND default_at IS NOT NULL AND live_at IS NULL
                 AND confirmed->>'type'='before_start' AND confirmed->>'rounds'='0'
                 AND confirmed->>'match'='cs2-match-'||matchid
                 AND NOT EXISTS(SELECT FROM match_overview WHERE matchid=f.matchid)
-                AND NOT EXISTS(SELECT FROM upcoming_matches WHERE matchid=f.matchid)""")
+                AND NOT EXISTS(SELECT FROM upcoming_matches WHERE matchid=f.matchid))
+              FROM hs_fixtures f
+              WHERE starts IN (SELECT starts FROM hs_fixtures WHERE confirmed IS NOT NULL)""")
         matches = {}
-        for dt, a, b, mid in cur.fetchall():
+        for dt, a, b, mid, verified in cur.fetchall():
             key = (dt, *pair(a, b))
-            matches[key] = mid if key not in matches else None
+            matches[key] = mid if verified and key not in matches else None
         return {key: mid for key, mid in matches.items() if mid}
 
 

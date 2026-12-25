@@ -92,6 +92,14 @@ def team_key(name) -> str:
     return _team_key(str(name or ""))
 
 
+def fixture_pair(a, b):
+    """Only for reconciling an exact scheduled kickoff, never a fuzzy player match."""
+    # 2401262: Underdog spells out WXM. Both teams and all ten players confirmed.
+    labels = {"weptxyloidmelancholy": "wxm"}
+    keys = (team_key(a), team_key(b))
+    return tuple(sorted(labels.get(k, k) for k in keys))
+
+
 @lru_cache(maxsize=None)
 def _team_key(name: str) -> str:
     words = re.findall(r"[a-z0-9]+", plain(name).lower())
@@ -518,8 +526,12 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     continue
         if candidates is None or candidates.empty:
             identity = (start, *sorted((team_key(prop.team), team_key(prop.opponent))))
-            walked = WALKOVERS.get(identity) or (verified_defaults or {}).get(identity)
-            if walked and walked not in by_match and now - start > NO_MATCH_AFTER:
+            confirmed = (verified_defaults or {}).get((start, *fixture_pair(prop.team, prop.opponent)))
+            walked = WALKOVERS.get(identity) or confirmed
+            # A verified HLTV default and independent zero-round result have
+            # both arrived. The two-day timeout is for an unknown result.
+            wait = timedelta(hours=3) if confirmed == walked else NO_MATCH_AFTER
+            if walked and walked not in by_match and now - start >= wait:
                 row.update(status="void", matchid=walked, hltv_date=str(start.date()),
                            note="Walkover before play. No maps played.")
                 out.append(row)
