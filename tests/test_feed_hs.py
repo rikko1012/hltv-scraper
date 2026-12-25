@@ -257,8 +257,8 @@ def test_recovery_after_incomplete_match(db, tmp_path, monkeypatch):
         assert cur.fetchone()[0] == m.match_id
 
 def test_pending_retry_does_not_wait_for_background_cooldown(db, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
     detail, rows = feed()
+    monkeypatch.chdir(tmp_path)
     m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
     db.save_match(m, source="cito")
     key = f"hs-api-check:{m.match_id}"
