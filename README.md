@@ -398,7 +398,8 @@ minute-by-minute lines run the receiver above.
   (e.g. `host=… port=5432 dbname=hltv user=hltv_writer password=… sslmode=require`) to write to your
   own Postgres (Neon, Supabase, a VPS…).
 - `live-check.yml`: daily live scrape of rankings, results, a match page and the schedule with the
-  `flaresolverr`, `camoufox` and `scrapling` backends, so layout or Cloudflare changes are caught early.
+  `flaresolverr`, `camoufox` and `scrapling` backends, so layout or Cloudflare changes are caught early. A push to the default
+  branch that changes page loading or parsing checks the `auto` backend only, to keep traffic to HLTV low.
 - `tests.yml`: the test suite (offline fixtures + PostgreSQL) on every push.
 
 ## Development
