@@ -55,3 +55,7 @@ jobs:
           else
             scripts/alert.sh close headshots
           fi
+          if [ -f hs-publication-failed ] || [ ! -f hs-checked ]; then
+            echo "::error::Headshot publication overdue or verification incomplete. See job summary."
+            exit 1
+          fi

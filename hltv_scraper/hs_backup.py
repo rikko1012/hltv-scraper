@@ -107,7 +107,8 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     with db.con, db.con.cursor() as cur:
         cur.execute(gaps + """
           AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-api-check:'||mo.matchid
-                          AND s.updated_at > now()-interval '12 hours')
+                          AND s.updated_at > now() - CASE WHEN p.lines > 0
+                     THEN interval '60 minutes' ELSE interval '12 hours' END)
           -- The configured plan includes 30 days. Keep an older pending match
           -- from failing an entire fresh batch. Archive recovery has no cutoff.
           AND mo.date >= current_date-29

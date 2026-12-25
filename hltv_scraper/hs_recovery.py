@@ -25,7 +25,8 @@ WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source IN ('hltv','ci
 """
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
-                 AND s.updated_at > now()-interval '12 hours')
+                 AND s.updated_at > now() - CASE WHEN p.lines > 0
+                     THEN interval '60 minutes' ELSE interval '12 hours' END)
  ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 5
 """
 
@@ -233,6 +234,11 @@ def report(db, dry):
                       f"{last_scan['reason'] or 'Finished'}.", file=summary)
             if pages < total:
                 print("::warning::Some map details are unavailable even if headshots were recovered separately.")
+    # Each pass replaces the previous result. Only the final report drives CI.
+    failed = Path("hs-publication-failed")
+    failed.unlink(missing_ok=True)
+    if issues:
+        failed.touch()
     if gaps or issues:
         print("::warning::Incomplete headshot results. See job summary.")
         with open("hs-gap.md", "w") as f:

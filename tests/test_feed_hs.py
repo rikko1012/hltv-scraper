@@ -255,3 +255,24 @@ def test_recovery_after_incomplete_match(db, tmp_path, monkeypatch):
         assert cur.fetchone() == (None,)
         cur.execute(GAPS)
         assert cur.fetchone()[0] == m.match_id
+
+def test_pending_retry_does_not_wait_for_background_cooldown(db, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    detail, rows = feed()
+    m = cito.to_match(detail, [dict(s, headshots=None) for s in rows])
+    db.save_match(m, source="cito")
+    key = f"hs-api-check:{m.match_id}"
+    db.set_state(key, "not listed")
+    client = cito.CitoClient("test")
+    calls = []
+    monkeypatch.setattr(client, "get", lambda path: calls.append(path) or detail)
+    with db.con, db.con.cursor() as c:
+        c.execute("UPDATE match_overview SET date=current_date")
+        c.execute("UPDATE scraper_state SET updated_at=now()-interval '2 hours' WHERE key=%s", (key,))
+    recover_api(db, GAPS, False, client, lambda _: None)
+    assert not calls
+    with db.con, db.con.cursor() as c:
+        c.execute("""INSERT INTO prop_grades(book,line_id,market,status,matchid)
+                     VALUES ('pp','retry','headshots','pending',%s)""", (m.match_id,))
+    recover_api(db, GAPS, False, client, lambda _: None)
+    assert calls == [f"/cs2/matches/cs2-match-{m.match_id}"]

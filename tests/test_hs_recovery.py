@@ -286,6 +286,7 @@ def test_unattached_or_delayed_scores_cannot_pass_on_an_empty_map_queue(db, tmp_
         c.execute("""INSERT INTO scraper_state(key,value,updated_at)
                      VALUES ('hs:regrade','unpublished',now()-interval '1 hour')""")
     report(db,False)
+    assert (tmp_path / "hs-publication-failed").exists()
     assert all(x in alert.read_text() for x in ("1 unmatched","1 headshot lines pending",
                                                 "1 unsettled","90 minutes","45 minutes"))
     with db.con, db.con.cursor() as c:
@@ -293,3 +294,4 @@ def test_unattached_or_delayed_scores_cannot_pass_on_an_empty_map_queue(db, tmp_
         c.execute("DELETE FROM scraper_state WHERE key='hs:regrade'")
     report(db,False)
     assert not alert.exists()
+    assert not (tmp_path / "hs-publication-failed").exists()
