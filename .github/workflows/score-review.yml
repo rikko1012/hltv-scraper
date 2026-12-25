@@ -1,0 +1,20 @@
+name: CS2 score coverage diagnostics
+on:
+  push:
+    branches: [codex/score-review-1225]
+    paths: [scripts/score_review.py, .github/workflows/score-review.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pip install -q .
+      - run: python -u -m scripts.score_review
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
