@@ -1,38 +1,48 @@
-import psycopg2,os, time
-from hltv_scraper.sources.cito import CitoClient, CitoError
-con=psycopg2.connect(os.environ['HLTV_DB_DSN'],connect_timeout=15)
-con.set_session(readonly=True)
-with con,con.cursor() as c:
- c.execute("""SELECT mapstatsid, count(*), sum(hs) FROM map_headshots WHERE mapstatsid BETWEEN 246999 AND 247016 GROUP BY 1 ORDER BY 1""")
- print("CHECK result",c.fetchall())
- c.execute("""SELECT matchid,starts,team1,team2,live_at,default_at,checked_at,confirmed FROM hs_fixtures WHERE matchid=2401262 OR starts::date='2026-12-25'""")
- for r in c.fetchall():print("CHECK fixture",r)
- c.execute("""SELECT matchid,start_time,status,count(*) FROM prop_grades WHERE market='headshots' AND start_time>='2026-12-25' GROUP BY 1,2,3 ORDER BY 2""")
- print("CHECK offers",c.fetchall()[:12])
- c.execute("""SELECT column_name FROM information_schema.columns WHERE table_name='player_stats' ORDER BY ordinal_position""")
- print("CHECK columns",[x[0] for x in c.fetchall()])
- c.execute("""SELECT key, left(value,180),updated_at FROM scraper_state WHERE key LIKE '%refus%' OR key LIKE '%overview%' OR key LIKE 'hs:regrade' LIMIT 10""")
- for row in c.fetchall():print("CHECK state",row)
+import os, collections
+from hltv_scraper.db import Database
+from hltv_scraper import hs_fixtures as f, hs_backup as hs
+from hltv_scraper.hs_recovery import GAPS
+from hltv_scraper.sources.cito import CitoClient
+db=Database({"dsn":os.environ["HLTV_DB_DSN"]},waits=())
+db.con.set_session(readonly=True)
+with db.con, db.con.cursor() as c:
+ c.execute("SELECT mapstatsid,playerid,k,hs FROM map_headshots WHERE mapstatsid=ANY(%s) ORDER BY mapstatsid,playerid",([246999,247000,247001,247002,247007,247014,247015,247016],))
+ maps={}
+ for sid,p,k,h in c.fetchall():maps.setdefault(sid,[]).append((p,k,h))
+ for sid,rows in maps.items():
+  chk=0
+  for r in rows:
+   for v in r:chk=(chk*31+v)%1000000007
+  print('CHECK map',sid,len(rows),chk)
+ c.execute("SELECT matchid,book,status,result,player,maps,line,actual,map_values FROM prop_grades WHERE market='headshots' AND matchid=ANY(%s) ORDER BY matchid,book,player",([2401259,2401406,2401407],))
+ out=c.fetchall()
+ print('CHECK summary',len(out),collections.Counter((r[0],r[1],r[2],r[3]) for r in out))
+ for row in out:print("CHECK line","|".join(map(str,row)))
+ c.execute("SELECT market,status,matchid,count(*),count(actual) FROM prop_grades WHERE start_time='2026-12-25T09:00:00Z' AND (team='The Huns' OR opponent='The Huns') GROUP BY 1,2,3")
+ print("CHECK defaults",c.fetchall())
+ c.execute(GAPS)
+ print("CHECK remaining",c.fetchall()[:5])
+ c.execute("SELECT count(*) FILTER (WHERE status='pending' AND start_time<now()-interval '6 hours'), count(*) FILTER (WHERE status='no_match' AND start_time>='2026-12-01'), max(updated_at) FROM prop_grades WHERE market='headshots'")
+ print("CHECK overdue",c.fetchall())
 client=CitoClient.from_env(reserve=80)
-batch=client.scoreboards([2401259,2401261,2401406,2401407,2401262])
-print("CHECK budget",client.monthly_remaining)
-for mid,detail in batch.items():
- print('CHECK match',mid,detail['status'],detail.get('startsAt'),detail.get('team1Name'),detail.get('team2Name'),detail.get('resultType'),detail.get('isForfeit'),str(detail.get('availableSubresources'))[:260],str(detail.get('dataAvailability'))[:260])
- for m in detail.get('maps',[]):
-  ps=m.get('playerStats') or []
-  print("CHECK map",mid,m['mapNumber'],m.get('roundsPlayed'),m.get('forfeitStage'),len(ps),sum(type(p.get('headshots')) is int for p in ps),str(m.get('dataAvailability'))[:240],str(m.get("unavailableReason"))[:110])
-  if mid==2401259 and ps:
-   print("CHECK example",str({k:v for k,v in ps[0].items() if k in ('source','player','playerId','playerName','ctKills','tKills','kills','deaths','assists','headshots')})[:1000])
-   print("CHECK Steam",[(p['playerName'],p['kills'],p['headshots'],p['deaths'],p['assists'],p.get('ctKills'),p.get('tKills')) for p in ps])
-  if mid==2401406 and ps:
-   print("CHECK nohs",m['mapNumber'],[(p['playerName'],p['kills'],p.get('headshotPercent'),p.get('source')) for p in ps[:2]],str(ps[0].get('dataAvailability'))[:200])
-for mid in (2401406,2401259):
- if not client.has_budget:break
- time.sleep(6.3)
- try:
-  rows=client.get(f"/cs2/maps/cs2-match-{mid}-map-1/rounds")
-  print("CHECK rounds",mid,type(rows),str(rows)[:800])
- except CitoError as exc:
-  print("CHECK error rounds",mid,exc.status)
-  if exc.status in (401,403,429):break
+data=client.scoreboards([2401259,2401262])
+d=data[2401259]
+rows=[p for m in d['maps'] for p in m['playerStats']]
+print("CHECK match-dry-run",hs.apply(db,2401259,d,rows,dry=True))
+with db.con, db.con.cursor() as c:
+ c.execute("SELECT number,mapid,mapstatsid FROM match_maps WHERE matchid=2401259")
+ for num,mp,sid in c.fetchall():
+  c.execute('SELECT ps.playerid,ps.teamid,ps.k,ps.d,p.name FROM player_stats ps JOIN players p USING(playerid) WHERE matchid=2401259 AND mapid=%s AND sideid=0',(mp,))
+  local=c.fetchall()
+  c.execute("SELECT teamid,score FROM matches WHERE matchid=2401259 AND mapid=%s AND sideid=0",(mp,))
+  score=c.fetchall()
+  s=d["maps"][num-1]
+  print("CHECK cross",num,score,d["team1Id"],s["team1Score"],d["team2Id"],s["team2Score"],local)
+  print("CHECK api",num,[(r["playerName"],r["teamId"],r["kills"],r["deaths"],r["player"]["nickname"]) for r in s['playerStats']])
+planned=f.due(db)
+print("CHECK due",[(x.mid,x.key,x.defaulted) for x in planned])
+for x in planned:
+ if x.mid==2401262:
+  d=data[x.mid]
+  print("CHECK forfeit",f.preplay_default(x,d),[(k,d.get(k)) for k in ('team1Score','team2Score','resultType')],{k:d['maps'][0].get(k) for k in ('id','playerStats','statsEligible','resultType','forfeitStage','team1Score','team2Score','status','roundsPlayed','isForfeit')})
 
