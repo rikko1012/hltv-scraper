@@ -264,7 +264,9 @@ def test_regrade_acks_only_the_exact_published_revision(db, monkeypatch):
         assert c.fetchone() == (1,)
 
 
-def test_alert_needs_current_committed_publication_and_no_unresolved_offers(db):
+def test_alert_needs_current_committed_publication_and_no_unresolved_offers(db, monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     from scripts.hs_ready import published
     with db.con, db.con.cursor() as cur:
         assert not published(cur)
