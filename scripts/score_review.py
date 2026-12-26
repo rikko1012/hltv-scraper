@@ -23,7 +23,7 @@ from hltv_scraper.props.grade import name_key, team_key, opponent_fit, name_fit
 
 PRIMARY = {2401325, 2401328, 2400717, 2400707, 2401369, 2401038, 2401331, 2401311, 2400698, 2401275}
 OTHERS = {2401099, 2400960, 2401100, 2400842, 2400940, 2400967, 2401256, 2401107, 2401122, 2401329,
-          2401386, 2400829, 2400859, 2400944, 2400716, 2401250, 2401022, 2400968, 2400949, 2401185}
+          2401386, 2401388, 2400829, 2400859, 2400944, 2400716, 2401250, 2401022, 2400968, 2400949, 2401185}
 STAGE = "initialization"
 
 
@@ -99,8 +99,25 @@ def records(dsn):
                            AND start_time < timestamptz '2027-01-01 00:00Z'
                          ORDER BY matchid,start_time,team""", (mids,))
             offers = c.fetchall()
+            STAGE = "public roster references"
+            names = {name_key(r[4]) for r in offers if r[10] and r[6] == "headshots"}
+            if not names or len(names) > 75:
+                raise RuntimeError()
+            c.execute("""WITH target AS (
+                    SELECT playerid,name FROM players
+                    WHERE regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = ANY(%s)
+                    LIMIT 151)
+                SELECT t.playerid,t.name,ps.teamid,mo.matchid,mo.date
+                FROM target t JOIN player_stats ps ON ps.playerid=t.playerid
+                JOIN match_overview mo ON mo.matchid=ps.matchid
+                WHERE ps.sideid=0 AND ps.mapid=0
+                  AND mo.date BETWEEN date '2026-09-01' AND date '2026-12-26'
+                ORDER BY mo.date DESC,mo.matchid LIMIT 10001""", (sorted(names),))
+            history = c.fetchall()
+            if len(history) > 10000:
+                raise RuntimeError()
             db.con.rollback()
-    return related, pages, maps, offers
+    return related, pages, maps, offers, history
 
 
 def roster_keys(offers, path):
@@ -120,12 +137,16 @@ def roster_keys(offers, path):
     return data
 
 
-def emit(related, pages, maps, offers, path):
+def emit(related, pages, maps, offers, history, path):
     global STAGE
     STAGE = "public evidence"
     evidence = defaultdict(dict)
     rosters = defaultdict(lambda: defaultdict(set))
+    sides = defaultdict(dict)
+    roster_ids = defaultdict(set)
     for mid, number, sid, map_name, tid, team, pid, player, k, hs, official in maps:
+        sides[mid][team] = tid
+        roster_ids[mid].add(pid)
         rosters[mid][team].add(name_key(player))
         m = evidence[mid].setdefault(number, dict(map=public(map_name), sid=sid, teams={}, verified=0))
         m["teams"].setdefault(tid, []).append(pid)
@@ -134,6 +155,7 @@ def emit(related, pages, maps, offers, path):
             m["id20700"] = [k, hs]
     starts = defaultdict(Counter)
     anomalies = Counter()
+    absences = Counter()
     listing = roster_keys(offers, path)
     for mid, kickoff, label, other, player, status, market, selection, line, actual, absent in offers:
         if market != "headshots":
@@ -153,19 +175,34 @@ def emit(related, pages, maps, offers, path):
         score = f"{len(ours & teams[owner])}/{len(ours)} vs {len(theirs & teams[rival])}/{len(theirs)}"
         anomalies[mid, utc(kickoff), public(label), public(other), status, score,
                   sum(name_fit(player, p) for p in teams[owner])] += 1
+        if absent and status == "void":
+            name = name_key(player)
+            if not re.fullmatch("[a-z0-9]{1,25}", name):
+                raise RuntimeError()
+            tid = sides[mid].get(owner)
+            near = sorted((abs((day - kickoff.date()).days), teamid, pid, gid)
+                          for pid, nick, teamid, gid, day in history if name_key(nick) == name)
+            own = [v for v in near if v[1] == tid]
+            actual = sorted({v[2] for v in near if v[2] in roster_ids[mid]})
+            absences[mid, utc(kickoff), team_key(label), team_key(other), tid, sides[mid].get(rival), name,
+                     str(sorted({v[2] for v in near})[:4]), str((own or near)[:1]), str(actual)] += 1
     for mid, day, forfeits, url, raw, scheduled in pages:
-        if mid not in related:
+        if mid not in related and mid not in starts:
             continue
         clock, defaults = from_archive(mid, url, raw)
         for m in evidence[mid].values():
             if all(len(ids) == 5 for ids in m["teams"].values()):
                 m["teams"] = list(m["teams"])
-        print("FIXTURE", json.dumps(dict(mid=mid, teams=list(map(public, rosters[mid])), date=str(day),
+        print("FIXTURE", json.dumps(dict(mid=mid, teams={public(t):v for t,v in sides[mid].items()}, date=str(day),
               hltv=clock, fixture=utc(scheduled), book=starts[mid], forfeits=forfeits,
               default_slots=defaults, maps=evidence[mid]), separators=(",", ":")))
     print("ROSTER EVIDENCE", "pregame snapshots" if path else "closing lines only")
     for key, count in anomalies.most_common(75):
         print("ROSTER", count, *key, sep="|")
+    print("ABSENCE|count|match|utc|team|opponent|tid|oppid|public nick key|observed IDs|"
+          "nearest same team else any [days, teamid, playerid, matchid]|IDs actually on board")
+    for key, count in absences.most_common(75):
+        print("ABSENCE", count, *key, sep="|")
 
 
 if __name__ == "__main__":
