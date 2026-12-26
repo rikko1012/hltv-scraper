@@ -34,6 +34,7 @@ from .board import prop_keys
 from .confirmed import (
     KZG_MATCH, KZG_OFFER, KZG_PLAYERS, REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
     REVIEWED_LABELS, REVIEWED_PLAYER_IDS, REVIEWED_SERIES, REVIEWED_SUBS, WALKOVERS,
+    WW_LISTING, WW_ROSTERS, WW_START,
 )
 
 COLUMNS = ["line_id", "book", "start_time", "player", "team", "opponent", "market", "maps", "line", "odds_type",
@@ -671,6 +672,34 @@ def _kzg_absence(prop, rosters, match):
             and other == set(KZG_PLAYERS[8536].values()))
 
 
+def _ww_transfer(prop, rosters, matches, coverage):
+    """Verify the same four official players on every map before and after the move."""
+    a, b = team_key(prop.team), team_key(prop.opponent)
+    nick = name_key(prop.player)
+    if (getattr(prop, "book", None) != "underdog" or str(prop.maps) != "1-2"
+            or pd.isna(prop.seen_utc) or prop.seen_utc >= WW_START or {a, b} != set(WW_LISTING)
+            or nick not in WW_LISTING[a] or rosters.get((WW_START, a, b)) != WW_LISTING[a]
+            or rosters.get((WW_START, b, a)) != WW_LISTING[b]):
+        return None
+    for mid, (day, count, teams) in WW_ROSTERS.items():
+        match = matches.get(mid)
+        if (match is None or not {"teamid", "opponentid", "playerid", "listed_maps", "forfeited_maps"}
+                <= set(match.columns) or set(match.date) != {day} or set(match.forfeited_maps) != {0}
+                or set(match.teamid) != set(teams) or set(match.number) != set(range(1, count + 1))
+                or coverage(mid) != (True, set())):
+            return None
+        for tid, (label, players) in teams.items():
+            side = match[match.teamid == tid]
+            if set(side.team.map(team_key)) != {label} or set(zip(side.playerid, side.key)) != set(players.items()):
+                return None
+    current = matches[2400160]
+    if nick == "riil3":
+        return 2400160, None  # absent from both sides of both verified maps
+    team = 12967 if a == "ww" else 14147
+    hit = current[(current.teamid == team) & (current.key == nick)]
+    return (2400160, hit) if len(hit) == 2 else None
+
+
 def _reviewed_offer(prop, match, lineup):
     """Return a verified player, an empty frame for the wrong side, or no evidence."""
     start = prop.start_utc
@@ -809,17 +838,20 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     candidates = candidates[candidates.matchid == selected]
                     direct = not candidates.empty
         reviewed_mid = None
-        if not direct:
-            reviewed = _reviewed_series(by_match, prop, start)
+        transfer = _ww_transfer(prop, rosters, by_match, coverage) if hs and start == WW_START else None
+        if not direct or transfer:
+            reviewed = transfer or _reviewed_series(by_match, prop, start)
             if reviewed and (not hs or coverage(reviewed[0])[0]):
                 mid, candidates = reviewed
+                direct = False
                 reviewed_mid = mid
                 if candidates is None:
                     row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
                                note="Did not play. Verified against the recorded HLTV rosters.")
                     out.append(row)
                     continue
-                renamed = "Verified by recorded book start, match ID and both HLTV team IDs"
+                renamed = ("Verified ex-Zero Tenacity to Hype Tech roster change for this WW fixture"
+                           if transfer else "Verified by recorded book start, match ID and both HLTV team IDs")
         if candidates is None or candidates.empty:
             key = (str(prop.team), str(prop.opponent), start if hs else start.date(), hs,
                    bool(hs and pd.notna(prop.seen_utc) and prop.seen_utc < start))
