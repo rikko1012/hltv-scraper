@@ -16,6 +16,31 @@ def utc(time):
 # data-unix. These repeated pairings predate hs_fixtures. Verify the exact
 # listing time and both official team IDs even if only one match was loaded.
 REVIEWED_KICKOFFS = {
+    2398979: (utc("10-08 09:00"), (9928, 13619)),   # GamerLegion / BET-M
+    2399052: (utc("10-10 10:00"), (6667, 10371)),   # FaZe / NAVI Junior
+    2399055: (utc("10-10 18:20"), (6667, 10371)),
+    2399130: (utc("10-12 10:00"), (10333, 13117)),  # Sangal / Inner Circle
+    2399252: (utc("10-12 16:00"), (10333, 13117)),
+    2399135: (utc("10-14 10:00"), (4991, 11581)),   # fnatic / HOTU
+    2399258: (utc("10-14 16:10"), (4991, 11581)),
+    2399136: (utc("10-15 10:00"), (9215, 12878)),   # MIBR / BC.Game
+    2399261: (utc("10-15 16:35"), (9215, 12878)),
+    2399087: (utc("10-17 08:00"), (13619, 13776)),  # BET-M / Just Players
+    2399093: (utc("10-18 14:00"), (9139, 13619)),   # BRUTE / BET-M
+    2399593: (utc("10-19 09:00"), (7187, 13683)),   # Nexus / WBT
+    2399607: (utc("10-19 19:00"), (7187, 13683)),
+    2399806: (utc("10-21 14:00"), (11837, 12677)),  # Fluxo / Galorys
+    2399809: (utc("10-21 22:20"), (11837, 12677)),
+    2399932: (utc("10-30 09:00"), (13181, 13993)),  # BASEMENT BOYS / Toobisie
+    2399934: (utc("10-30 12:30"), (13181, 13993)),
+    2400304: (utc("11-07 14:00"), (10278, 14079)),  # 9INE / 6yuBoJlbl
+    2400317: (utc("11-08 14:00"), (10278, 14079)),
+    2400336: (utc("11-12 12:00"), (12857, 13908)),  # FORZE Reload / Butterfly
+    2400509: (utc("11-12 19:50"), (12857, 13908)),
+    2400625: (utc("11-21 09:00"), (13924, 14142)),  # Black Phoenix / LUNTIKI
+    2400628: (utc("11-21 18:50"), (13924, 14142)),
+    2400702: (utc("11-30 11:00"), (12474, 12916)),  # Alliance / Betclic
+    2400705: (utc("11-30 17:55"), (12474, 12916)),
     2400707: (utc("12-01 11:00"), (10333, 13104)),  # Sangal / Iberian Soul
     2400710: (utc("12-01 17:30"), (10333, 13104)),
     2400717: (utc("12-03 11:00"), (9928, 10567)),   # GamerLegion / SAW
@@ -26,11 +51,43 @@ REVIEWED_KICKOFFS = {
     2401376: (utc("12-19 11:45"), (8840, 13718)),
 }
 
+# Alternate labels are confined to these archived kickoffs and numeric
+# team IDs. October's BET-M (13619) is distinct from the later 33 (13297).
+REVIEWED_LABELS = {
+    (2398979, "betm33"): ("betm", 13619),
+    (2399052, "fazeclan"): ("faze", 6667),
+    (2399052, "natusvincerejunior"): ("navijunior", 10371),
+    (2399136, "madeinbrazil"): ("mibr", 9215),
+    (2399087, "betm33"): ("betm", 13619),
+    (2399093, "betm33"): ("betm", 13619),
+    (2399932, "teletubisie"): ("toobisie", 13993),
+    (2400304, "67ubojlbl"): ("6yubojlbl", 14079),
+    (2400317, "6yubojbl"): ("6yubojlbl", 14079),
+}
+
+# The Underdog bielany offers on both days correspond to the same
+# 9INE player. Only the exact fixture determines which maps count.
+REVIEWED_PLAYER_IDS = {
+    (2400304, "9ine", "bielany"): ("b1elany", 20637, 10278),
+    (2400317, "9ine", "bielany"): ("b1elany", 20637, 10278),
+}
+
+# Underdog listed vinhy for KZG on Map 1. HLTV 2399235 had all five
+# Ground Zero players and only mingovi of the five KZG offers. The same
+# nickname in 2399244 belonged to Abyssal against Ground Zero a day later.
+KZG_OFFER = (utc("10-09 23:30"), "underdog", "kzg", "groundzeroau", "vinhy", "1", 7.5)
+KZG_MATCH = 2399235
+KZG_PLAYERS = {
+    12152: {20529: "mingovi", 22989: "hassie", 22990: "samuukxs", 23006: "estate", 24016: "kras"},
+    8536: {12872: "apocdud", 14294: "hazr", 20881: "sliimey", 22629: "omichella", 23346: "vision"},
+}
+
 # Mid-map substitutes. The match and individual map scoreboards agree on
-# every player, including all six on each listed side (mapstats 245528,
-# 246424 for the December games). Never accept a different sixth player.
+# every player, including all six on each listed side (mapstats 244083,
+# 245528, 246424). Never accept a different sixth player.
 REVIEWED_SUBS = {
     (2400360, 1, 13355): {25424, 22536, 20709, 23047, 18670, 22930},
+    (2400390, 1, 14124): {21369, 21689, 24114, 24726, 24818, 26540},
     (2401038, 1, 12609): {18924, 22450, 23636, 23638, 24476, 26937},
     (2401331, 1, 9942): {12588, 14956, 16668, 18195, 18738, 26033},
 }

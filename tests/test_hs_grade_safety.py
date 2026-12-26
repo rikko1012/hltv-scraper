@@ -120,6 +120,7 @@ def test_same_day_repeated_pairings_match_archived_utc_kickoffs(
 
 
 @pytest.mark.parametrize("mid,tid,ids", [
+    (2400390, 14124, [21369, 21689, 24114, 24726, 24818, 26540]),
     (2401038, 12609, [18924, 22450, 23636, 23638, 24476, 26937]),
     (2401331, 9942, [12588, 14956, 16668, 18195, 18738, 26033]),
 ])
@@ -132,6 +133,40 @@ def test_reviewed_mid_map_substitutions_must_have_all_six_exact_ids(mid, tid, id
     unconfirmed(settle(full.assign(matchid=42)))
     unconfirmed(settle(full.replace({"playerid": {ids[-1]: 777}})))
     unconfirmed(settle(full.drop(5)))
+
+
+def test_november_bielany_offers_resolve_by_day_and_verified_player_id():
+    first = board(2400304, 5, "9INE", "6yuBoJlbl", 10278, 14079, maps=3)
+    second = board(2400317, 7, "9INE", "6yuBoJlbl", 10278, 14079, maps=3)
+    for s, day in ((first, 7), (second, 8)):
+        s["date"] = date(2026, 11, day)
+        s.loc[s.playerid == 1, ["player", "playerid"]] = ["b1elany", 20637]
+    args = dict(player="bielany", team="9INE", opponent="6yuBoJlbl", line=16.5, seen_at="2026-11-07 10:00")
+    for s in (pd.concat([first, second]), pd.concat([second, first])):
+        assert settle(s, **args, start_time="2026-11-07 14:00").matchid == 2400304
+        assert settle(s, **args, start_time="2026-11-08 14:00").matchid == 2400317
+        unconfirmed(settle(s, **args, start_time="2026-11-08 14:01"))
+    unconfirmed(settle(first, **args, start_time="2026-11-08 14:00"))
+    unconfirmed(settle(second.replace({"playerid": {20637: 88}}), **args, start_time="2026-11-08 14:00"))
+
+
+@pytest.mark.parametrize("mid,dt,tid,oid,official,opp,book,book_opp", [
+    (2398979, "10-08 09:00", 13619, 9928, "BET-M", "GamerLegion", "BET-M 33", "GamerLegion"),
+    (2399052, "10-10 10:00", 6667, 10371, "FaZe", "NAVI Junior", "FaZe Clan", "Natus Vincere Junior"),
+    (2399136, "10-15 10:00", 9215, 12878, "MIBR", "BC.Game", "Made in Brazil", "BC.Game Esports"),
+    (2399932, "10-30 09:00", 13993, 13181, "Toobisie", "BASEMENT BOYS", "Teletubisie", "BASEMENT BOYS"),
+])
+def test_historical_team_labels_require_the_right_ids_and_exact_book_kickoff(
+        mid, dt, tid, oid, official, opp, book, book_opp):
+    start = pd.Timestamp("2026-" + dt)
+    s = board(mid, 5, official, opp, tid, oid).assign(date=start.date())
+    args = dict(team=book, opponent=book_opp, start_time=str(start), seen_at=str(start - pd.Timedelta(hours=1)))
+    assert settle(s, **args).matchid == mid
+    unconfirmed(settle(s, **{**args, "start_time": str(start + pd.Timedelta(minutes=1))}))
+    unconfirmed(settle(s.replace({"teamid": {tid: 13297}, "opponentid": {tid: 13297}}), **args))
+    unconfirmed(settle(s.replace({"teamid": {tid: oid, oid: tid}, "opponentid": {tid: oid, oid: tid}}), **args))
+    if mid == 2398979:
+        unconfirmed(settle(s.assign(matchid=999), **args))
 
 
 def test_missing_first_slot_requires_confirmed_forfeit_and_all_actual_maps():

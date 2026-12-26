@@ -95,6 +95,50 @@ def test_archived_rematch_never_beats_a_different_verified_kickoff(monkeypatch):
     assert replay(records(start_utc=pd.Timestamp(f"{DAY} 17:10Z")), **changed).actual == 6
 
 
+def test_kzg_no_play_requires_the_full_known_board_and_pregame_witnesses():
+    actual = board(2399235, 5, "KZG", "Ground Zero", 12152, 8536, maps=1)
+    actual["date"] = date(2026, 10, 10)
+    actual["forfeited_maps"] = 0
+    actual["opponent_score"] = actual.opponentid.map({12152: 14, 8536: 16})
+    actual["playerid"] = [20529, 22989, 22990, 23006, 24016, 12872, 14294, 20881, 22629, 23346]
+    actual["player"] = ["mingovi", "hassie", "samuukxs", "estate", "kras",
+                        "apocdud", "hazr", "sliimey", "omichella", "vision"]
+    later = board(2399244, 8, "Abyssal", "Ground Zero", 13686, 8536, maps=1)
+    later["date"] = date(2026, 10, 10)
+    later["forfeited_maps"] = 0
+    later["opponent_score"] = later.opponentid.map({13686: 7, 8536: 13})
+    later.loc[0, ["playerid", "player"]] = [25143, "vinhy"]
+    names = ["vinhy", "alecc", "brh2203", "dearlucid", "mingovi", *actual.player.iloc[5:]]
+    offers = pd.DataFrame([line(line_id=str(i+1), player=nick, market="headshots" if not i else "kills",
+                                team="KZG" if i < 5 else "Ground Zero.AU",
+                                opponent="Ground Zero.AU" if i < 5 else "KZG", odds_type="standard",
+                                maps="1", line=7.5, start_time="2026-10-09 23:30", seen_at="2026-10-09 23:00")
+                           for i, nick in enumerate(names)])
+    wrong = records(team="KZG", opponent="Ground Zero.AU", player="vinhy", line=7.5, maps="1",
+                    start_utc=pd.Timestamp("2026-10-09 23:30Z"), matchid=2399244, hltv_date=date(2026, 10, 10),
+                    map_values="8", result="higher", actual=8)
+
+    def one(s, h=offers):
+        stats = pd.concat([later, s], ignore_index=True)
+        return grade(h, stats, now=NOW, archived_headshots=wrong).set_index("line_id").loc["1"]
+
+    confirmed = one(actual)
+    assert confirmed.matchid == 2399235 and confirmed.status == "void"
+    assert not confirmed.map_values and pd.isna(confirmed.actual) and not confirmed.result
+    for bad in [actual.iloc[:0], actual.drop(9), actual.assign(matchid=9), actual.assign(forfeited_maps=1),
+                actual.assign(opponent_score=13), actual.assign(date=date(2026, 10, 9)),
+                actual.replace({"playerid": {20529: 25143}}), actual.replace({"player": {"estate": "vinhy"}}),
+                actual.replace({"playerid": {23346: 777}}), actual.assign(hs=None)]:
+        unconfirmed(one(bad))
+    for missing in (4, 9):
+        unconfirmed(one(actual, offers.drop(missing)))
+    for field, value in [("line", 8.5), ("book", "prizepicks"), ("maps", "1-2"),
+                         ("seen_at", "2026-10-09 23:31"), ("start_time", "2026-10-09 23:31")]:
+        changed = offers.copy()
+        changed.loc[0, field] = value
+        unconfirmed(one(actual, changed))
+
+
 def test_cli_reads_archive_before_publication(monkeypatch, tmp_path):
     calls = []
     def frame(sql, params):
