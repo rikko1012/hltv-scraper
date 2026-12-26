@@ -6,11 +6,12 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from psycopg2 import Error as DatabaseError
 from psycopg2.extras import execute_values
 
 from .parsers.common import canonical_map_name, map_key
 from .hs_coverage import flag_regrade
-from .sources.cito import CitoClient, CitoError, completed_map, embedded_stats
+from .sources.cito import CitoClient, CitoError, QuotaExhausted, completed_map, embedded_stats
 
 
 def bind_steam_ids(mid, number, detail, rows, lineup, scores):
@@ -225,9 +226,67 @@ def apply(db, mid, detail, rows, dry=True):
     return saved, matched
 
 
-def _save_available(db, mid, detail, rows, dry):
+def _note(message):
+    """Only fixed categories, public numeric IDs and counts. Never log provider bodies or errors."""
+    print(message)
+    summary = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary:
+        try:
+            with open(summary, "a", encoding="utf8") as out:
+                print("- " + message.removeprefix("::warning::"), file=out)
+        except OSError:
+            pass  # Diagnostics must not stop the remaining verification.
+
+
+def _source_error(exc):
+    if isinstance(exc, QuotaExhausted):
+        return "monthly reserve reached"
+    if exc.status in (401, 403):
+        return f"access refused (HTTP {exc.status})"
+    if exc.status in (402, 429):
+        return f"quota or rate limited (HTTP {exc.status})"
+    return "unavailable or invalid response"
+
+
+def _raw_counts(detail, rows, source):
+    """Count the received fields before embedded_stats discards partial maps."""
+    counts = Counter(rows=0, integer_hs=0)
+    groups = [rows]
+    if source != "player-stats":
+        maps = detail.get("maps")
+        if maps is None:
+            return {"missing_maps": 1}
+        if not isinstance(maps, list) or len(maps) > 12:
+            return {"invalid_or_oversized_maps": 1}
+        groups = [m.get("playerStats") for m in maps if isinstance(m, dict)
+                  and m.get("resultType") in (None, "played") and not m.get("isForfeit")]
+        counts["maps"] = len(groups)
+    for group in groups:
+        if not isinstance(group, list):
+            counts["missing_list" if group is None else "unexpected_shape"] += 1
+            continue
+        if counts["rows"] + len(group) > 120:
+            return {"diagnostic_limit": 1}
+        counts["rows"] += len(group)
+        for r in group:
+            if not isinstance(r, dict):
+                counts["invalid_row"] += 1
+            elif type(r.get("headshots")) is int:
+                counts["integer_hs"] += 1
+            else:
+                if "headshots" not in r:
+                    counts["absent_hs"] += 1
+                else:
+                    counts["null_hs" if r["headshots"] is None else "noninteger_hs"] += 1
+                if r.get("headshotPercent") is not None:
+                    counts["percent_without_count"] += 1
+    return dict(counts)
+
+
+def _save_available(db, mid, detail, rows, dry, source="match"):
     if not isinstance(rows, list) or not any(isinstance(r, dict) and type(r.get("headshots")) is int for r in rows):
-        print("Backup HS rejected", mid, "no integer headshot rows")
+        raw = _raw_counts(detail, rows, source)
+        _note(f"Backup HS rejected {mid} {source} returned no usable rows. Received {json.dumps(raw, sort_keys=True)}")
         return 0
     saved, matched = apply(db, mid, detail, rows, dry)
     print("Backup HS", mid, "saved", saved, "matched existing", matched)
@@ -250,6 +309,58 @@ def _followup_due(db, gaps, mid, embedded):
         return cur.fetchone() is not None
 
 
+_EMPTY = "completed-without-counts"
+
+
+def _empty_result(mid, detail, rows):
+    """Only successful, explicitly played matches with two empty count sets.
+    Never promote a refusal, malformed response or disagreement to an early retry.
+    """
+    if (detail.get("id") != f"cs2-match-{mid}" or detail.get("status") != "completed"
+            or detail.get("resultType") != "played" or detail.get("isForfeit") is not False
+            or detail.get("statsEligible") is not True or not isinstance(detail.get("maps"), list)
+            or not 0 < len(detail["maps"]) <= 5):
+        return False
+
+    def blank(players, maps):
+        return isinstance(players, list) and len(players) <= 10 * len(maps) and all(
+            isinstance(r, dict) and r.get("matchId") == detail["id"] and r.get("mapId") in maps
+            and "headshots" in r and r["headshots"] is None and not r.get("isForfeit")
+            and r.get("statsEligible") is not False for r in players)
+
+    played = []
+    for m in detail["maps"]:
+        if not isinstance(m, dict):
+            return False
+        if m.get("resultType") == "not_played" and m.get("playerStats") == []:
+            continue
+        n = m.get("mapNumber")
+        if (type(n) is not int or not 1 <= n <= 5 or not completed_map(m, mid, n)
+                or m.get("status") != "completed" or m.get("statsEligible") is not True
+                or m["id"] in played or not blank(m.get("playerStats"), [m["id"]])):
+            return False
+        played.append(m["id"])
+    return bool(played) and blank(rows, played)
+
+
+def _spare(db, gaps):
+    """Consume one spare-slot opportunity. Never move the original check's clock."""
+    with db.con, db.con.cursor() as cur:
+        cur.execute("""WITH open_maps AS (""" + gaps + """
+              AND mo.source='hltv' AND mo.forfeited_maps=0 AND mm.mapstatsid IS NOT NULL
+              AND mo.date BETWEEN current_date-1 AND current_date)
+            SELECT g.matchid FROM open_maps g JOIN scraper_state s ON s.key='hs-api-check:'||g.matchid
+            WHERE g.waiting=0 AND s.value=%s AND s.updated_at<=now()-interval '1 hour'
+              AND s.updated_at>now()-interval '12 hours'
+            ORDER BY s.updated_at,g.matchid LIMIT 1 FOR UPDATE OF s SKIP LOCKED""", (_EMPTY,))
+        row = cur.fetchone()
+        if row:
+            cur.execute("UPDATE scraper_state SET value='checked' WHERE key=%s AND value=%s",
+                        (f"hs-api-check:{row[0]}", _EMPTY))
+            if cur.rowcount == 1:
+                return row[0]
+
+
 def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     with db.con, db.con.cursor() as cur:
         cur.execute(gaps + " LIMIT 1")
@@ -257,7 +368,7 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
             return
     client = client or CitoClient.from_env(reserve=80)
     if not client:
-        print("::warning::No backup feed configured")
+        _note("::warning::No backup feed configured")
         return
     # Separate retries from the demo cooldown. Keep capacity for regular match collection.
     with db.con, db.con.cursor() as cur:
@@ -274,24 +385,45 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     budget_key = "hs-api-budget:" + reset
     previous = db.get_state(budget_key)
     if previous and int(previous) <= client.reserve:
-        print("::warning::Monthly backup allowance reserved for regular collection")
+        _note("::warning::Monthly backup allowance reserved for regular collection")
         return
-    batch = None
+    if not due:
+        _note("Backup HS gaps outside this pass. Pending checks wait 1 hour, background checks 12 hours, history 30 days.")
+    batch = spare = None
     if len(due) > 1 and client.has_budget:
+        ids = [mid for mid, _, _ in due]
+        # One credit already covers up to ten IDs. Never create a batch, add
+        # a network call or take a slot from a scheduled or pending match.
+        if not dry and previous and len(ids) < 10 and not any(n for _, _, n in due):
+            try:
+                spare = _spare(db, gaps)
+            except DatabaseError:
+                _note("::warning::Backup HS optional slot unavailable")
+            if spare and spare not in ids:
+                ids.append(spare)
+            else:
+                spare = None
         try:
-            batch = client.scoreboards([mid for mid, _, _ in due])
+            batch = client.scoreboards(ids)
         except CitoError as exc:
             if exc.status not in (400, 404, 405):
-                print("::warning::Scoreboard batch unavailable or invalid, deferring the request")
+                _note(f"::warning::Backup HS batch {_source_error(exc)}. Deferring the request.")
                 return
             sleep(6.3)
         finally:
             if not dry and client.monthly_remaining is not None:
                 db.set_state(budget_key, str(client.monthly_remaining))
+    # Only consume already returned embedded rows. Neither a failed batch
+    # nor an omitted series can schedule a direct or player-stats request.
+    if spare and batch is not None and spare in batch:
+        due = [*due, (spare, None, 0)]
+        _note(f"Backup HS checking {spare} in an existing batch slot")
     secondary_ok = True
     for idx, (mid, _, waiting) in enumerate(due):
         if batch is None and not client.has_budget:
+            _note("::warning::Backup HS monthly reserve reached")
             break
+        source = "match" if batch is None else "batch"
         outcome = "checked"
         try:
             if idx and batch is None:
@@ -309,7 +441,9 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
                 # matched maps. Save those before asking for a second response.
                 rows = [r for m in detail.get("maps") or []
                         for r in (embedded_stats({"id":detail["id"], "maps":[m]}) or [])]
-            _save_available(db, mid, detail, rows, dry)
+            _save_available(db, mid, detail, rows, dry, source)
+            if not client.has_budget and (batch is None or not idx):
+                _note("Backup HS monthly reserve reached. No further requests this pass.")
             # Keep existing partial-response retries. For a syntactically complete
             # embedded response, only a pending offer and a remaining verified
             # gap justify spending another credit. Never combine player rows.
@@ -323,14 +457,20 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
                 print("Backup HS checking player stats", mid,
                       "unverified embedded rows" if embedded else "incomplete embedded rows")
                 sleep(6.3)
+                source = "player-stats"
                 rows = client.get(path + "/player-stats")
-                _save_available(db, mid, detail, rows, dry)
+                _save_available(db, mid, detail, rows, dry, source)
+                if (not waiting and batch is None and client.has_budget
+                        and type(client.monthly_remaining) is int and client.monthly_remaining > client.reserve
+                        and getattr(client, "minute_remaining", None) != 0 and _empty_result(mid, detail, rows)):
+                    outcome = _EMPTY
         except CitoError as exc:
             if exc.status in (404, 410):
                 outcome = "not listed"
-                print("Match not available on backup feed", mid)
+                _note(f"Backup HS {mid} omitted from batch" if source == "batch" else
+                      f"Backup HS {mid} {source} not listed (HTTP {exc.status})")
             else:
-                print("::warning::Backup feed unavailable or quota reserved")
+                _note(f"::warning::Backup HS {mid} {source} {_source_error(exc)}")
                 if batch is None:
                     break
                 # Finish checking every match already returned, with no more calls.
@@ -340,9 +480,9 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
             outcome = "rejected"
             print("::warning::Rejected inconsistent backup data for", mid)
         finally:
-            if not dry and client.monthly_remaining is not None:
+            if not dry and mid != spare and client.monthly_remaining is not None:
                 db.set_state(budget_key, str(client.monthly_remaining))
-        if not dry:
+        if not dry and mid != spare:
             db.set_state(f"hs-api-check:{mid}", outcome)
 
 
