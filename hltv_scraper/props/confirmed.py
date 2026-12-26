@@ -2,8 +2,8 @@
 
 Each row is an exact book kickoff (UTC) and two normalized book labels.
 The source is https://www.hltv.org/matches/<matchid>/ under Maps and Information.
-No time tolerance or global renaming. Exclude the partial game at 2399183,
-the separate late Hacha listing and the reseeded DraculaN opponents.
+No time tolerance or global renaming. Exclude the separate late Hacha
+listing and the reseeded DraculaN opponents.
 """
 from datetime import datetime, timezone
 
@@ -80,6 +80,22 @@ KZG_MATCH = 2399235
 KZG_PLAYERS = {
     12152: {20529: "mingovi", 22989: "hassie", 22990: "samuukxs", 23006: "estate", 24016: "kras"},
     8536: {12872: "apocdud", 14294: "hazr", 20881: "sliimey", 22629: "omichella", 23346: "vision"},
+}
+
+# https://www.hltv.org/matches/2399183/metanoia-wolves-vs-lp-esl-challenger-league-season-52-south-america-cup-3
+# LP led 5-1 on Dust2 when METANOIA forfeited Map 1 and the series.
+# Underdog voids picks covering the forfeit. Keep this out of WALKOVERS.
+# https://help.underdogsports.com/en/articles/10905524-pick-em-scoring-esports
+METANOIA_MATCH = 2399183
+METANOIA_START = utc("10-07 21:00")
+METANOIA_OFFERS = {
+    "11a796a4-fba5-4e83-a0e3-b494414093a6": ("Alisson", "LP", "Metanoia Wolves", 15.5, "standard"),
+    "90b04aa0-5878-410f-88fb-2330e155cdbb": ("divine", "LP", "Metanoia Wolves", 9.5, "standard"),
+    "b63a6782-ca67-43f8-a8e2-8ab06aaacccb": ("happ", "LP", "Metanoia Wolves", 13.5, "alt"),
+    "0f461db4-74c0-43d8-bad8-ffbec8516b88": ("zmb", "LP", "Metanoia Wolves", 17.5, "standard"),
+    "b52edf60-9a6a-4004-98bd-0fcdbc56b00b": ("khowy", "Metanoia Wolves", "LP", 12.5, "standard"),
+    "7a918c68-bf0d-4b99-b603-21b5c94b6e2e": ("Thuister", "Metanoia Wolves", "LP", 12.5, "standard"),
+    "f9f70e97-2d38-4ac3-831e-a905e7990585": ("Tineu", "Metanoia Wolves", "LP", 10.5, "standard"),
 }
 
 # On 14 November Underdog still named ex-Zero Tenacity against WW at
