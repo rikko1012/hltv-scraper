@@ -65,8 +65,38 @@ def parse(html, mid, url):
     return detail
 
 
-def fetch(mid, url):
-    """One direct HTTPS GET. No redirects, API calls, cookies or credentials."""
+def full_url(html, mid, url):
+    """The match's current HLTV URL when the page only forwards a shortened one, else None.
+
+    HLTV can archive a match without its event name (2401265, 2026-12-26:
+    /dqzs-vs-kaleido). The board forwards that address to the full one. Accept
+    the same match ID and the same slug with only an event name added.
+    """
+    prefix = f"0;url={result_path(mid, url)}-"
+    tags = make_soup(html).select("meta#__next-page-redirect")
+    target = tags[0].get("content") or "" if len(tags) == 1 else ""
+    if not target.startswith(prefix):
+        return None
+    moved = f"{url}-{target.removeprefix(prefix)}"
+    result_path(mid, moved)
+    return moved
+
+
+def fetch(mid, url, sleep=time.sleep):
+    """Read one result. No HTTP redirects, API calls, cookies or credentials.
+
+    A forwarded short address costs one more GET, never a third. The full page
+    passes every check under its own URL before it stands for the archived one.
+    """
+    html = _get(mid, url)
+    moved = full_url(html, mid, url)
+    if not moved:
+        return parse(html, mid, url)
+    sleep(6)
+    return dict(parse(_get(mid, moved), mid, moved), url=url)
+
+
+def _get(mid, url):
     path = result_path(mid, url)
     with closing(http.client.HTTPSConnection(HOST, timeout=10)) as conn:
         conn.request("GET", path, headers={"Accept": "text/html", "User-Agent": "PropGrader/1.0"})
@@ -78,7 +108,7 @@ def fetch(mid, url):
             body = response.read(MAX_BYTES + 1)
             if len(body) > MAX_BYTES:
                 raise OSError("Result page too large")
-    return parse(body.decode("utf-8"), mid, url)
+    return body.decode("utf-8")
 
 
 def count_hs(kills, pct):
@@ -269,8 +299,12 @@ def recover(db, gaps, dry=True, read=fetch, sleep=time.sleep):
         except FileNotFoundError:
             print("Public result not listed", mid)
             continue
-        except (http.client.HTTPException, OSError, ValueError, RecursionError):
-            print("::warning::Public results unavailable or unreadable. Pausing requests.")
+        except (ValueError, RecursionError) as exc:
+            # One odd page says nothing about the others. Only a refusal pauses the source.
+            print("::warning::Unreadable public result", mid, str(exc))
+            continue
+        except (http.client.HTTPException, OSError):
+            print("::warning::Public results unavailable. Pausing requests.")
             if not dry:
                 db.set_state("hs-scoreboard-unavailable", str(mid))
             break
