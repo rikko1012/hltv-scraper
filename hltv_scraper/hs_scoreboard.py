@@ -10,6 +10,7 @@ import os
 import re
 import time
 from contextlib import closing
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from .hs_coverage import flag_regrade
@@ -18,6 +19,31 @@ from .parsers.common import make_soup
 HOST = "www.cs2observer.com"
 MAX_BYTES = 1_000_000
 PREFIX = "self.__next_f.push("
+
+
+class InvalidBoard(ValueError):
+    """The expected result was served but its own payload is unusable."""
+
+
+class Unavailable(OSError):
+    """Stop the entire source on HTTP failures, including longer server holds."""
+
+    def __init__(self, response):
+        super().__init__("Public scoreboard unavailable")
+        self.status = response.status
+        self.until = 0
+        raw = response.headers.get("Retry-After")
+        if isinstance(raw, str):
+            raw = raw.strip()
+            try:
+                if re.fullmatch("[0-9]+", raw):
+                    self.until = int(time.time()) + int(raw) + 1
+                else:
+                    when = parsedate_to_datetime(raw)
+                    if when.tzinfo is not None:
+                        self.until = int(when.timestamp())
+            except (ValueError, TypeError, OverflowError, OSError):
+                pass
 
 
 def result_path(mid, url):
@@ -56,9 +82,20 @@ def parse(html, mid, url):
             pieces.append(chunk[1])
     data = "".join(pieces)
     marker = '{"m":{"match_id":' + str(mid) + ',"url":'
+    # A genuine, exact canonical result can be malformed or ambiguous. It is
+    # never evidence for another series and must not disable all other reads.
+    # Unknown markup, challenges and HTTP errors still stop the whole source.
+    local = marker + json.dumps(url) in data and '"scraped_stats":' in data
+    if local and data.count('{"match_id":') != 1:
+        raise InvalidBoard("Ambiguous scoreboard")
     if data.count('{"match_id":') != 1 or marker not in data:
         raise ValueError("Missing or ambiguous result")
-    envelope, _ = json.JSONDecoder(object_pairs_hook=_unique).raw_decode(data, data.index(marker))
+    try:
+        envelope, _ = json.JSONDecoder(object_pairs_hook=_unique).raw_decode(data, data.index(marker))
+    except (ValueError, RecursionError) as exc:
+        if local:
+            raise InvalidBoard("Malformed scoreboard") from exc
+        raise
     detail = envelope["m"]
     if detail.get("url") != url:
         raise ValueError("Different HLTV match URL")
@@ -71,10 +108,10 @@ def fetch(mid, url):
     with closing(http.client.HTTPSConnection(HOST, timeout=10)) as conn:
         conn.request("GET", path, headers={"Accept": "text/html", "User-Agent": "PropGrader/1.0"})
         with conn.getresponse() as response:
-            if response.status in (404, 410):
+            if response.status in (404, 410) and not isinstance(response.headers.get("Retry-After"), str):
                 raise FileNotFoundError("No public scoreboard")
             if response.status != 200 or response.headers.get_content_type() != "text/html":
-                raise OSError("Public scoreboard unavailable")
+                raise Unavailable(response)
             body = response.read(MAX_BYTES + 1)
             if len(body) > MAX_BYTES:
                 raise OSError("Result page too large")
@@ -235,7 +272,10 @@ DUE = """
                   AND s.updated_at > now() - CASE WHEN p.lines > 0
                   THEN interval '1 hour' ELSE interval '12 hours' END)
   AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-scoreboard-unavailable'
-                  AND s.updated_at > now()-interval '12 hours')
+                  AND (s.updated_at > now()-interval '12 hours'
+                       OR CASE WHEN s.value ~ '^until:[0-9]+$'
+                          THEN substring(s.value from 7)::numeric > extract(epoch from now())
+                          ELSE false END))
 """
 
 
@@ -269,10 +309,17 @@ def recover(db, gaps, dry=True, read=fetch, sleep=time.sleep):
         except FileNotFoundError:
             print("Public result not listed", mid)
             continue
-        except (http.client.HTTPException, OSError, ValueError, RecursionError):
-            print("::warning::Public results unavailable or unreadable. Pausing requests.")
+        except InvalidBoard:
+            print("::warning::Rejected malformed result for this match", mid)
             if not dry:
-                db.set_state("hs-scoreboard-unavailable", str(mid))
+                db.set_state(key, "invalid result")
+            continue
+        except (http.client.HTTPException, OSError, ValueError, RecursionError) as exc:
+            reason = f"HTTP {exc.status}" if isinstance(exc, Unavailable) else type(exc).__name__
+            print("::warning::Public results unavailable or unreadable. Pausing requests.", reason)
+            if not dry:
+                until = exc.until if isinstance(exc, Unavailable) else 0
+                db.set_state("hs-scoreboard-unavailable", f"until:{until}" if until > 0 else str(mid))
             break
         try:
             added, verified, official = apply(db, mid, detail, dry)

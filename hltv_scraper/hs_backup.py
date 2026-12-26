@@ -72,6 +72,7 @@ def verified(mid, number, name, detail, rows, expected):
     key = f"cs2-match-{mid}"
     mk = f"{key}-map-{number}"
     if (not isinstance(detail, dict) or detail.get("id") != key
+            or detail.get("isForfeit") or detail.get("statsEligible") is False
             or detail.get("status", "completed") != "completed" or not isinstance(rows, list)):
         return []
     played = [m for m in detail.get("maps") or [] if m.get("id") == mk]
@@ -165,6 +166,20 @@ def _save_available(db, mid, detail, rows, dry):
     return saved
 
 
+def _followup_due(db, gaps, mid, embedded):
+    # A complete-looking embedded response can still miss a played map or
+    # disagree with the official roster. Never use that response as evidence
+    # of a successful write. Bound extra checks on persistent disagreements.
+    extra = """
+        AND NOT EXISTS (SELECT FROM scraper_state s
+                         WHERE s.key='hs-api-secondary:'||mo.matchid
+                           AND s.updated_at > now()-interval '12 hours')
+    """ if embedded else ""
+    with db.con, db.con.cursor() as cur:
+        cur.execute(gaps + " AND mo.matchid=%s" + extra + " LIMIT 1", (mid,))
+        return cur.fetchone() is not None
+
+
 def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     with db.con, db.con.cursor() as cur:
         cur.execute(gaps + " LIMIT 1")
@@ -218,21 +233,28 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
             if not isinstance(detail, dict) or detail.get("id") != f"cs2-match-{mid}":
                 raise ValueError("Wrong match ID")
             rows = embedded_stats(detail)
-            if rows is None:
+            embedded = rows is not None
+            if not embedded:
                 # One incomplete map does not invalidate other complete, independently
                 # matched maps. Save those before asking for a second response.
-                partial = [r for m in detail.get("maps") or []
-                           for r in (embedded_stats({"id":detail["id"], "maps":[m]}) or [])]
-                _save_available(db, mid, detail, partial, dry)
-                with db.con, db.con.cursor() as cur:
-                    cur.execute(gaps + " AND mo.matchid=%s LIMIT 1", (mid,))
-                    missing = cur.fetchone()
-                # Background maps without offers are checked in the next batch.
-                # Never spend the whole allowance on individual follow-ups.
-                if missing and client.has_budget and secondary_ok and (batch is None or waiting):
-                    sleep(6.3)
-                    rows = client.get(path + "/player-stats")
+                rows = [r for m in detail.get("maps") or []
+                        for r in (embedded_stats({"id":detail["id"], "maps":[m]}) or [])]
             _save_available(db, mid, detail, rows, dry)
+            # Keep existing partial-response retries. For a syntactically complete
+            # embedded response, only a pending offer and a remaining verified
+            # gap justify spending another credit. Never combine player rows.
+            eligible = (detail.get("status", "completed") == "completed"
+                        and not detail.get("isForfeit") and detail.get("statsEligible") is not False)
+            if (eligible and secondary_ok and client.has_budget
+                    and (waiting or (not embedded and batch is None))
+                    and _followup_due(db, gaps, mid, embedded)):
+                if embedded and not dry:
+                    db.set_state(f"hs-api-secondary:{mid}", "checked")
+                print("Backup HS checking player stats", mid,
+                      "unverified embedded rows" if embedded else "incomplete embedded rows")
+                sleep(6.3)
+                rows = client.get(path + "/player-stats")
+                _save_available(db, mid, detail, rows, dry)
         except CitoError as exc:
             if exc.status in (404, 410):
                 outcome = "not listed"
