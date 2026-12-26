@@ -163,6 +163,18 @@ def main():
     STAGE="published vs candidate"
     common = shown.index.intersection(after.index)
     print("PUBLISHED",len(shown),len(after),len(common))
+    STAGE = "verify current HS reports and incomplete series"
+    for label, frame in (("store", shown), ("candidate", after)):
+        original = frame[frame.matchid.isin((2401406, 2401407, 2401259))]
+        completed = original[(original.status == "graded") & original.actual.notna()]
+        print("HISTORY originally reported", label, len(original), len(completed),
+              dict(Counter(completed.result)), dict(Counter(completed.index.get_level_values("book"))))
+        partial = frame[frame.index.get_level_values("line_id").isin(new.METANOIA_OFFERS)]
+        print("HISTORY forfeit", label, len(partial), dict(Counter(partial.status)))
+        if label == "candidate" and (len(partial) != 7 or not (partial.status == "void").all()
+                or not (partial.matchid == 2399183).all() or not partial.actual.isna().all()):
+            raise ValueError()
+    STAGE = "published vs candidate"
     a,b = shown.loc[common].copy(),after.loc[common].copy()
     for frame in (a,b):
         for key in ("map_values","result"):
