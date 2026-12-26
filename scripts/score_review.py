@@ -87,12 +87,13 @@ def snapshot(dsn, old, new):
                          for mod in (old, new)]
         if before.empty or not before.equals(after[before.columns]):
             raise ValueError()
+        archive = new.load_archived_headshots(db)
         defaults = confirmed_walkovers(db)
-    return now, before, after, defaults, as_shown
+    return now, before, after, defaults, as_shown, archive
 
 
-def evaluate(mod, history, expected, stats, now, defaults):
-    results = mod.grade(history, stats, now=now, tz=TZ, verified_defaults=defaults)
+def evaluate(mod, history, expected, stats, now, defaults, **kw):
+    results = mod.grade(history, stats, now=now, tz=TZ, verified_defaults=defaults, **kw)
     subset = results[(results.market == "headshots") & december(start_utc(results))]
     rows = subset.set_index(ID, verify_integrity=True).sort_index()
     if (not rows.index.equals(expected.index)
@@ -147,11 +148,11 @@ def main():
     print('HISTORY', START.isoformat(), len(history))
     scoped, expected = history_scope(history, old)
     STAGE = "read-only snapshot"
-    now, prior, candidate, defaults, shown = snapshot(dsn, old, new)
+    now, prior, candidate, defaults, shown, archive = snapshot(dsn, old, new)
     STAGE = "baseline grade"
     before = evaluate(old, scoped, expected, prior, now, defaults)
     STAGE = "candidate grade"
-    after = evaluate(new, scoped, expected, candidate, now, defaults)
+    after = evaluate(new, scoped, expected, candidate, now, defaults,archived_headshots=archive)
     STAGE = "aggregate comparison"
     result = report(before,after)
     print(json.dumps(result, allow_nan=False, indent=2))

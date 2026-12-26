@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
@@ -195,6 +196,90 @@ WHERE mo.date BETWEEN %(start)s AND %(end)s
 def load_stats(db, start: date, end: date) -> pd.DataFrame:
     """One row per player and played map of every match between ``start`` and ``end``."""
     return db.frame(STATS_SQL, {"start": start, "end": end})
+
+
+# Only the initial archive predates the December headshot publication checks.
+# This is a fixed interval, never a rolling age threshold for recent offers.
+_ARCHIVE_START = datetime(2026, 10, 2, tzinfo=timezone.utc)
+_ARCHIVE_END = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def load_archived_headshots(db):
+    """Read prior closing settlements before props-db replaces the published board."""
+    return db.frame("""
+        SELECT p.book, p.line_id, p.start_time AS start_utc, p.player, p.team, p.opponent,
+               p.market, p.maps, p.line, p.odds_type, p.status, p.matchid, m.date AS hltv_date,
+               p.actual, coalesce(p.result, '') AS result, coalesce(p.map_values, '') AS map_values
+        FROM prop_grades p JOIN match_overview m ON m.matchid=p.matchid
+        WHERE p.market='headshots' AND p.status IN ('graded','void')
+          AND p.start_time >= %(start)s AND p.start_time < %(end)s
+        """, {"start": _ARCHIVE_START, "end": _ARCHIVE_END})
+
+
+def _archive_key(p):
+    """All published identity fields must agree exactly. No alias or fuzzy match."""
+    fields = (p.book, p.line_id, p.player, p.team, p.opponent, p.maps)
+    if (p.market != "headshots" or p.book not in ("prizepicks", "underdog")
+            or any(not isinstance(v, str) or not v.strip() for v in fields)
+            or not re.fullmatch(r"[1-5](?:-[1-5])?", p.maps) or not map_numbers(p.maps)
+            or pd.isna(p.start_utc) or p.start_utc.tzinfo is None
+            or not _ARCHIVE_START <= p.start_utc < _ARCHIVE_END):
+        return None
+    try:
+        line = Decimal(str(p.line))
+    except InvalidOperation:
+        return None
+    if not line.is_finite() or line < 0:
+        return None
+    odds = getattr(p, "odds_type", None)
+    return (*fields, p.start_utc, None if pd.isna(odds) or odds == "" else odds, line)
+
+
+def _valid_settlement(p, line):
+    """Do not import malformed totals or a result inconsistent with the closing line."""
+    if (pd.isna(p.matchid) or p.matchid <= 0 or pd.isna(p.hltv_date)
+            or abs((p.hltv_date - p.start_utc.date()).days) > 1):
+        return False
+    if p.matchid in REVIEWED_KICKOFFS:
+        # A book may have moved the listed time. Never resurrect the wrong
+        # meeting when a different official fixture matches that time exactly.
+        pair = REVIEWED_KICKOFFS[p.matchid][1]
+        if any(mid != p.matchid and fixture == (p.start_utc, pair)
+               for mid, fixture in REVIEWED_KICKOFFS.items()):
+            return False
+    if p.status == "void":
+        return pd.isna(p.actual) and not p.result and not p.map_values
+    if (p.status != "graded" or pd.isna(p.actual)
+            or not re.fullmatch(r"[0-9]{1,3}(?:\+[0-9]{1,3}){0,4}", p.map_values or "")):
+        return False
+    values = [int(v) for v in p.map_values.split("+")]
+    wanted = map_numbers(p.maps)
+    if len(values) != len(wanted) and not (wanted[0] == 1 and 2 <= len(values) < len(wanted)):
+        return False
+    total = sum(values)
+    return p.actual == total and p.result == ("higher" if total > line else "lower" if total < line else "push")
+
+
+def _retain_archive(out, closing, archive):
+    """Keep only unresolved exact matches to an existing, internally consistent publication."""
+    if archive is None or archive.empty:
+        return
+    ids = ["book", "line_id"]
+    unique = ~archive.duplicated(ids, keep=False)
+    prior = {(p.book, p.line_id): p for p in archive[unique].itertuples(index=False)}
+    for row, prop, duplicate in zip(out, closing.itertuples(index=False), closing.duplicated(ids, keep=False)):
+        if duplicate or row["status"] not in ("pending", "no_match") or prop.market != "headshots":
+            continue
+        old = prior.get((prop.book, prop.line_id))
+        if old is None:
+            continue
+        key = _archive_key(prop)
+        if (key is None or key != _archive_key(old) or not _valid_settlement(old, key[-1])
+                or (row["matchid"] is not None and row["matchid"] != old.matchid)):
+            continue
+        row.update(status=old.status, result=old.result, matchid=int(old.matchid),
+                   hltv_date=str(old.hltv_date), actual=None if old.status == "void" else int(old.actual),
+                   map_values=old.map_values, note="Retained the previously published settlement for this exact offer.")
 
 
 def closing_lines(history: pd.DataFrame, tz: tzinfo) -> pd.DataFrame:
@@ -597,7 +682,7 @@ def _unmapped(row, now, start, note):
 
 
 def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
-          tz: tzinfo = timezone.utc, verified_defaults=None) -> pd.DataFrame:
+          tz: tzinfo = timezone.utc, verified_defaults=None, archived_headshots=None) -> pd.DataFrame:
     now = pd.Timestamp(now or datetime.now(timezone.utc))
     if now.tzinfo is None:
         now = now.tz_localize("UTC")
@@ -851,6 +936,8 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                    result="higher" if actual > line else "lower" if actual < line else "push")
         out.append(row)
 
+    if now >= _ARCHIVE_END:
+        _retain_archive(out, closing, archived_headshots)
     df = pd.DataFrame(out, columns=COLUMNS)
     for col in ("actual", "matchid"):
         df[col] = df[col].astype("Int64")
