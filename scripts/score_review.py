@@ -32,3 +32,23 @@ with db.con, db.con.cursor() as c:
  print("CHECK wxm",c.fetchall())
  c.execute("select matchid,teamid,name,sideid,mapid,score FROM matches join teams using(teamid) where matchid in (2401259,2401406,2401407) and sideid=0 order by 1,5,2")
  print('CHECK teams',c.fetchall())
+from hltv_scraper import hs_scoreboard as sb
+import time
+total=0
+for mid,url in urls:
+ # public scoreboards on GitHub's normal network path, never write to the database
+ try:
+  detail=sb.fetch(mid,url)
+  count=sb.apply(db,mid,detail,dry=True)
+  print("CHECK scoreboard",mid,count)
+  assert count[0]==0 and count[1]==count[2] and count[2]>=20
+  total+=count[2]
+ except (ValueError,KeyError,TypeError,FileNotFoundError) as e:
+  print('CHECK reject',mid,type(e).__name__,str(e)[:110])
+ except OSError as e:
+  print('CHECK stop',mid,type(e).__name__,str(e)[:110])
+  break
+ time.sleep(2)
+print('CHECK identical',total)
+assert total>=40
+

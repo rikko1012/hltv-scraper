@@ -469,26 +469,33 @@ class Database:
     # -- headshots (map-stats pages) ----------------------------------------------
 
     @staticmethod
-    def store_feed_hs(cur, mid, number, mapid, rows, dry=False):
+    def store_feed_hs(cur, mid, number, mapid, rows, dry=False, *, source="cito"):
         """Keep independent results with no fabricated HLTV URL or mapstats ID."""
+        if source not in ("cito", "cs2observer"):
+            raise ValueError("Unknown backup scoreboard source")
+        lock = "" if dry else " FOR SHARE"
         cur.execute("""SELECT playerid,teamid,k FROM player_stats WHERE matchid=%s AND mapid=%s
-                       AND sideid=0 FOR SHARE""", (mid,mapid))
+                       AND sideid=0""" + lock, (mid,mapid))
         expected = cur.fetchall()
         if (len(rows) != 10 or len(expected) != 10 or len({r[0] for r in rows}) != 10
                 or set(expected) != {r[:3] for r in rows} or not any(r[3] for r in rows)
                 or any(type(r[3]) is not int or not 0 <= r[3] <= r[2] for r in rows)):
             raise ValueError("Invalid backup scoreboard")
         cur.execute("""SELECT mapid,playerid,teamid,k,hs FROM feed_map_hs
-                       WHERE matchid=%s AND number=%s FOR SHARE""", (mid,number))
+                       WHERE matchid=%s AND number=%s""" + lock, (mid,number))
         existing = set(cur.fetchall())
         full = {(mapid,*r) for r in rows}
         if existing - full:
             raise ValueError(f"Conflicting backup results for {mid} map {number}")
         if dry or existing == full:
             return 0, len(existing)
-        execute_values(cur, """INSERT INTO feed_map_hs(matchid,number,mapid,playerid,teamid,k,hs)
-                       VALUES %s ON CONFLICT DO NOTHING""", [(mid,number,*r) for r in full - existing])
+        if source == "cs2observer" and existing:
+            raise ValueError("Cannot mix a partial backup with a second source")
+        execute_values(cur, """INSERT INTO feed_map_hs(matchid,number,mapid,playerid,teamid,k,hs,source)
+                       VALUES %s ON CONFLICT DO NOTHING""", [(mid,number,*r,source) for r in full - existing])
         count = cur.rowcount
+        if source == "cs2observer" and count != 10:
+            raise RuntimeError("Concurrent backup scoreboard write")
         cur.execute("""SELECT mapid,playerid,teamid,k,hs FROM feed_map_hs
                        WHERE matchid=%s AND number=%s""", (mid,number))
         if set(cur.fetchall()) != full:
