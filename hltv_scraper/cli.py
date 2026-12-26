@@ -727,7 +727,7 @@ def cmd_grade(args) -> int:
     from datetime import timedelta
     from zoneinfo import ZoneInfo
 
-    from .props.grade import grade, load_stats, summary
+    from .props.grade import grade, load_archived_headshots, load_stats, summary
     from .hs_fixtures import confirmed_walkovers
 
     history = pd.read_csv(args.history, dtype={"line_id": str})
@@ -737,9 +737,11 @@ def cmd_grade(args) -> int:
     starts = pd.to_datetime(history["start_time"], errors="coerce").dropna()
     with _db(args) as db:
         db.init_schema()  # an older database may lack the map-order tables
+        archive = load_archived_headshots(db)
         stats = load_stats(db, starts.min().date() - timedelta(days=1), starts.max().date() + timedelta(days=1))
         defaults = confirmed_walkovers(db)
-    graded = grade(history, stats, tz=ZoneInfo(args.tz), verified_defaults=defaults)
+    graded = grade(history, stats, tz=ZoneInfo(args.tz), verified_defaults=defaults,
+                   archived_headshots=archive)
     log.info("%s", summary(graded))
     _write(graded, args.output)
     return 0

@@ -12,6 +12,89 @@ def utc(time):
     return datetime.fromisoformat("2026-" + time).replace(tzinfo=timezone.utc)
 
 
+# The original HLTV match pages record these kickoffs in .timeAndEvent
+# data-unix. These repeated pairings predate hs_fixtures. Verify the exact
+# listing time and both official team IDs even if only one match was loaded.
+REVIEWED_KICKOFFS = {
+    2400707: (utc("12-01 11:00"), (10333, 13104)),  # Sangal / Iberian Soul
+    2400710: (utc("12-01 17:30"), (10333, 13104)),
+    2400717: (utc("12-03 11:00"), (9928, 10567)),   # GamerLegion / SAW
+    2400720: (utc("12-03 17:20"), (9928, 10567)),
+    2401325: (utc("12-17 14:00"), (4991, 13592)),   # fnatic / magic
+    2401328: (utc("12-18 18:00"), (4991, 13592)),
+    2401369: (utc("12-19 04:00"), (8840, 13718)),   # Lynn Vision / 100RA
+    2401376: (utc("12-19 11:45"), (8840, 13718)),
+}
+
+# Mid-map substitutes. The match and individual map scoreboards agree on
+# every player, including all six on each listed side (mapstats 245528,
+# 246424 for the December games). Never accept a different sixth player.
+REVIEWED_SUBS = {
+    (2400360, 1, 13355): {25424, 22536, 20709, 23047, 18670, 22930},
+    (2401038, 1, 12609): {18924, 22450, 23636, 23638, 24476, 26937},
+    (2401331, 1, 9942): {12588, 14956, 16668, 18195, 18738, 26033},
+}
+
+
+# Five specific Underdog Maps 1-2 offers. The first two spellings also
+# appear under the official nickname on the other book, on the same team
+# at this exact kickoff. The last three listed the opposing side. They
+# remain void, with no stats transferred between teams.
+# Value: fixture, listed team ID, opponent ID, official name, player ID,
+# actual team ID. No general alias or change to other markets.
+REVIEWED_HS_OFFERS = {
+    (utc("12-03 11:00"), "eyeballers", "big", "rolf", 13.5):
+        (2400716, 11737, 7532, "ro1f", 21012, 11737),
+    (utc("12-17 15:30"), "illyrians", "9ine", "rosonerri", 10.5):
+        (2401185, 11719, 10278, "rosoneriii", 23300, 11719),
+    (utc("12-19 09:00"), "genone", "nt", "fakerealityy", 16.5):
+        (2401107, 11609, 14007, "fakerealityy", 24672, 14007),
+    (utc("12-19 09:00"), "genone", "nt", "onestly", 10.5):
+        (2401107, 11609, 14007, "onestly", 25458, 14007),
+    (utc("12-19 00:30"), "marsborne", "withoutaroof", "steel", 13.5):
+        (2401388, 13124, 6914, "steel", 7253, 6914),
+}
+
+# These two series started at 23:35 UTC, on the day before the book date.
+REVIEWED_DATES = {2401386: utc("12-16 23:35").date(), 2401388: utc("12-18 23:35").date()}
+
+
+# Incomplete pregame offers from December. The player IDs were observed
+# for that team within 21 days and were absent from BOTH complete official
+# scoreboards in this series. Key on the recorded book time, not an inferred
+# time window. At 2400829 and 2401386 the book and HLTV starts differ.
+# These entries certify absence only. They cannot assign a score or alias.
+REVIEWED_ABSENCES = {
+    (utc("12-02 18:10"), "butterfly", "mouznxt"): (2400829, 13908, 11176, {"nickelback": 11498}),
+    (utc("12-06 09:00"), "nt", "lunacy"): (2400842, 14007, 14124, {"zogen": 24170, "la1ron": 26001}),
+    (utc("12-11 09:00"), "butterfly", "nucleartigeres"): (2400859, 13908, 13027, {"kensi": 19236}),
+    (utc("12-04 10:00"), "markandlarry", "5dads"): (2400940, 9942, 14004, {"roflko": 18738, "yourwombat": 14956}),
+    (utc("12-06 10:00"), "markandlarry", "abyssal"): (2400944, 9942, 13686, {"sav": 26033}),
+    (utc("12-07 10:00"), "markandlarry", "zylic"): (2400949, 9942, 14168, {"damyo": 19906}),
+    (utc("12-03 22:00"), "lowcortisol", "turmadopagode"): (2400960, 14051, 9686, {"t9rnay": 18894}),
+    (utc("12-03 22:00"), "lowcortisolbr", "turmadopagode"): (2400960, 14051, 9686, {"t9rnay": 18894}),
+    (utc("12-03 22:00"), "turmadopagode", "lowcortisol"): (2400960, 9686, 14051, {"matios": 20897}),
+    (utc("12-03 22:00"), "turmadopagode", "lowcortisolbr"): (2400960, 9686, 14051, {"matios": 20897}),
+    (utc("12-04 22:00"), "alka", "borracheiros"): (2400967, 13756, 13902, {"bnc": 13287, "puni": 19306}),
+    (utc("12-04 22:00"), "redcanidsacademy", "isurus"): (2400968, 13029, 7653, {"gtw": 24477}),
+    (utc("12-05 14:00"), "alterego", "taichanggu1"): (2401022, 14175, 14170, {"bloody": 23956}),
+    (utc("12-05 14:00"), "taichanggu1", "alterego"): (2401022, 14170, 14175, {"hoshino": 26809}),
+    (utc("12-03 14:00"), "innercircleacademy", "lavked"): (2401038, 13681, 12609, {"3ippoch": 24245}),
+    (utc("12-15 09:00"), "genone", "g2ares"): (2401099, 11609, 12889, {"sixer": 147, "keoz": 15117}),
+    (utc("12-15 11:30"), "drama", "nt"): (2401100, 13704, 14007, {"c0llins": 13026}),
+    (utc("12-15 11:30"), "nt", "drama"): (2401100, 14007, 13704, {"kr1vda": 20421, "woro2k": 16885}),
+    (utc("12-07 14:00"), "alliance", "lazercats"): (2401122, 12474, 12087, {"bobeksde": 21159}),
+    (utc("12-15 17:00"), "leose", "or"): (2401250, 13711, 11674, {"milo3k": 25971}),
+    (utc("12-19 13:00"), "havu", "masonic"): (2401256, 7865, 10867, {"uli": 9818}),
+    (utc("12-19 13:00"), "masonic", "havu"): (2401256, 10867, 7865, {"botman": 24105, "bukhavez": 23334}),
+    (utc("12-15 10:00"), "exalterego", "groundzero"): (2401329, 14175, 8536, {"laxiee": 23458}),
+    (utc("12-15 10:00"), "exalterego", "groundzeroau"): (2401329, 14175, 8536, {"laxiee": 23458}),
+    (utc("12-15 10:00"), "groundzero", "exalterego"): (2401329, 8536, 14175, {"sliimey": 20881}),
+    (utc("12-15 10:00"), "groundzeroau", "exalterego"): (2401329, 8536, 14175, {"sliimey": 20881}),
+    (utc("12-17 00:30"), "withoutaroof", "detonate"): (2401386, 6914, 11336, {"fang": 17372}),
+}
+
+
 # Match-level defaults with no map played. Some books used a second start.
 # Alias evidence on the original listings:
 # 2400173 PCIFIC matches all five WRAITH PCIFIC players.
