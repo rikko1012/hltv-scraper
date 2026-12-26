@@ -82,6 +82,26 @@ KZG_PLAYERS = {
     8536: {12872: "apocdud", 14294: "hazr", 20881: "sliimey", 22629: "omichella", 23346: "vision"},
 }
 
+# On 14 November Underdog still named ex-Zero Tenacity against WW at
+# 18:00 UTC. HLTV 2400160 was played at 18:30. Four players from 2400246
+# stayed together. brutmonster replaced riil3. Restrict to this listing.
+WW_START = utc("11-14 18:00")
+WW_LISTING = {
+    "ww": {"kelien", "m3wsu", "strogo", "tried"},
+    "exzerotenacity": {"cjoffo", "dragon", "riil3", "vldn"},
+}
+_CORE = {20252: "kind0", 20253: "dragon", 20813: "vldn", 21302: "cjoffo"}
+WW_ROSTERS = {
+    2400246: (utc("11-13 12:00").date(), 3, {
+        13573: ("exzerotenacity", {**_CORE, 22728: "riil3"}),
+        11699: ("baks", {17508: "glowiing", 19882: "norwi", 22039: "danistzz", 24316: "whisper", 25509: "turbo"}),
+    }),
+    2400160: (utc("11-14 18:30").date(), 2, {
+        14147: ("hypetech", {**_CORE, 21783: "brutmonster"}),
+        12967: ("ww", {19703: "ryujin", 21690: "strogo", 23048: "kelien", 23682: "m3wsu", 23927: "tried"}),
+    }),
+}
+
 # Mid-map substitutes. The match and individual map scoreboards agree on
 # every player, including all six on each listed side (mapstats 244083,
 # 245528, 246424). Never accept a different sixth player.
