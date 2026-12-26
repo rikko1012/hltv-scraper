@@ -32,7 +32,8 @@ import pandas as pd
 from . import plain
 from .board import prop_keys
 from .confirmed import (
-    KZG_MATCH, KZG_OFFER, KZG_PLAYERS, REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
+    KZG_MATCH, KZG_OFFER, KZG_PLAYERS, METANOIA_MATCH, METANOIA_OFFERS, METANOIA_START,
+    REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
     REVIEWED_LABELS, REVIEWED_PLAYER_IDS, REVIEWED_SERIES, REVIEWED_SUBS, WALKOVERS,
     WW_LISTING, WW_ROSTERS, WW_START,
 )
@@ -276,6 +277,7 @@ def _retain_archive(out, closing, archive):
             continue
         key = _archive_key(prop)
         if (key is None or key != _archive_key(old) or _is_kzg_offer(prop)
+                or (prop.book == "underdog" and prop.line_id in METANOIA_OFFERS)
                 or not _valid_settlement(old, key[-1])
                 or (row["matchid"] is not None and row["matchid"] != old.matchid)):
             continue
@@ -672,6 +674,28 @@ def _kzg_absence(prop, rosters, match):
             and other == set(KZG_PLAYERS[8536].values()))
 
 
+def _metanoia_offer(prop):
+    """Only these seven closing Underdog CS2 offers covered the reviewed forfeit."""
+    return (prop.start_utc == METANOIA_START and str(getattr(prop, "sport", "")) == "CS2"
+            and str(getattr(prop, "book", "")) == "underdog" and prop.market == "headshots"
+            and str(prop.maps) == "1-2" and pd.notna(prop.line)
+            and pd.notna(prop.seen_utc) and prop.seen_utc < METANOIA_START
+            and METANOIA_OFFERS.get(prop.line_id) == (prop.player, prop.team, prop.opponent,
+                                                       prop.line, str(getattr(prop, "odds_type", ""))))
+
+
+def _metanoia_conflict(stats, matches, defaults):
+    """Stop on a contradictory scoreboard or pre-play default for this meeting."""
+    pair = ("lp", "metanoiawolves")
+    if METANOIA_MATCH in matches or (METANOIA_START, *pair) in (defaults or {}):
+        return True
+    for r in _near(stats, METANOIA_START).itertuples(index=False):
+        if ({getattr(r, "teamid", None), getattr(r, "opponentid", None)} == {13304, 13726}
+                or fixture_pair(str(r.team), str(r.opponent)) == pair):
+            return True
+    return False
+
+
 def _ww_transfer(prop, rosters, matches, coverage):
     """Verify the same four official players on every map before and after the move."""
     a, b = team_key(prop.team), team_key(prop.opponent)
@@ -800,6 +824,14 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             continue
         if hs and not re.fullmatch(r"[1-5](?:-[1-5])?", str(prop.maps)):
             _unmapped(row, now, start, "Unrecognized headshot map selection")
+            out.append(row)
+            continue
+        if hs and _metanoia_offer(prop):
+            if _metanoia_conflict(stats, by_match, verified_defaults):
+                _unmapped(row, now, start, "Conflicting records for the reviewed Map 1 forfeit")
+            elif now - start >= NO_MATCH_AFTER:
+                row.update(status="void", matchid=METANOIA_MATCH, hltv_date=str(start.date()),
+                           note="METANOIA forfeited during Map 1. Maps 1-2 were incomplete.")
             out.append(row)
             continue
         if hs and _is_kzg_offer(prop):
