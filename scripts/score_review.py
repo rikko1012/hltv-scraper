@@ -145,7 +145,20 @@ def main():
     STAGE = "candidate grade"
     after = evaluate(new, scoped, expected, candidate, now, defaults)
     STAGE = "aggregate comparison"
-    print(json.dumps(report(before, after), allow_nan=False, indent=2))
+    result = report(before,after)
+    print(json.dumps(result, allow_nan=False, indent=2))
+    mask = before[FIELDS].fillna({"matchid": -1,"actual": -1}).ne(after[FIELDS].fillna({"matchid": -1,"actual":-1})).any(axis=1)
+    groups=Counter()
+    clean=lambda s: re.sub("[^a-zA-Z0-9 ._*/+-]", "", str(s))[:40]
+    for key in before.index[mask]:
+        a, b, e = before.loc[key], after.loc[key], expected.loc[key]
+        match = int(a.matchid) if not pd.isna(a.matchid) else 0
+        official = candidate[candidate.matchid == match]
+        summ = ','.join(sorted(set(map(clean,official.team))))
+        counts = ','.join(str((len(m),int(m.hs.notna().sum()))) for _,m in official.groupby('number'))
+        groups[(match,summ,counts,clean(e.team),clean(e.opponent),a.status,b.status,clean(a.note),clean(b.note))]+=1
+    for k,c in groups.most_common(60):
+        print("SHIFT",c,*k,sep='|')
 
 
 if __name__ == "__main__":
