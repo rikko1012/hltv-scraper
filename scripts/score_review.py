@@ -116,7 +116,22 @@ def records(dsn):
             history = c.fetchall()
             if len(history) > 10000:
                 raise RuntimeError()
+            STAGE = "four fixture conflicts"
+            unusual = [2400716, 2401185, 2401107, 2401388]
+            c.execute("""SELECT matchid,start_time,book,team,opponent,player,maps,line,status,actual
+                         FROM prop_grades WHERE matchid=ANY(%s) AND market='headshots'
+                         AND start_time BETWEEN timestamptz '2026-12-01 00:00Z' AND timestamptz '2026-12-21 00:00Z'
+                         ORDER BY matchid,start_time,book,team,player LIMIT 101""", (unusual,))
+            conflict = c.fetchall()
+            if len(conflict) > 100:
+                raise RuntimeError()
             db.con.rollback()
+    for mid, number, sid, map_name, tid, team, pid, player, k, hs, official in maps:
+        if mid in unusual:
+            print("OFFICIAL", mid, number, tid, team_key(team), pid, name_key(player), k, hs, official, sep="|")
+    for mid, start, book, team, opp, nick, selection, line, status, actual in conflict:
+        print("LISTED", mid, utc(start), public(book), team_key(team), team_key(opp), name_key(nick),
+              public(selection), float(line), public(status), int(actual) if actual is not None else None, sep="|")
     return related, pages, maps, offers, history
 
 
