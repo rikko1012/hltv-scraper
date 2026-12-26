@@ -32,7 +32,7 @@ import pandas as pd
 from . import plain
 from .board import prop_keys
 from .confirmed import (
-    REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
+    KZG_MATCH, KZG_OFFER, KZG_PLAYERS, REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
     REVIEWED_LABELS, REVIEWED_PLAYER_IDS, REVIEWED_SERIES, REVIEWED_SUBS, WALKOVERS,
 )
 
@@ -274,7 +274,8 @@ def _retain_archive(out, closing, archive):
         if old is None:
             continue
         key = _archive_key(prop)
-        if (key is None or key != _archive_key(old) or not _valid_settlement(old, key[-1])
+        if (key is None or key != _archive_key(old) or _is_kzg_offer(prop)
+                or not _valid_settlement(old, key[-1])
                 or (row["matchid"] is not None and row["matchid"] != old.matchid)):
             continue
         row.update(status=old.status, result=old.result, matchid=int(old.matchid),
@@ -644,6 +645,32 @@ def _reviewed_absence(prop, lineup, match):
             and pid not in set(match.playerid) and not any(name_fit(prop.player, n) for n in match.player))
 
 
+def _is_kzg_offer(prop):
+    return (prop.start_utc == KZG_OFFER[0] and prop.market == "headshots"
+            and (prop.start_utc, getattr(prop, "book", None), team_key(prop.team), team_key(prop.opponent),
+                 name_key(prop.player), str(prop.maps), prop.line) == KZG_OFFER)
+
+
+def _kzg_absence(prop, rosters, match):
+    """Require the original book witnesses and every ID on the correct, complete map."""
+    if (pd.isna(prop.seen_utc) or prop.seen_utc >= prop.start_utc
+            or not {"playerid", "teamid", "opponentid", "opponent_score", "listed_maps", "forfeited_maps"}
+            <= set(match.columns) or set(match.matchid) != {KZG_MATCH}
+            or set(match.date) != {date(2026, 10, 10)} or set(match.number) != {1}
+            or set(match.forfeited_maps) != {0} or set(match.teamid) != set(KZG_PLAYERS)
+            or 25143 in set(match.playerid) or "vinhy" in set(match.key)):
+        return False
+    for tid, label, rounds in ((12152, "kzg", 16), (8536, "groundzero", 14)):
+        side = match[match.teamid == tid]
+        if (set(side.team.map(team_key)) != {label} or set(side.opponent_score) != {rounds}
+                or dict(zip(side.playerid, side.key)) != KZG_PLAYERS[tid]):
+            return False
+    own = rosters.get((prop.start_utc, "kzg", "groundzeroau"))
+    other = rosters.get((prop.start_utc, "groundzeroau", "kzg"))
+    return (own == {"alecc", "brh2203", "dearlucid", "mingovi", "vinhy"}
+            and other == set(KZG_PLAYERS[8536].values()))
+
+
 def _reviewed_offer(prop, match, lineup):
     """Return a verified player, an empty frame for the wrong side, or no evidence."""
     start = prop.start_utc
@@ -746,6 +773,15 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             _unmapped(row, now, start, "Unrecognized headshot map selection")
             out.append(row)
             continue
+        if hs and _is_kzg_offer(prop):
+            if (KZG_MATCH in by_match and coverage(KZG_MATCH) == (True, set())
+                    and _kzg_absence(prop, rosters, by_match[KZG_MATCH])):
+                row.update(status="void", matchid=KZG_MATCH, hltv_date="2026-10-10",
+                           note="The listed player did not appear in KZG vs Ground Zero.")
+            else:
+                _unmapped(row, now, start, "The KZG listing lacks its verified Map 1 roster")
+            out.append(row)
+            continue
         candidates = by_player.get(name_key(prop.player))
         other, renamed = None, ""
         if candidates is not None:
@@ -772,10 +808,12 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 if direct:
                     candidates = candidates[candidates.matchid == selected]
                     direct = not candidates.empty
+        reviewed_mid = None
         if not direct:
             reviewed = _reviewed_series(by_match, prop, start)
             if reviewed and (not hs or coverage(reviewed[0])[0]):
                 mid, candidates = reviewed
+                reviewed_mid = mid
                 if candidates is None:
                     row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
                                note="Did not play. Verified against the recorded HLTV rosters.")
@@ -865,7 +903,9 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             out.append(row)
             continue
 
-        match_id, note = _pick_match(candidates, prop)
+        # A reviewed series already verified this exact kickoff and both
+        # full lineups. It never needs a second fixture selection.
+        match_id, note = (reviewed_mid, "") if reviewed_mid is not None else _pick_match(candidates, prop)
         if match_id is None:
             _unmapped(row, now, start, note)
             out.append(row)

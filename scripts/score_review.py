@@ -102,7 +102,7 @@ def evaluate(mod, history, expected, stats, now, defaults, **kw):
             or not set(rows.status).issubset(PUBLIC) or not set(rows.result).issubset(PUBLIC)):
         raise ValueError()
     non_hs.append(results.loc[results.market!='headshots',ID+FIELDS].reset_index(drop=True))
-    print("HISTORY archive retention",int(rows.note.fillna("").str.startswith("Retained").sum()))
+    print("HISTORY archive retention with listed team checks",int(rows.note.fillna("").str.startswith("Retained").sum()))
     return rows
 
 

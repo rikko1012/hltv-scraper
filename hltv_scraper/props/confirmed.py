@@ -72,6 +72,16 @@ REVIEWED_PLAYER_IDS = {
     (2400317, "9ine", "bielany"): ("b1elany", 20637, 10278),
 }
 
+# Underdog listed vinhy for KZG on Map 1. HLTV 2399235 had all five
+# Ground Zero players and only mingovi of the five KZG offers. The same
+# nickname in 2399244 belonged to Abyssal against Ground Zero a day later.
+KZG_OFFER = (utc("10-09 23:30"), "underdog", "kzg", "groundzeroau", "vinhy", "1", 7.5)
+KZG_MATCH = 2399235
+KZG_PLAYERS = {
+    12152: {20529: "mingovi", 22989: "hassie", 22990: "samuukxs", 23006: "estate", 24016: "kras"},
+    8536: {12872: "apocdud", 14294: "hazr", 20881: "sliimey", 22629: "omichella", 23346: "vision"},
+}
+
 # Mid-map substitutes. The match and individual map scoreboards agree on
 # every player, including all six on each listed side (mapstats 244083,
 # 245528, 246424). Never accept a different sixth player.
