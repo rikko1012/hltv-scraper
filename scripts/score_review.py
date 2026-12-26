@@ -1,54 +1,156 @@
-import os, collections
-from hltv_scraper.db import Database
-from hltv_scraper import hs_fixtures as f, hs_backup as hs
-from hltv_scraper.hs_recovery import GAPS
-from hltv_scraper.sources.cito import CitoClient
-db=Database({"dsn":os.environ["HLTV_DB_DSN"]},waits=())
-db.con.set_session(readonly=True)
-with db.con, db.con.cursor() as c:
- c.execute("SELECT mapstatsid,playerid,k,hs FROM map_headshots WHERE mapstatsid=ANY(%s) ORDER BY mapstatsid,playerid",([246999,247000,247001,247002,247007,247014,247015,247016],))
- maps={}
- for sid,p,k,h in c.fetchall():maps.setdefault(sid,[]).append((p,k,h))
- for sid,rows in maps.items():
-  chk=0
-  for r in rows:
-   for v in r:chk=(chk*31+v)%1000000007
-  print('CHECK map',sid,len(rows),chk)
- c.execute("SELECT matchid,book,status,result,player,maps,line,actual,map_values FROM prop_grades WHERE market='headshots' AND matchid=ANY(%s) ORDER BY matchid,book,player",([2401259,2401406,2401407],))
- out=c.fetchall()
- print('CHECK summary',len(out),collections.Counter((r[0],r[1],r[2],r[3]) for r in out))
- for row in out:print("CHECK line","|".join(map(str,row)))
- c.execute("SELECT market,status,matchid,count(*),count(actual) FROM prop_grades WHERE start_time='2026-12-25T09:00:00Z' AND (team='The Huns' OR opponent='The Huns') GROUP BY 1,2,3")
- print("CHECK defaults",c.fetchall())
- c.execute(GAPS)
- print("CHECK remaining",c.fetchall()[:5])
- c.execute("SELECT count(*) FILTER (WHERE status='pending' AND start_time<now()-interval '6 hours'), count(*) FILTER (WHERE status='no_match' AND start_time>='2026-12-01'), max(updated_at) FROM prop_grades WHERE market='headshots'")
- print("CHECK overdue",c.fetchall())
+"""Read-only December 2026 HS review. Run in a trusted checkout of the candidate.
 
- c.execute("SELECT matchid,url FROM raw_pages WHERE matchid in (2401259,2401406,2401407) ORDER BY matchid")
- urls=c.fetchall()
- print("CHECK hltv",urls)
- c.execute("SELECT market,status,matchid,count(*) FROM prop_grades WHERE matchid=2401262 GROUP BY 1,2,3")
- print("CHECK wxm",c.fetchall())
- c.execute("select matchid,teamid,name,sideid,mapid,score FROM matches join teams using(teamid) where matchid in (2401259,2401406,2401407) and sideid=0 order by 1,5,2")
- print('CHECK teams',c.fetchall())
-from hltv_scraper import hs_scoreboard as sb
-import time
-total=0
-for mid,url in urls:
- # public scoreboards on GitHub's normal network path, never write to the database
- try:
-  detail=sb.fetch(mid,url)
-  count=sb.apply(db,mid,detail,dry=True)
-  print("CHECK scoreboard",mid,count)
-  assert count[0]==0 and count[1]==count[2] and count[2]>=20
-  total+=count[2]
- except (ValueError,KeyError,TypeError,FileNotFoundError) as e:
-  print('CHECK reject',mid,type(e).__name__,str(e)[:110])
- except OSError as e:
-  print('CHECK stop',mid,type(e).__name__,str(e)[:110])
-  break
- time.sleep(2)
-print('CHECK identical',total)
-assert total>=40
+python -B /tmp/hs-grade-diff.py /tmp/props/history.csv
+Requires HLTV_DB_DSN and the baseline git object. No schema initialization,
+publication, issue changes or exports. Only public scores and counts reach logs.
+"""
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import types
+from collections import Counter
+from datetime import timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import pandas as pd
+
+BASELINE = "46a8992a99caf4044af6500f11c1af719ad9c4ad"
+TZ = ZoneInfo("America/New_York")
+START = pd.Timestamp("2026-12-01T00:00:00Z")
+END = pd.Timestamp("2027-01-01T00:00:00Z")
+ID = ["book", "line_id"]
+FIELDS = ["status", "matchid", "actual", "result", "map_values"]
+PUBLIC = {"pending", "no_match", "graded", "void", "higher", "lower", "push", ""}
+STAGE = "setup"
+
+
+def grader(rev):
+    # Only the pinned baseline and the reviewed checkout are executable.
+    if rev not in (BASELINE, "HEAD"):
+        raise ValueError()
+    path = rev + ":hltv_scraper/props/grade.py"
+    src = subprocess.check_output(["git", "-C", "before" if rev == BASELINE else ".", "show", path], stderr=subprocess.DEVNULL, timeout=10)
+    mod = types.ModuleType("hltv_scraper.props._audit_" + rev[:8])
+    mod.__package__ = "hltv_scraper.props"
+    exec(compile(src, path, "exec"), mod.__dict__)
+    return mod
+
+
+def start_utc(frame):
+    return pd.to_datetime(frame.start_time).dt.tz_localize(
+        TZ, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
+
+
+def december(times):
+    return (START <= times) & (times < END)
+
+
+def history_scope(history, baseline):
+    # Compute closing identities across the full history before trimming to
+    # December. Preserve all pregame roster witnesses, including kills lines.
+    closing = baseline.closing_lines(history, TZ)
+    target = closing[(closing.market == "headshots") & december(closing.start_utc)]
+    expected = target.set_index(ID, verify_integrity=True).sort_index()
+    if target.empty:
+        raise ValueError()
+    keep = december(start_utc(history)) | baseline.prop_keys(history).isin(target.prop)
+    return history[keep].copy(), expected
+
+
+def snapshot(dsn, old, new):
+    from hltv_scraper.db import Database
+    from hltv_scraper.hs_fixtures import confirmed_walkovers
+
+    with Database({"dsn": dsn, "connect_timeout": 8}, waits=()) as db:
+        # Database.frame leaves the transaction open. confirmed_walkovers
+        # exits the connection context, so read it last in the same snapshot.
+        db.con.set_session(readonly=True, isolation_level="REPEATABLE READ", autocommit=False)
+        with db.con.cursor() as cur:
+            cur.execute("SHOW transaction_read_only")
+            if cur.fetchone() != ("on",):
+                raise RuntimeError()
+            cur.execute("SET LOCAL statement_timeout = '30s'")
+            cur.execute("SET LOCAL lock_timeout = '3s'")
+            cur.execute("SELECT now()")
+            now = cur.fetchone()[0]
+        start, end = START.date() - timedelta(days=1), END.date()
+        order = ["matchid", "number", "teamid", "playerid"]
+        before, after = [mod.load_stats(db, start, end).sort_values(order).reset_index(drop=True)
+                         for mod in (old, new)]
+        if before.empty or not before.equals(after[before.columns]):
+            raise ValueError()
+        defaults = confirmed_walkovers(db)
+    return now, before, after, defaults
+
+
+def evaluate(mod, history, expected, stats, now, defaults):
+    results = mod.grade(history, stats, now=now, tz=TZ, verified_defaults=defaults)
+    subset = results[(results.market == "headshots") & december(start_utc(results))]
+    rows = subset.set_index(ID, verify_integrity=True).sort_index()
+    if (not rows.index.equals(expected.index)
+            or not rows[["maps", "line", "start_time"]].equals(expected[["maps", "line", "start_time"]])
+            or not set(rows.status).issubset(PUBLIC) or not set(rows.result).issubset(PUBLIC)):
+        raise ValueError()
+    return rows
+
+
+def sample(row):
+    values = str(row.map_values)
+    return dict(status=row.status, match=None if pd.isna(row.matchid) else int(row.matchid),
+                actual=None if pd.isna(row.actual) else int(row.actual), result=row.result,
+                maps=values if re.fullmatch(r"[0-9]{1,3}(?:\+[0-9]{1,3}){0,4}", values) else None)
+
+
+def report(before, after):
+    # Compare line identities internally. Never print line IDs, player/team
+    # names, raw notes, SQL text, paths, errors, or credentials.
+    changed = before[FIELDS].fillna({"matchid": -1, "actual": -1}).ne(
+        after[FIELDS].fillna({"matchid": -1, "actual": -1}))
+    mask = changed.any(axis=1)
+    shifts = Counter(a + " -> " + b for a, b in zip(before.status, after.status) if a != b)
+    examples = []
+    # Include grade-to-grade score changes before routine unresolved lines.
+    priority = (before.status == "graded") & (after.status == "graded")
+    for key in list(before.index[mask & priority])[:15] + list(before.index[mask & ~priority])[:15]:
+        a, b = before.loc[key], after.loc[key]
+        line = float(a.line)
+        examples.append(dict(book=key[0] if key[0] in ("prizepicks", "underdog") else "other",
+                             selection=str(a.maps) if re.fullmatch(r"[1-5](?:-[1-5])?", str(a.maps)) else None,
+                             line=line if math.isfinite(line) else None, old=sample(a), new=sample(b)))
+        if len(examples) == 15:
+            break
+    return dict(period="December 2026 UTC", closing_headshots=len(before), changed=int(mask.sum()),
+                before=dict(Counter(before.status)), after=dict(Counter(after.status)),
+                status_changes=dict(shifts), changed_fields={k: int(v) for k, v in changed.sum().items()},
+                changed_while_graded=int((priority & mask).sum()), examples=examples)
+
+
+def main():
+    global STAGE
+    dsn = os.environ.pop("HLTV_DB_DSN")
+    sys.path.insert(0, str(Path.cwd()))
+    STAGE = "trusted git revisions"
+    old, new = grader(BASELINE), grader("HEAD")
+    STAGE = "closing lines"
+    history = pd.read_csv(Path(sys.argv[1]), dtype={"line_id": str})
+    scoped, expected = history_scope(history, old)
+    STAGE = "read-only snapshot"
+    now, prior, candidate, defaults = snapshot(dsn, old, new)
+    STAGE = "baseline grade"
+    before = evaluate(old, scoped, expected, prior, now, defaults)
+    STAGE = "candidate grade"
+    after = evaluate(new, scoped, expected, candidate, now, defaults)
+    STAGE = "aggregate comparison"
+    print(json.dumps(report(before, after), allow_nan=False, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"Comparison aborted during {STAGE} ({type(exc).__name__})", file=sys.stderr)
+        raise SystemExit(1) from None

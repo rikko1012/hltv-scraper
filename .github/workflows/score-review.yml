@@ -8,13 +8,25 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: pip install -q .
-      - run: python -u -m scripts.score_review
+      - uses: actions/checkout@v7
+        with:
+          path: before
+          ref: 46a8992a99caf4044af6500f11c1af719ad9c4ad
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: props-data
+          sparse-checkout: history.csv
+          sparse-checkout-cone-mode: false
+          path: snapshot
+          persist-credentials: false
+      - run: python -Bu -m scripts.score_review snapshot/history.csv
         env:
           HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
-          CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
+          PGOPTIONS: '-c default_transaction_read_only=on'

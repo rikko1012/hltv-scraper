@@ -158,12 +158,16 @@ def map_numbers(maps: str) -> list[int]:
 
 STATS_SQL = """
 SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
-       o.name AS opponent, o.teamid AS opponentid,
+       o.name AS opponent, o.teamid AS opponentid, series.listed_maps,
        ps.k AS k_page, CASE WHEN h.k=ps.k THEN h.k END AS k_stats,
        CASE WHEN h.playerid IS NULL THEN f.hs
             WHEN h.k=ps.k AND h.hs BETWEEN 0 AND ps.k THEN h.hs END AS hs
 FROM match_overview mo
 JOIN match_maps mm ON mm.matchid = mo.matchid
+-- Keep the count independent of player_stats. Its inner join can hide an
+-- entire map, including the last map of a Maps 1-3 line.
+JOIN (SELECT matchid, CASE WHEN count(DISTINCT mapid)=count(*) THEN count(*) ELSE 0 END AS listed_maps
+      FROM match_maps GROUP BY matchid) series ON series.matchid=mo.matchid
 JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.sideid = 0
 JOIN players p ON p.playerid = ps.playerid
 JOIN teams t ON t.teamid = ps.teamid
@@ -210,7 +214,10 @@ def _pick_match(rows: pd.DataFrame, prop) -> tuple[int | None, str]:
         ids = fits or ids
     if len(ids) > 1:
         start = prop.start_utc.date()
-        ids.sort(key=lambda m: abs((rows.loc[rows["matchid"] == m, "date"].iloc[0] - start).days))
+        distance = {m: abs((rows.loc[rows["matchid"] == m, "date"].iloc[0] - start).days) for m in ids}
+        ids.sort(key=distance.get)
+        if prop.market == "headshots" and distance[ids[0]] == distance[ids[1]]:
+            return None, "Multiple HLTV fixtures fit the headshot line equally well"
         return ids[0], f"{len(ids)} HLTV matches fit, took the closest by date"
     return (ids[0], "") if ids else (None, "")
 
@@ -237,15 +244,15 @@ def _near(stats: pd.DataFrame, start) -> pd.DataFrame:
     return stats[np.abs(days.to_numpy() - day) <= 1]
 
 
-def _renamed_opponent(stats: pd.DataFrame, candidates: pd.DataFrame, prop, start) -> tuple[pd.DataFrame | None, str]:
-    """The player's rows in his match against a renamed team, when the line still names the old team (TEAM_RENAMES)."""
+def _renamed_team(stats, candidates, prop, start, side="opponent"):
+    """Apply the same dated, roster-verified rename to either side of a line."""
     for r in TEAM_RENAMES:
-        if start < r["valid_from"] or not same_team(prop.opponent, r["from_name"]):
+        if start < r["valid_from"] or not same_team(getattr(prop, side), r["from_name"]):
             continue
         near = _near(stats, start)
         if _is_team(near, "teamid", "team", r["from_team_id"], r["from_name"]).any():
             continue                                    # the old team played a match of its own: no rename
-        vs_new = candidates[_is_team(candidates, "opponentid", "opponent", r["to_team_id"], r["to_name"])]
+        vs_new = candidates[_is_team(candidates, side + "id", side, r["to_team_id"], r["to_name"])]
         if vs_new["matchid"].nunique() != 1:
             continue                                    # none, or more than one: never guess
         if "playerid" not in stats.columns:
@@ -275,6 +282,11 @@ def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = N
                  & teams["opponent"].map(lambda o: opponent_fit(prop.opponent, o) > 0)] if len(teams) else teams
     if fits.empty:
         return None
+    if prop.market == "headshots" and fits.matchid.nunique() > 1:
+        same_day = fits[fits.date == start.date()]
+        if same_day.matchid.nunique() != 1:
+            return None
+        fits = same_day
     r = fits.iloc[0]
     return int(r["matchid"]), r["date"]
 
@@ -302,6 +314,13 @@ def _lineup_player(lineup, prop):
     return lineup[(lineup.key == nick) & (lineup.playerid == pid) & (lineup.teamid == tid)]
 
 
+def _complete_side(mid, number, team, players):
+    # One mid-map substitution documented in the official match report.
+    if mid == 2400360 and number == 1 and team == 13355:
+        return set(players) == {25424, 22536, 20709, 23047, 18670, 22930}
+    return len(players) == 5
+
+
 def _reviewed_series(matches, prop, start):
     """Use explicit historical evidence only for the exact fixture and verified teams."""
     entry = REVIEWED_SERIES.get((start, team_key(prop.team), team_key(prop.opponent)))
@@ -315,11 +334,7 @@ def _reviewed_series(matches, prop, start):
             or set(rows.number) != set(range(1, rows.number.nunique() + 1))):
         return None
     for (n, team), members in rows.groupby(["number", "teamid"]):
-        # One mid-map substitution documented in the official match report.
-        if mid == 2400360 and n == 1 and team == 13355:
-            if set(members.playerid) != {25424, 22536, 20709, 23047, 18670, 22930}:
-                return None
-        elif len(members) != 5:
+        if not _complete_side(mid, n, team, members.playerid):
             return None
     if rows.groupby(["number", "teamid"]).ngroups != rows.number.nunique() * 2:
         return None
@@ -412,6 +427,71 @@ def _roster_match(lines, matches, prop, start, nearby):
     return matches_found[0] if len(matches_found) == 1 else None
 
 
+def _hs_coverage(match):
+    """Check the official rosters once per series, separately from missing HS."""
+    played = set(match.number)
+    if (not played or played != set(range(1, len(played) + 1))
+            or ("listed_maps" in match and set(match.listed_maps) != {len(played)})):
+        return False, set()
+    # Legacy single-team extracts don't carry the opposing roster. All
+    # database grades have team IDs and the independent played-map count.
+    if "teamid" not in match and "listed_maps" not in match and match.team.nunique() == 1:
+        return True, set()
+    if "playerid" not in match or match.playerid.isna().any() or match.duplicated(["number", "playerid"]).any():
+        return False, set()
+    teams = "teamid" if "teamid" in match else "team"
+    if match[teams].isna().any() or match[teams].nunique() != 2:
+        return False, set()
+    if "opponentid" in match and (set(match.opponentid) != set(match[teams])
+                                  or (match.opponentid == match[teams]).any()):
+        return False, set()
+    sides = match.groupby(["number", teams])
+    if sides.ngroups != 2 * len(played):
+        return False, set()
+    mid = match.matchid.iloc[0]
+    for (n, tid), side in sides:
+        if not _complete_side(mid, n, tid, side.playerid):
+            return False, set()
+    missing = match.hs.isna() | match.k_page.isna() | (match.hs < 0) | (match.hs > match.k_page)
+    return True, set(match.loc[missing, "number"])
+
+
+def _confirmed_absence(rosters, prop, lineup, match):
+    """A missing spelling alone cannot establish that an athlete sat out."""
+    start = prop.start_utc
+    if pd.isna(prop.seen_utc) or prop.seen_utc >= start or set(match.date) != {start.date()} or lineup.empty:
+        return False
+    team, opponent = team_key(prop.team), team_key(prop.opponent)
+    own = rosters.get((start, team, opponent), set())
+    other = rosters.get((start, opponent, team), set())
+    rivals = match[match.team != lineup.team.iloc[0]]
+    return (len(own) == len(other) == 5 and not own & other and name_key(prop.player) in own
+            and len(own & set(lineup.key)) == 4 and lineup.key.nunique() == 5 and set(rivals.key) == other)
+
+
+def _hs_identity(prop, mine, match):
+    """A fuzzy spelling cannot override a reviewed numeric identity."""
+    player = _BOOK_PLAYER_IDS.get((team_key(prop.team), name_key(prop.player)))
+    if player and (not {"playerid", "teamid"} <= set(mine.columns) or set(mine.playerid) != {player[1]}
+                   or set(mine.teamid) != {player[2]}):
+        return False
+    for name, column in ((prop.team, "team"), (prop.opponent, "opponent")):
+        key = team_key(name)
+        alias = _BOOK_TEAM_IDS.get(key)
+        if alias:
+            side = match[match.team.isin(mine[column])]
+            if ("teamid" not in side or set(side.teamid) != {alias[1]}
+                    or not set(side.team.map(team_key)) <= {key, alias[0]}):
+                return False
+    return True
+
+
+def _unmapped(row, now, start, note):
+    """Apply the usual no-match deadline without attaching an unverified ID."""
+    status = "no_match" if now - start > NO_MATCH_AFTER else "pending"
+    row.update(status=status, matchid=None, hltv_date=None, note=note)
+
+
 def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = None,
           tz: tzinfo = timezone.utc, verified_defaults=None) -> pd.DataFrame:
     now = pd.Timestamp(now or datetime.now(timezone.utc))
@@ -423,6 +503,11 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
     stats["_day"] = _day_numbers(stats["date"])
     by_player = dict(tuple(stats.groupby("key"))) if len(stats) else {}
     by_match = dict(tuple(stats.groupby("matchid"))) if len(stats) else {}
+
+    @lru_cache(maxsize=None)
+    def coverage(mid):
+        return _hs_coverage(by_match[mid])
+
     near_teams: dict[date, pd.DataFrame] = {}  # per start date: the lines of one day share it
     team_matches: dict[tuple, tuple | None] = {}  # per team, opponent and date: every line of a match shares it
 
@@ -451,6 +536,15 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             row.update(note="not started yet")
             out.append(row)
             continue
+        hs = prop.market == "headshots"
+        if hs and any(pd.isna(x) or not str(x).strip() for x in (prop.player, prop.team, prop.opponent)):
+            _unmapped(row, now, start, "Missing player or team identity for headshot line")
+            out.append(row)
+            continue
+        if hs and not re.fullmatch(r"[1-5](?:-[1-5])?", str(prop.maps)):
+            _unmapped(row, now, start, "Unrecognized headshot map selection")
+            out.append(row)
+            continue
         candidates = by_player.get(name_key(prop.player))
         other, renamed = None, ""
         if candidates is not None:
@@ -460,14 +554,28 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 fit = candidates["opponent"].map(lambda o: opponent_fit(prop.opponent, o))
                 if not fit.any():
                     other = ", ".join(sorted(candidates["opponent"].dropna().astype(str).unique()))
-                    via, renamed = _renamed_opponent(stats, candidates, prop, start)
+                    via, renamed = _renamed_team(stats, candidates, prop, start)
                     if via is not None:
                         fit = candidates.index.isin(via.index).astype(int)
                         fit = pd.Series(fit, index=candidates.index)
                 candidates = candidates[(fit > 0) & (fit == fit.max())]   # the closest name wins
-        if candidates is None or candidates.empty:
+            if hs and not candidates.empty:
+                # Require a compatible team even with an exact nickname.
+                labels = set(candidates.team)
+                own = {t for t in labels if opponent_fits(prop.team, t)
+                       or fixture_pair(prop.team, "") == fixture_pair(t, "")}
+                if not own:
+                    via, reason = _renamed_team(stats, candidates, prop, start, side="team")
+                    if via is not None:
+                        candidates, renamed = via, reason
+                    else:
+                        candidates = candidates.iloc[:0]
+                elif own != labels:
+                    candidates = candidates[candidates.team.isin(own)]
+        if (candidates is None or candidates.empty
+                or (hs and (start, team_key(prop.team), team_key(prop.opponent)) in REVIEWED_SERIES)):
             reviewed = _reviewed_series(by_match, prop, start)
-            if reviewed:
+            if reviewed and (not hs or coverage(reviewed[0])[0]):
                 mid, candidates = reviewed
                 if candidates is None:
                     row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
@@ -476,7 +584,7 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     continue
                 renamed = "Verified by recorded book start, match ID and both HLTV team IDs"
         if candidates is None or candidates.empty:
-            key = (str(prop.team), str(prop.opponent), start.date())
+            key = (str(prop.team), str(prop.opponent), start.date(), hs)
             if key not in team_matches:
                 if start.date() not in near_teams:
                     near_teams[start.date()] = _near_teams(stats, start)
@@ -495,14 +603,8 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                     elif not any(name_fit(prop.player, n) for n in lineup.player):
                         dnp_verified = not identified
                         if identified:
-                            # Do not void an unknown spelling just because a team name is known.
-                            our = rosters.get((start,team_key(prop.team),team_key(prop.opponent)), set())
-                            their = rosters.get((start,team_key(prop.opponent),team_key(prop.team)), set())
-                            rivals = by_match[mid][by_match[mid].team != lineup.team.iloc[0]]
-                            dnp_verified = (len(our) == 5 and name_key(prop.player) in our
-                                            and len(our & set(lineup.key)) == 4 and len(their) == 5
-                                            and set(rivals.key) == their and lineup.key.nunique() == 5)
-                        if dnp_verified:
+                            dnp_verified = _confirmed_absence(rosters, prop, lineup, by_match[mid])
+                        if dnp_verified and (not hs or coverage(mid)[0]):
                             row.update(status="void", matchid=int(mid), hltv_date=str(start.date()),
                                        note="Did not play (four teammates and five opponents confirmed)")
                             out.append(row)
@@ -510,6 +612,8 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             if team_match is not None:  # his team's match is on HLTV: is he in it under another name?
                 match = by_match[team_match[0]]
                 lineup = match[match["team"].map(lambda t: opponent_fit(prop.team, t) >= 2)]
+                if hs and lineup.team.nunique() != 1:
+                    lineup = lineup[lineup.team.map(team_key) == team_key(prop.team)]
                 same = _lineup_player(lineup, prop)
                 if same.empty:
                     same = lineup[lineup["player"].map(lambda n: name_fit(prop.player, n))]
@@ -519,6 +623,11 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                             and set(same.key) != {name_key(prop.player)}):
                         renamed = "Verified player spelling by HLTV player ID and team"
                 else:
+                    if hs and (not same.empty or not coverage(team_match[0])[0]
+                               or not _confirmed_absence(rosters, prop, lineup, match)):
+                        _unmapped(row, now, start, "Player identity or absence unconfirmed on HLTV")
+                        out.append(row)
+                        continue
                     names = ", ".join(sorted(lineup["player"].astype(str).unique()))
                     row.update(status="void", matchid=int(team_match[0]), hltv_date=str(team_match[1]),
                                note=f"did not play (HLTV lineup: {names})")
@@ -546,6 +655,10 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
             continue
 
         match_id, note = _pick_match(candidates, prop)
+        if match_id is None:
+            _unmapped(row, now, start, note)
+            out.append(row)
+            continue
         match_rows = by_match[match_id]
         played = sorted(match_rows["number"].unique())
         mine = candidates[candidates["matchid"] == match_id]
@@ -554,10 +667,21 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
         wanted = map_numbers(prop.maps)
         row.update(matchid=int(match_id), hltv_date=str(match_rows["date"].iloc[0]),
                    note="; ".join(x for x in (renamed, note) if x))
-        if mine.empty or mine["number"].duplicated().any():
+        if (mine.empty or mine["number"].duplicated().any()
+                or (hs and "playerid" in mine and mine.playerid.nunique() != 1)):
             row.update(note=f"two players named {prop.player} in HLTV match {int(match_id)}: cannot tell which")
             out.append(row)
             continue
+        if hs:
+            valid, unavailable = coverage(match_id)
+            if not valid or not wanted:
+                row.update(note="Incomplete or inconsistent HLTV maps or lineups")
+                out.append(row)
+                continue
+            if not _hs_identity(prop, mine, match_rows):
+                _unmapped(row, now, start, "Player or team does not match verified HLTV IDs")
+                out.append(row)
+                continue
         mine = mine.set_index("number")
 
         if len(wanted) >= 3 and wanted[0] == 1:
@@ -578,7 +702,7 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
         for n in wanted:
             r = mine.loc[n]
             if prop.market == "headshots":
-                v = r["hs"]
+                v = None if n in unavailable else r["hs"]
             else:
                 v = r["k_stats"] if pd.notna(r["k_stats"]) else r["k_page"]
             values.append(None if pd.isna(v) else int(v))
