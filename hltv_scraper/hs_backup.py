@@ -3,11 +3,12 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from pathlib import Path
 
 from psycopg2.extras import execute_values
 
-from .parsers.common import map_key
+from .parsers.common import canonical_map_name, map_key
 from .hs_coverage import flag_regrade
 from .sources.cito import CitoClient, CitoError, completed_map, embedded_stats
 
@@ -99,6 +100,68 @@ def verified(mid, number, name, detail, rows, expected):
     return hits if not roster and any(h for _, _, h in hits) else []
 
 
+def _rejection_counts(mid, number, name, detail, rows, roster, steam_unbound=False):
+    """Explain a failed check on the rows already received. No scoring decisions here."""
+    key = f"cs2-match-{mid}"
+    mk = f"{key}-map-{number}"
+    maps = detail.get("maps") or []
+    if len(maps) > 12 or len(rows) > 120:
+        return {"diagnostic_limit": 1}
+    counts = Counter()
+    if (detail.get("id") != key or detail.get("isForfeit") or detail.get("statsEligible") is False
+            or detail.get("status", "completed") != "completed"):
+        counts["match_ineligible"] = 1
+    played = [m for m in maps if m.get("id") == mk]
+    if len(played) != 1:
+        counts["duplicate_map" if played else "missing_map"] = 1
+    else:
+        if not completed_map(played[0], mid, number):
+            counts["map_ineligible"] = 1
+        label = played[0].get("mapNameCanonical") or played[0].get("mapName") or ""
+        if map_key(label) != map_key(name):
+            same = canonical_map_name(label) == canonical_map_name(name)
+            counts["map_alias" if same else "map_name"] = 1
+    expected = {f"cs2-player-{pid}": (f"cs2-team-{tid}", k) for pid, tid, k in roster}
+    teams = Counter(tid for _, tid, _ in roster)
+    if len(expected) != 10 or sorted(teams.values()) != [5, 5]:
+        counts["official_roster"] = 1
+    if steam_unbound:
+        counts["unbound_replay"] = 1
+    known = set()
+    for row in rows:
+        if row.get("mapId") != mk:
+            continue
+        counts["rows"] += 1
+        if row.get("matchId") != key or row.get("isForfeit") or row.get("statsEligible") is False:
+            counts["row_ineligible"] += 1
+        k, hs = row.get("kills"), row.get("headshots")
+        if type(k) is not int or type(hs) is not int or not 0 <= hs <= k:
+            counts["invalid_counts"] += 1
+        elif hs > 0:
+            counts["positive_hs"] += 1
+        if steam_unbound:
+            continue
+        pid = row.get("playerId")
+        if pid not in expected:
+            counts["unknown_player"] += 1
+            continue
+        if pid in known:
+            counts["duplicate_player"] += 1
+        known.add(pid)
+        team, kills = expected[pid]
+        if row.get("teamId") != team:
+            counts["team_mismatch"] += 1
+        if type(k) is not int or k != kills:
+            counts["kills_mismatch"] += 1
+    if not counts["rows"]:
+        counts["missing_rows"] = 1
+    elif not counts["invalid_counts"] and not counts["positive_hs"]:
+        counts["all_zero_hs"] = 1
+    if not steam_unbound and len(known) < len(expected):
+        counts["missing_players"] = len(expected) - len(known)
+    return dict(counts)
+
+
 def apply(db, mid, detail, rows, dry=True):
     saved = matched = 0
     with db.con, db.con.cursor() as cur:
@@ -123,6 +186,12 @@ def apply(db, mid, detail, rows, dry=True):
                 print("Replay players matched to HLTV", mid, number, len(candidate))
             hits = verified(mid, number, name, detail, candidate, roster)
             if not hits:
+                try:
+                    counts = _rejection_counts(mid, number, name, detail, candidate or rows, roster,
+                                               steam_unbound=steam and not candidate)
+                except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                    counts = {"unreadable": 1}
+                print("Backup HS rejected", mid, "map", number, json.dumps(counts, sort_keys=True))
                 continue
             if sid is None:
                 teams = {pid: tid for pid,tid,_ in roster}
@@ -158,6 +227,7 @@ def apply(db, mid, detail, rows, dry=True):
 
 def _save_available(db, mid, detail, rows, dry):
     if not isinstance(rows, list) or not any(isinstance(r, dict) and type(r.get("headshots")) is int for r in rows):
+        print("Backup HS rejected", mid, "no integer headshot rows")
         return 0
     saved, matched = apply(db, mid, detail, rows, dry)
     print("Backup HS", mid, "saved", saved, "matched existing", matched)
