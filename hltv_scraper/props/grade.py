@@ -161,7 +161,8 @@ def map_numbers(maps: str) -> list[int]:
 
 STATS_SQL = """
 SELECT mo.matchid, mo.date, mm.number, ps.playerid, p.name AS player, t.name AS team, ps.teamid,
-       o.name AS opponent, o.teamid AS opponentid, series.listed_maps, mo.forfeited_maps,
+       o.name AS opponent, o.teamid AS opponentid, o.score AS opponent_score,
+       series.listed_maps, mo.forfeited_maps,
        CASE WHEN (fx.team1=t.name AND fx.team2=o.name) OR (fx.team1=o.name AND fx.team2=t.name)
             THEN fx.starts END AS hltv_start,
        ps.k AS k_page, CASE WHEN h.k=ps.k THEN h.k END AS k_stats,
@@ -177,7 +178,8 @@ JOIN player_stats ps ON ps.matchid = mo.matchid AND ps.mapid = mm.mapid AND ps.s
 JOIN players p ON p.playerid = ps.playerid
 JOIN teams t ON t.teamid = ps.teamid
 LEFT JOIN LATERAL (
-    SELECT s.teamid, ot.name
+    SELECT s.teamid, ot.name,
+           CASE WHEN s.sideid=0 AND count(*) OVER ()=1 THEN s.score END AS score
     FROM matches s JOIN teams ot ON ot.teamid = s.teamid
     WHERE s.matchid = mo.matchid AND s.mapid = 0 AND s.teamid <> ps.teamid
     LIMIT 1
@@ -471,6 +473,22 @@ def _roster_match(lines, matches, prop, start, nearby):
     return matches_found[0] if len(matches_found) == 1 else None
 
 
+def _series_score_matches(match, slots):
+    """Check the two independent series totals, including any awarded map."""
+    if "opponent_score" not in match:
+        return True  # Older in-memory extracts. load_stats always includes both totals.
+    if "opponentid" not in match:
+        return False
+    scores = set(zip(match.opponentid, match.opponent_score))
+    if len(scores) != 2 or any(pd.isna(value) or value < 0 for _, value in scores):
+        return False
+    low, high = sorted(value for _, value in scores)
+    # HLTV may report rounds for a best-of-one (including overtime).
+    if high > 5:
+        return slots == 1 and high >= 13 and high > low
+    return low + high == slots
+
+
 def _hs_coverage(match):
     """Check the official rosters once per series, separately from missing HS."""
     played = set(match.number)
@@ -480,7 +498,7 @@ def _hs_coverage(match):
     # A "Default" slot is part of the series but has no player scoreboard.
     # A missing played map still fails the independent listed_maps check.
     slots = len(played) + int(forfeits.pop())
-    if (slots > 5 or not played <= set(range(1, slots + 1))
+    if (slots > 5 or not played <= set(range(1, slots + 1)) or not _series_score_matches(match, slots)
             or ("listed_maps" in match and set(match.listed_maps) != {len(played)})):
         return False, set()
     # Legacy single-team extracts don't carry the opposing roster. All

@@ -127,20 +127,24 @@ def report(before, after):
                              line=line if math.isfinite(line) else None, old=sample(a), new=sample(b)))
         if len(examples) == 15:
             break
-    return dict(period="December 2026 UTC", closing_headshots=len(before), changed=int(mask.sum()),
+    return dict(period="All recorded offers", closing_headshots=len(before), changed=int(mask.sum()),
                 before=dict(Counter(before.status)), after=dict(Counter(after.status)),
                 status_changes=dict(shifts), changed_fields={k: int(v) for k, v in changed.sum().items()},
                 changed_while_graded=int((priority & mask).sum()), examples=examples)
 
 
 def main():
-    global STAGE
+    global STAGE, START
     dsn = os.environ.pop("HLTV_DB_DSN")
     sys.path.insert(0, str(Path.cwd()))
     STAGE = "trusted git revisions"
     old, new = grader(BASELINE), grader("HEAD")
     STAGE = "closing lines"
     history = pd.read_csv(Path(sys.argv[1]), dtype={"line_id": str})
+    START = start_utc(history.loc[history.market=='headshots']).min().floor('D')
+    if START < pd.Timestamp('2024-01-01', tz='UTC'):
+        raise RuntimeError()
+    print('HISTORY', START.isoformat(), len(history))
     scoped, expected = history_scope(history, old)
     STAGE = "read-only snapshot"
     now, prior, candidate, defaults, shown = snapshot(dsn, old, new)
@@ -160,6 +164,16 @@ def main():
             frame[key]=frame[key].fillna("")
     diff=report(a,b)
     print("CHANGES", json.dumps({k:v for k,v in diff.items() if k!='examples'}))
+    for tag in ('legacy','december'):
+        sel=expected.loc[common].start_utc < pd.Timestamp("2026-12-01",tz="UTC")
+        if tag=='december':
+            sel=~sel
+        pair=report(a[sel],b[sel])
+        print("DEC",tag,json.dumps({k:v for k,v in pair.items() if k!='examples'}))
+    unresolved=after.loc[after.status.isin(['pending','no_match'])].join(expected[['start_utc','team','opponent']],rsuffix='_book')
+    for key,group in unresolved.groupby(['team_book','opponent_book','start_utc']):
+        if key[2]>=pd.Timestamp('2026-12-01',tz='UTC'):
+            print("GRADE",len(group),re.sub(r'[^a-zA-Z0-9 .+-]','',str(key[0]))[:32],re.sub(r'[^a-zA-Z0-9 .+-]','',str(key[1]))[:32],key[2].isoformat())
     changed=a[FIELDS].fillna({"matchid":-1,"actual":-1}).ne(b[FIELDS].fillna({"matchid":-1,"actual":-1})).any(axis=1)
     for key in list(a.index[changed])[:60]:
         left,right=a.loc[key],b.loc[key]
