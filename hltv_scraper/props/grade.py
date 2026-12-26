@@ -33,7 +33,7 @@ from . import plain
 from .board import prop_keys
 from .confirmed import (
     REVIEWED_ABSENCES, REVIEWED_DATES, REVIEWED_HS_OFFERS, REVIEWED_KICKOFFS,
-    REVIEWED_SERIES, REVIEWED_SUBS, WALKOVERS,
+    REVIEWED_LABELS, REVIEWED_PLAYER_IDS, REVIEWED_SERIES, REVIEWED_SUBS, WALKOVERS,
 )
 
 COLUMNS = ["line_id", "book", "start_time", "player", "team", "opponent", "market", "maps", "line", "odds_type",
@@ -305,16 +305,22 @@ def _confirmed_kickoff(rows, prop):
     target = fixture_pair(prop.team, prop.opponent)
     hits = set()
     for r in rows.itertuples(index=False):
-        if (pd.isna(r.teamid) or pd.isna(r.opponentid) or r.teamid == r.opponentid
-                or fixture_pair(r.team, r.opponent) != target):
+        if pd.isna(r.teamid) or pd.isna(r.opponentid) or r.teamid == r.opponentid:
             continue
+        expected = target
         kickoff = getattr(r, "hltv_start", None)
         if r.matchid in REVIEWED_KICKOFFS:
             archived, pair = REVIEWED_KICKOFFS[r.matchid]
             if tuple(sorted((r.teamid, r.opponentid))) != pair or (pd.notna(kickoff) and kickoff != archived):
                 return None
+            named = {r.teamid: team_key(r.team), r.opponentid: team_key(r.opponent)}
+            labels = [REVIEWED_LABELS.get((r.matchid, k), (k, None)) for k in target]
+            if any(tid is not None and named.get(tid) != name for name, tid in labels):
+                return None
+            expected = tuple(sorted(name for name, _ in labels))
             kickoff = archived
-        if pd.notna(kickoff) and r.date == prop.start_utc.date() and kickoff == prop.start_utc:
+        if (fixture_pair(r.team, r.opponent) == expected and pd.notna(kickoff)
+                and r.date == prop.start_utc.date() and kickoff == prop.start_utc):
             hits.add(r.matchid)
     return hits.pop() if len(hits) == 1 else None
 
@@ -660,13 +666,18 @@ def _reviewed_offer(prop, match, lineup):
 
 def _hs_identity(prop, mine, match):
     """A fuzzy spelling cannot override a reviewed numeric identity."""
-    player = _BOOK_PLAYER_IDS.get((team_key(prop.team), name_key(prop.player)))
+    mid = match.matchid.iloc[0]
+    key = team_key(prop.team), name_key(prop.player)
+    reviewed = REVIEWED_PLAYER_IDS.get((mid, *key))
+    if reviewed and set(mine.key) != {reviewed[0]}:
+        return False
+    player = reviewed or _BOOK_PLAYER_IDS.get(key)
     if player and (not {"playerid", "teamid"} <= set(mine.columns) or set(mine.playerid) != {player[1]}
                    or set(mine.teamid) != {player[2]}):
         return False
     for name, column in ((prop.team, "team"), (prop.opponent, "opponent")):
         key = team_key(name)
-        alias = _BOOK_TEAM_IDS.get(key)
+        alias = REVIEWED_LABELS.get((mid, key)) or _BOOK_TEAM_IDS.get(key)
         if alias:
             side = match[match.team.isin(mine[column])]
             if ("teamid" not in side or set(side.teamid) != {alias[1]}
@@ -882,8 +893,9 @@ def grade(history: pd.DataFrame, stats: pd.DataFrame, now: datetime | None = Non
                 _unmapped(row, now, start, "Player or team does not match verified HLTV IDs")
                 out.append(row)
                 continue
-            if direct and team_key(prop.team) not in _BOOK_TEAM_IDS and not all(
-                    opponent_fits(prop.team, t) for t in set(mine.team)):
+            if (direct and team_key(prop.team) not in _BOOK_TEAM_IDS
+                    and (match_id, team_key(prop.team)) not in REVIEWED_LABELS and not all(
+                    opponent_fits(prop.team, t) for t in set(mine.team))):
                 # Validate the selected match. Rejecting a team label must
                 # never redirect the line to a different fixture.
                 via, reason = _renamed_team(stats, candidates, prop, start, side="team")
