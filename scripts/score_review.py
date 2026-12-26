@@ -24,28 +24,11 @@ with db.con, db.con.cursor() as c:
  print("CHECK remaining",c.fetchall()[:5])
  c.execute("SELECT count(*) FILTER (WHERE status='pending' AND start_time<now()-interval '6 hours'), count(*) FILTER (WHERE status='no_match' AND start_time>='2026-12-01'), max(updated_at) FROM prop_grades WHERE market='headshots'")
  print("CHECK overdue",c.fetchall())
-client=CitoClient.from_env(reserve=80)
-data=client.scoreboards([2401259,2401262])
-d=data[2401259]
-rows=[p for m in d['maps'] for p in m['playerStats']]
 
-with db.con, db.con.cursor() as c:
- c.execute("SELECT number,mapid,mapstatsid FROM match_maps WHERE matchid=2401259")
- for num,mp,sid in c.fetchall():
-  c.execute('SELECT ps.playerid,ps.teamid,ps.k,ps.d,p.name FROM player_stats ps JOIN players p USING(playerid) WHERE matchid=2401259 AND mapid=%s AND sideid=0',(mp,))
-  local=c.fetchall()
-  c.execute("SELECT teamid,score FROM matches WHERE matchid=2401259 AND mapid=%s AND sideid=0",(mp,))
-  score=c.fetchall()
-  s=d["maps"][num-1]
-  bound=hs.bind_steam_ids(2401259,num,d,rows,local,score)
-  hits=hs.verified(2401259,num,s["mapName"],d,bound,[p[:3] for p in local])
-  print("CHECK bound",num,len(bound),len(hits),len(set(maps[sid]) & set(hits)))
-  print("CHECK cross",num,score,d["team1Id"],s["team1Score"],d["team2Id"],s["team2Score"],local)
-  print("CHECK api",num,[(r["playerName"],r["teamId"],r["kills"],r["deaths"],r["player"]["nickname"]) for r in s['playerStats']])
-planned=f.due(db)
-print("CHECK due",[(x.mid,x.key,x.defaulted) for x in planned])
-for x in planned:
- if x.mid==2401262:
-  d=data[x.mid]
-  print("CHECK forfeit",f.preplay_default(x,d),[(k,d.get(k)) for k in ('team1Score','team2Score','resultType')],{k:d['maps'][0].get(k) for k in ('id','playerStats','statsEligible','resultType','forfeitStage','team1Score','team2Score','status','roundsPlayed','isForfeit')})
-
+ c.execute("SELECT matchid,url FROM raw_pages WHERE matchid in (2401259,2401406,2401407) ORDER BY matchid")
+ urls=c.fetchall()
+ print("CHECK hltv",urls)
+ c.execute("SELECT market,status,matchid,count(*) FROM prop_grades WHERE matchid=2401262 GROUP BY 1,2,3")
+ print("CHECK wxm",c.fetchall())
+ c.execute("select matchid,teamid,name,sideid,mapid,score FROM matches join teams using(teamid) where matchid in (2401259,2401406,2401407) and sideid=0 order by 1,5,2")
+ print('CHECK teams',c.fetchall())
