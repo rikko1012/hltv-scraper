@@ -36,6 +36,13 @@ jobs:
           CITO_API_KEY: ${{ secrets.CITO_API_KEY }}
           HS_WRITE: "1"
         run: python -m hltv_scraper.hs_backup
+      - name: Check remaining gaps against public CS2Observer results
+        if: always() && !cancelled()
+        timeout-minutes: 2
+        env:
+          HLTV_DB_DSN: ${{ secrets.HLTV_DB_DSN }}
+          HS_WRITE: "1"
+        run: python -m hltv_scraper.hs_scoreboard
       - name: Regrade after a committed map
         if: always() && hashFiles('hs-updated') != ''
         env:

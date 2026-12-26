@@ -1,6 +1,7 @@
 """Promote a quick book scan to grading when a formerly missing map has arrived."""
 import os
 import re
+import sys
 
 import psycopg2
 
@@ -30,9 +31,29 @@ def check(cur):
     return cur.fetchone()[0], None
 
 
+def published(cur):
+    """Close the incident only after the book job has committed and no repair remains."""
+    from hltv_scraper.hs_recovery import GAPS, publication_state
+
+    cur.execute("SELECT 1 FROM scraper_state WHERE key='hs:regrade'")
+    if cur.fetchone():
+        return False
+    cur.execute("SELECT 1 FROM prop_grades WHERE market='headshots' AND status='graded' LIMIT 1")
+    if not cur.fetchone() or publication_state(cur)[0]:
+        return False
+    cur.execute(GAPS + " LIMIT 1")
+    return not cur.fetchone() and not check(cur)[0]
+
+
 if __name__ == "__main__":
     with psycopg2.connect(os.environ["EXTERNAL_DSN"], connect_timeout=5) as con, con.cursor() as cur:
         cur.execute("SET LOCAL statement_timeout='5s'")
+        if sys.argv[1:] == ["--published"]:
+            if published(cur):
+                print("Regrade verified against the published board")
+                with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                    print("published=true", file=out)
+            raise SystemExit(0)
         ready, revision = check(cur)
         if ready:
             print("Fresh results require grading")

@@ -187,6 +187,18 @@ jobs:
           HS_REVISION: ${{ steps.recovered.outputs.revision }}
         run: HLTV_DB_DSN="$EXTERNAL_DSN" hltv-scraper props-db /tmp/props --tz America/New_York ${{ steps.grade.outcome != 'success' && '--no-grades' || '' }}
 
+      - name: Verify that the recovered scores reached the shared board
+        id: hs_published
+        if: >-
+          always() && !cancelled() && github.ref_name == github.event.repository.default_branch
+          && steps.recovered.outputs.ready == 'true' && steps.grade.outcome == 'success' && steps.db.outcome == 'success'
+        continue-on-error: true
+        run: python scripts/hs_ready.py --published
+      - name: Close a resolved headshot incident after publication
+        if: always() && !cancelled() && steps.hs_published.outputs.published == 'true'
+        continue-on-error: true
+        run: scripts/alert.sh close headshots
+
       - name: Get the alert script (the run stopped before checkout)
         if: failure() && hashFiles('scripts/alert.sh') == ''
         uses: actions/checkout@v7

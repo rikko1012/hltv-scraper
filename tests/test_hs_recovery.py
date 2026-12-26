@@ -264,6 +264,21 @@ def test_regrade_acks_only_the_exact_published_revision(db, monkeypatch):
         assert c.fetchone() == (1,)
 
 
+def test_alert_needs_current_committed_publication_and_no_unresolved_offers(db):
+    from scripts.hs_ready import published
+    with db.con, db.con.cursor() as cur:
+        assert not published(cur)
+        cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time)
+                       VALUES ('pp','good','headshots','graded',now()-interval '6 hours')""")
+        assert published(cur)
+        cur.execute("INSERT INTO scraper_state(key,value) VALUES ('hs:regrade','in flight')")
+        assert not published(cur)
+        cur.execute("DELETE FROM scraper_state WHERE key='hs:regrade'")
+        cur.execute("""INSERT INTO prop_grades(book,line_id,market,status,start_time)
+                       VALUES ('ud','missing','headshots','pending',now()-interval '7 hours')""")
+        assert not published(cur)
+
+
 def test_unattached_or_delayed_scores_cannot_pass_on_an_empty_map_queue(db, tmp_path, monkeypatch):
     from hltv_scraper.hs_recovery import report
     monkeypatch.chdir(tmp_path)
