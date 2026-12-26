@@ -1,0 +1,10 @@
+# dota-live-check
+
+- result: success
+- started: 2026-12-26T15:20:21Z
+- trigger: schedule
+- commit: 991edb29ab3a28864786a9592723f80324d806ba
+- run: https://github.com/rikko1012/hltv-scraper/actions/runs/51967285055
+
+## Jobs
+- live: success
