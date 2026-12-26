@@ -48,21 +48,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run props.yml
+      - name: Verify published headshots before closing an incident
+        id: hs_published
+        if: success() && hashFiles('hs-checked') != '' && hashFiles('hs-gap.md', 'hs-publication-failed') == ''
+        env:
+          EXTERNAL_DSN: ${{ secrets.HLTV_DB_DSN }}
+        run: python scripts/hs_ready.py --published
       - name: Report missing results independently of book scans
-        if: always()
+        if: always() && !cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
+          VERIFICATION: ${{ steps.hs_published.outcome }}
+          PUBLISHED: ${{ steps.hs_published.outputs.published }}
         run: |
-          if [ ! -f hs-checked ]; then
+          if [ ! -f hs-checked ] || { [ ! -s hs-gap.md ] && [ "$VERIFICATION" != success ]; }; then
             echo "Headshot verification failed. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> hs-gap.md
+            touch hs-publication-failed
           fi
           if [ -s hs-gap.md ]; then
             cat hs-gap.md >> "$GITHUB_STEP_SUMMARY"
             scripts/alert.sh open headshots "CS2 headshot results incomplete" hs-gap.md
-          else
+          elif [ "$PUBLISHED" = true ]; then
             scripts/alert.sh close headshots
+          else
+            echo "Waiting for publication confirmation. Any existing incident stays open."
           fi
-          if [ -f hs-publication-failed ] || [ ! -f hs-checked ]; then
+          if [ -f hs-publication-failed ]; then
             echo "::error::Headshot publication overdue or verification incomplete. See job summary."
             exit 1
           fi
