@@ -14,18 +14,68 @@ from .db import Database
 from .hs_coverage import INCOMPLETE, flag_regrade
 from .parsers.common import map_key
 
-GAPS = f"""
-SELECT DISTINCT mo.matchid, mo.date, coalesce(p.lines,0) AS waiting
+# All single maps and inclusive ranges of a best-of-five. Exact book strings
+# only, no partial match on e.g. '1' inside a malformed range.
+def _scopes():
+    for first in range(1, 6):
+        yield f"({first},'{first}')"
+        for last in range(first + 1, 6):
+            for number in range(first, last + 1):
+                yield f"({number},'{first}-{last}')"
+
+
+# A failed regrade leaves the last published CSV intact. A previous 'graded'
+# result can therefore need recovery just as urgently as a 'pending' result.
+# Use the same map-level read for source priority and incident reporting. No
+# old grade, count or nickname is ever used to reconstruct a missing score.
+def _missing(*, single=False):
+    # Scope the repeated feed read inside the CTE to avoid rechecking
+    # every roster when a single match needs a second source.
+    return f"""
+WITH hs_scopes(number, maps) AS (VALUES {','.join(_scopes())}), hs_holes AS (
+SELECT mm.matchid, mm.number, mm.mapid, mm.mapstatsid, mm.url, mo.date, coalesce(p.lines,0) AS pending
 FROM match_overview mo JOIN match_maps mm USING(matchid)
 LEFT JOIN (SELECT matchid,count(*) AS lines FROM prop_grades
            WHERE market='headshots' AND status='pending' GROUP BY matchid) p USING(matchid)
 WHERE (mo.date >= current_date - 21 OR p.lines > 0) AND mo.source IN ('hltv','cito')
-  AND (mm.mapstatsid IS NOT NULL OR mo.source='cito' OR p.lines > 0)
+  {"AND mo.matchid=%s" if single else ""}
   AND {INCOMPLETE}
+), hs_affected AS (
+    SELECT g.matchid, g.maps, count(*) AS affected
+    FROM prop_grades g
+    WHERE g.market='headshots' AND g.status='graded'
+      {"AND g.matchid=(SELECT matchid FROM hs_holes LIMIT 1)" if single else ""}
+      AND EXISTS (
+        SELECT 1 FROM hs_holes h JOIN hs_scopes s USING(number)
+        WHERE h.date BETWEEN current_date - 21 AND current_date
+          AND h.matchid=g.matchid AND s.maps=g.maps)
+    GROUP BY g.matchid, g.maps
+), hs_priority AS (
+    SELECT matchid, CAST(sum(affected) AS bigint) AS prior FROM hs_affected GROUP BY matchid
+)
 """
+
+
+_FROM_HOLES = """
+FROM hs_holes mm JOIN match_overview mo USING(matchid)
+LEFT JOIN hs_priority p USING(matchid)
+WHERE (mm.mapstatsid IS NOT NULL OR mo.source='cito' OR mm.pending>0 OR EXISTS (
+    SELECT 1 FROM hs_affected a JOIN hs_scopes s USING(maps)
+    WHERE a.matchid=mm.matchid AND s.number=mm.number))
+"""
+# Older unresolved offers still have their original priority and archive path.
+_WAITING = """
+SELECT DISTINCT mo.matchid, mo.date, mm.pending+coalesce(p.prior,0) AS waiting
+""" + _FROM_HOLES
+GAPS = _missing() + _WAITING
+GAP_FOR_MATCH = _missing(single=True) + _WAITING
+
+_REPORT = _missing() + """
+SELECT mo.matchid, mo.date, mm.pending, coalesce(p.prior,0), mm.number, mm.mapstatsid, mm.url
+""" + _FROM_HOLES + " ORDER BY mo.matchid, mm.number "
 DUE = """
  AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='demo-check:'||mo.matchid
-                 AND s.updated_at > now() - CASE WHEN p.lines > 0
+                 AND s.updated_at > now() - CASE WHEN mm.pending>0 OR p.prior>0
                      THEN interval '60 minutes' ELSE interval '12 hours' END)
  ORDER BY waiting DESC, mo.date DESC, mo.matchid DESC LIMIT 5
 """
@@ -210,8 +260,10 @@ def publication_state(cur):
 def report(db, dry):
     Path("hs-gap.md").unlink(missing_ok=True)
     with db.con, db.con.cursor() as cur:
-        cur.execute(GAPS)
-        gaps = cur.fetchall()
+        cur.execute(_REPORT)
+        gaps = {}
+        for mid, day, pending, prior, number, sid, url in cur.fetchall():
+            gaps.setdefault((mid, day, pending, prior), []).append((number, sid, url))
         issues, archive = publication_state(cur)
     print("HS series still incomplete", len(gaps), "dry run", dry)
     print("Headshot publication issues", len(issues), "unmatched before December 2026", archive)
@@ -245,13 +297,14 @@ def report(db, dry):
             print("Headshot results need attention. Automatic retries continue.", file=f)
             for issue in issues:
                 print(f"* {issue}", file=f)
-            for mid, day, n in sorted(gaps):
-                print(f"* {day} match {mid}, {n} pending headshot offers at last grading", file=f)
-                with db.con, db.con.cursor() as cur:
-                    cur.execute("""SELECT number,url FROM match_maps WHERE matchid=%s ORDER BY number""", (mid,))
-                    for number, url in cur.fetchall():
-                        if url and re.fullmatch(r"/stats/matches/mapstatsid/[0-9]+/[a-zA-Z0-9-]+", url):
-                            print(f"  * [Map {number}](https://www.hltv.org{url})", file=f)
+            for (mid, day, pending, prior), maps in gaps.items():
+                print(f"* {day} match {mid}, {pending} pending headshot offers at last grading, "
+                      f"{prior} previously graded on affected maps", file=f)
+                for number, sid, url in maps:
+                    if sid and url and re.fullmatch(rf"/stats/matches/mapstatsid/{sid}/[a-zA-Z0-9-]+", url):
+                        print(f"  * [Map {number}](https://www.hltv.org{url})", file=f)
+                    else:
+                        print(f"  * Map {number} (no verified overview link)", file=f)
 
 
 if __name__ == "__main__":

@@ -295,7 +295,8 @@ def _save_available(db, mid, detail, rows, dry, source="match"):
     return saved
 
 
-def _followup_due(db, gaps, mid, embedded):
+def _followup_due(db, mid, embedded):
+    from .hs_recovery import GAP_FOR_MATCH
     # A complete-looking embedded response can still miss a played map or
     # disagree with the official roster. Never use that response as evidence
     # of a successful write. Bound extra checks on persistent disagreements.
@@ -305,7 +306,7 @@ def _followup_due(db, gaps, mid, embedded):
                            AND s.updated_at > now()-interval '12 hours')
     """ if embedded else ""
     with db.con, db.con.cursor() as cur:
-        cur.execute(gaps + " AND mo.matchid=%s" + extra + " LIMIT 1", (mid,))
+        cur.execute(GAP_FOR_MATCH + extra + " LIMIT 1", (mid,))
         return cur.fetchone() is not None
 
 
@@ -374,7 +375,7 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
     with db.con, db.con.cursor() as cur:
         cur.execute(gaps + """
           AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-api-check:'||mo.matchid
-                          AND s.updated_at > now() - CASE WHEN p.lines > 0
+                          AND s.updated_at > now() - CASE WHEN mm.pending>0 OR p.prior>0
                      THEN interval '60 minutes' ELSE interval '12 hours' END)
           -- The configured plan includes 30 days. Keep an older pending match
           -- from failing an entire fresh batch. Archive recovery has no cutoff.
@@ -388,7 +389,7 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
         _note("::warning::Monthly backup allowance reserved for regular collection")
         return
     if not due:
-        _note("Backup HS gaps outside this pass. Pending checks wait 1 hour, background checks 12 hours, history 30 days.")
+        _note("Backup HS gaps outside this pass. Pending and affected graded offers wait 1 hour, background checks 12 hours, history 30 days.")
     batch = spare = None
     if len(due) > 1 and client.has_budget:
         ids = [mid for mid, _, _ in due]
@@ -445,13 +446,13 @@ def recover_api(db, gaps, dry, client=None, sleep=time.sleep):
             if not client.has_budget and (batch is None or not idx):
                 _note("Backup HS monthly reserve reached. No further requests this pass.")
             # Keep existing partial-response retries. For a syntactically complete
-            # embedded response, only a pending offer and a remaining verified
+            # embedded response, only a pending or affected graded offer and a verified
             # gap justify spending another credit. Never combine player rows.
             eligible = (detail.get("status", "completed") == "completed"
                         and not detail.get("isForfeit") and detail.get("statsEligible") is not False)
             if (eligible and secondary_ok and client.has_budget
                     and (waiting or (not embedded and batch is None))
-                    and _followup_due(db, gaps, mid, embedded)):
+                    and _followup_due(db, mid, embedded)):
                 if embedded and not dry:
                     db.set_state(f"hs-api-secondary:{mid}", "checked")
                 print("Backup HS checking player stats", mid,

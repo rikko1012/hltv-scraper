@@ -269,7 +269,7 @@ DUE = """
               HAVING count(*)=10 AND count(DISTINCT ps.playerid)=10
                  AND count(ps.k)=10 AND count(ps.d)=10 AND count(h.playerid)<10)
   AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-scoreboard-check:'||mo.matchid
-                  AND s.updated_at > now() - CASE WHEN p.lines > 0
+                  AND s.updated_at > now() - CASE WHEN mm.pending>0 OR p.prior>0
                   THEN interval '1 hour' ELSE interval '12 hours' END)
   AND NOT EXISTS (SELECT FROM scraper_state s WHERE s.key='hs-scoreboard-unavailable'
                   AND (s.updated_at > now()-interval '12 hours'
