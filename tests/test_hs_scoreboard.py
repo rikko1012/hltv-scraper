@@ -79,6 +79,37 @@ def test_public_get_only_bounded_and_no_redirect(monkeypatch):
         assert conn.request.call_count == 1 and not response.read.called
 
 
+def test_shortened_archived_url_follows_the_same_match_once(monkeypatch):
+    """HLTV archived 2401265 as /dqzs-vs-kaleido; the board forwards that to the full address."""
+    full = URL + "-winter-cup-2026"
+
+    def forward(target):
+        return (f'<meta id="__next-page-redirect" http-equiv="refresh" content="0;url={target}"/>'
+                + page(json.dumps(dict(result(), url=full), separators=(",", ":"))).split(">", 1)[1])
+
+    short = forward(f"/result/{MID}/east-vs-west-winter-cup-2026")
+    whole = page(json.dumps(dict(result(), url=full), separators=(",", ":"))).replace(
+        'east-vs-west">', 'east-vs-west-winter-cup-2026">', 1)
+    pages, asked, waits = {URL: short, full: whole}, [], []
+    monkeypatch.setattr(sb, "_get", lambda mid, url: asked.append(url) or pages[url])
+    assert sb.fetch(MID, URL, waits.append) == result()
+    assert asked == [URL, full] and waits == [6]
+    # A second forward is never followed.
+    pages[full] = forward(f"/result/{MID}/east-vs-west-winter-cup-2026-again")
+    with pytest.raises(ValueError):
+        sb.fetch(MID, URL, waits.append)
+    assert asked[2:] == [URL, full]
+    # Another match, other teams, another site or an odd address is not followed at all.
+    for target in ["/result/2400002/east-vs-west-winter-cup", f"/result/{MID}/west-vs-east-cup",
+                   f"/result/{MID}/east-vs-westside", f"/result/{MID}/east-vs-west-/../../api",
+                   f"https://example.com/result/{MID}/east-vs-west-cup", f"/result/{MID}/east-vs-west"]:
+        pages[URL] = forward(target)
+        asked.clear()
+        with pytest.raises(ValueError):
+            sb.fetch(MID, URL, waits.append)
+        assert asked == [URL]
+
+
 def test_exact_inverse_including_rounded_ties_and_long_overtimes():
     for kills in range(1, 221):
         for pct in range(101):
