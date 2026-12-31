@@ -185,3 +185,18 @@ def test_every_camoufox_download_is_authenticated(path):
             if "camoufox fetch" in step.get("run", ""):
                 env = {**(job.get("env") or {}), **(step.get("env") or {})}
                 assert env.get("GITHUB_TOKEN") == "${{ github.token }}", (path.name, step.get("name"))
+
+
+def test_live_check_keeps_push_traffic_to_hltv_low():
+    """2026-12-24: 26 pushes ran all four backends against HLTV in one day while it was refusing pages,
+    and a passing run left the alert open because only scheduled runs closed it."""
+    path = Path(__file__).parents[1] / ".github/workflows/live-check.yml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    push = doc[True]["push"]  # YAML 1.1 reads the key `on` as True
+    assert "hltv_scraper/**" not in push["paths"] and "hltv_scraper/parsers/**" in push["paths"]
+    assert doc["concurrency"]["group"].startswith("live-check-")
+    live = doc["jobs"]["live"]
+    assert "default_branch" in live["if"]
+    assert "'push' && '[\"auto\"]'" in live["strategy"]["matrix"]["backend"]
+    close = next(s for s in live["steps"] if s.get("name") == "Close alert")
+    assert "schedule" not in close["if"] and "default_branch" in close["if"]
