@@ -1,0 +1,142 @@
+book,sport,league,player,team,opponent,matchup,stat,market,maps,line,odds_type,higher,lower,start_time,line_id,updated_at
+underdog,CS2,CS,Gafolo,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Headshots on Maps 1+2,headshots,1-2,11.5,alt,0.87,1.09,2027-01-02 10:00,daaa3f5c-79cf-4914-9828-d2a9125c43dd,2026-12-29T17:09:02.266Z
+underdog,CS2,CS,Gafolo,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Kills on Maps 1+2,kills,1-2,24.5,standard,1.0,1.0,2027-01-02 10:00,17b4fe71-01a7-4bd9-bd47-157bcd3830a2,2026-12-29T17:03:50.771Z
+underdog,CS2,CS,doc,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Headshots on Maps 1+2,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 10:00,fb17467d-0954-4c08-b12d-c02a4f3d43a0,2026-12-30T14:20:53.322Z
+underdog,CS2,CS,doc,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Kills on Maps 1+2,kills,1-2,32.5,standard,1.0,1.0,2027-01-02 10:00,20e4f9f7-7d04-4008-aefb-9f6a7e955885,2027-01-02T01:57:31.903Z
+prizepicks,CS2,CS2,doc,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,1.0,2027-01-02 10:00,18728987,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,doc,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Kills,kills,1-2,32.5,standard,1.0,1.0,2027-01-02 10:00,18728982,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,gafolo,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Headshots,headshots,1-2,12.5,standard,1.0,1.0,2027-01-02 10:00,18728983,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,gafolo,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Kills,kills,1-2,25.5,standard,1.0,1.0,2027-01-02 10:00,18728977,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,koala,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 10:00,a30d16c8-fb77-40a0-9e4d-75e5bdd2c63e,2026-12-30T03:00:30.863Z
+underdog,CS2,CS,koala,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 10:00,67f394d7-07ab-4844-b106-890d83fa063c,2027-01-02T09:56:00.552Z
+prizepicks,CS2,CS2,koala,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Headshots,headshots,1-2,15.0,standard,1.0,,2027-01-02 10:00,18728984,2027-01-02T04:32:45.490-05:00
+prizepicks,CS2,CS2,koala,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 10:00,18728978,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,maxxkor,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Headshots on Maps 1+2,headshots,1-2,9.5,standard,1.0,1.0,2027-01-02 10:00,30bd1fde-c522-47fa-aad8-bf26c3b9235a,2026-12-29T17:03:50.771Z
+underdog,CS2,CS,maxxkor,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 10:00,69c68a20-40a5-4ff2-988b-21350fda3a1d,2026-12-31T19:18:24.284Z
+prizepicks,CS2,CS2,maxxkor,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Headshots,headshots,1-2,9.5,standard,1.0,1.0,2027-01-02 10:00,18728985,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,maxxkor,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Kills,kills,1-2,28.0,standard,1.0,,2027-01-02 10:00,18728980,2027-01-02T07:01:52.235-05:00
+prizepicks,CS2,CS2,rdnzao,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Headshots,headshots,1-2,17.0,standard,1.0,,2027-01-02 10:00,18728986,2027-01-02T00:49:32.029-05:00
+prizepicks,CS2,CS2,rdnzao,DENDELE,FAKEDOI,DENDELE vs FAKEDOI,MAPS 1-2 Kills,kills,1-2,31.0,standard,1.0,,2027-01-02 10:00,18728981,2027-01-02T03:12:23.236-05:00
+underdog,CS2,CS,rdnzao-,DENDELE CS,FAKEDOI,FAKEDOI vs DENDELE CS,Kills on Maps 1+2,kills,1-2,32.5,standard,1.0,1.0,2027-01-02 10:00,38c9b8e4-08b6-4d38-96da-f24bb18cbe2f,2027-01-02T08:47:16.764Z
+underdog,CS2,CS,JACKASMO,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2027-01-02 11:00,a1c887a9-8b96-4b67-9983-c05bd7eb3fce,2027-01-02T04:06:01.309Z
+underdog,CS2,CS,JACKASMO,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 11:00,973afcc6-e793-42d8-8439-ab7db9e8e511,2026-12-29T17:43:58.533Z
+underdog,CS2,CS,Jambo,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Headshots on Maps 1+2,headshots,1-2,11.5,standard,1.0,1.0,2027-01-02 11:00,8fa80d60-3b40-4483-bc29-210b7fc92168,2026-12-29T17:03:50.771Z
+underdog,CS2,CS,Jambo,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 11:00,d8943046-f082-409a-9389-9c4778ea3755,2027-01-01T23:43:50.387Z
+underdog,CS2,CS,Svedjehed,Johnny Speeds,Fnatic,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,24.5,standard,1.0,1.0,2027-01-02 11:00,63e1493e-e696-41c7-8306-a3a4f86c7cd7,2027-01-02T08:12:05.419Z
+prizepicks,CS2,CS2,Svedjehed,Johnny Speeds,fnatic,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,23.5,standard,1.0,1.0,2027-01-02 11:00,18701203,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,bsover,Johnny Speeds,Fnatic,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 11:00,79617501-ed9f-4db3-9622-d7a8a04571ce,2027-01-02T05:48:41.285Z
+prizepicks,CS2,CS2,bsover,Johnny Speeds,fnatic,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,27.0,standard,1.0,,2027-01-02 11:00,18701204,2027-01-01T23:33:06.102-05:00
+underdog,CS2,CS,cairne,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 11:00,4230e393-d3a0-4551-9120-ed35009da838,2026-12-30T03:35:06.129Z
+prizepicks,CS2,CS2,cairne,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Headshots,headshots,1-2,16.5,standard,1.0,1.0,2027-01-02 11:00,18701208,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,cairne,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 11:00,18701198,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,dex,Johnny Speeds,Fnatic,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,25.5,standard,1.0,1.0,2027-01-02 11:00,39792d1d-9f03-4020-88d5-f7bac0c00878,2027-01-02T04:54:11.339Z
+prizepicks,CS2,CS2,dex,Johnny Speeds,fnatic,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,25.0,standard,1.0,,2027-01-02 11:00,18701200,2027-01-02T01:40:17.938-05:00
+underdog,CS2,CS,draken,Johnny Speeds,Fnatic,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,,2027-01-02 11:00,e89732b6-8c72-46d9-93c0-7fce7e292bcf,2027-01-02T05:08:50.978Z
+prizepicks,CS2,CS2,draken,Johnny Speeds,fnatic,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,28.0,standard,1.0,1.0,2027-01-02 11:00,18701202,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,fear,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,23.5,alt,0.91,1.05,2027-01-02 11:00,ba9fdb45-c167-4923-bd77-b60dddfb97b6,2026-12-29T17:08:05.216Z
+prizepicks,CS2,CS2,fear,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Headshots,headshots,1-2,11.5,standard,1.0,,2027-01-02 11:00,18701205,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,fear,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,23.5,standard,1.0,1.0,2027-01-02 11:00,18701195,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,hampus,Johnny Speeds,Fnatic,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,21.5,standard,1.0,1.0,2027-01-02 11:00,ff3fc2ca-fa3a-4204-942b-c17be83a5fc3,2026-12-29T17:03:50.771Z
+prizepicks,CS2,CS2,hampus,Johnny Speeds,fnatic,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,21.0,standard,1.0,1.0,2027-01-02 11:00,18701201,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,jackasmo,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Headshots,headshots,1-2,18.5,standard,1.0,,2027-01-02 11:00,18701207,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,jackasmo,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 11:00,18701197,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,jambo,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Headshots,headshots,1-2,11.5,standard,1.0,1.0,2027-01-02 11:00,18701206,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,jambo,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,31.0,standard,1.0,1.0,2027-01-02 11:00,18701196,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,mazay,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Headshots on Maps 1+2,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 11:00,20d34c2d-1745-42f7-8ecd-45fa852a21e7,2026-12-31T19:45:38.529Z
+underdog,CS2,CS,mazay,Fnatic,Johnny Speeds,Johnny Speeds vs Fnatic,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 11:00,aeeeb98a-f08a-4a1e-8716-536b3dae3b85,2026-12-29T17:45:53.070Z
+prizepicks,CS2,CS2,mazay,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Headshots,headshots,1-2,17.5,standard,1.0,,2027-01-02 11:00,18701209,2027-01-02T01:24:53.654-05:00
+prizepicks,CS2,CS2,mazay,fnatic,Johnny Speeds,fnatic vs Johnny Speeds,MAPS 1-2 Kills,kills,1-2,30.0,standard,1.0,1.0,2027-01-02 11:00,18701199,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,CutzMeretz,tao toma,ShindeN,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,21.5,standard,1.0,1.0,2027-01-02 13:00,dec29e66-392b-4679-ada0-96bbda2af529,2026-12-31T13:23:43.801Z
+underdog,CS2,CS,Lucaozy,tao toma,ShindeN,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,,2027-01-02 13:00,9317f002-4180-47d7-af23-d19ff4a51d7a,2027-01-02T05:40:47.169Z
+underdog,CS2,CS,abizz,ShindeN,tao toma,tao toma vs ShindeN,Headshots on Maps 1+2,headshots,1-2,16.5,standard,1.0,1.0,2027-01-02 13:00,bb5ec758-d7a0-4e6d-805c-09c6f0bb3608,2026-12-31T16:43:06.429Z
+underdog,CS2,CS,abizz,ShindeN,tao toma,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 13:00,55bdae19-fa87-431d-834c-d1c37edda2a5,2027-01-01T21:27:52.867Z
+prizepicks,CS2,CS2,abizz,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Headshots,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 13:00,18728994,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,abizz,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 13:00,18728989,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,atarax1a,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Headshots,headshots,1-2,10.5,standard,1.0,1.0,2027-01-02 13:00,18728997,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,atarax1a,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 13:00,18728992,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,guty,ShindeN,tao toma,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 13:00,45d4a2ea-ad5d-434a-b032-17dd8bee1d19,2026-12-31T13:23:43.801Z
+prizepicks,CS2,CS2,guty,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Headshots,headshots,1-2,18.5,standard,1.0,1.0,2027-01-02 13:00,18728996,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,guty,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 13:00,18728991,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,hardzao,tao toma,ShindeN,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2027-01-02 13:00,fc73f4fd-9d47-42a1-a6d4-dda8b790d332,2026-12-31T18:13:22.111Z
+underdog,CS2,CS,ivz,ShindeN,tao toma,tao toma vs ShindeN,Headshots on Maps 1+2,headshots,1-2,11.5,alt,1.04,0.91,2027-01-02 13:00,0725f5fe-caac-4ef8-9539-9a0177a9935e,2027-01-01T03:23:47.330Z
+underdog,CS2,CS,ivz,ShindeN,tao toma,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 13:00,3e62ebdd-0e56-434e-b7d7-ac3e83195ceb,2026-12-31T22:38:58.489Z
+underdog,CS2,CS,machado,tao toma,ShindeN,tao toma vs ShindeN,Headshots on Maps 1+2,headshots,1-2,10.5,standard,1.0,1.0,2027-01-02 13:00,b4c76302-c93f-43c9-8832-3525f8b602ef,2026-12-31T13:23:43.801Z
+underdog,CS2,CS,machado,tao toma,ShindeN,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 13:00,664194bd-d2e4-46dd-9c19-9dacdb91ce7b,2026-12-31T13:23:43.801Z
+underdog,CS2,CS,naz,ShindeN,tao toma,tao toma vs ShindeN,Headshots on Maps 1+2,headshots,1-2,18.5,standard,1.0,1.0,2027-01-02 13:00,2aa3f9fb-733e-4f15-a5fd-038ebb03d28f,2026-12-31T13:23:43.801Z
+underdog,CS2,CS,naz,ShindeN,tao toma,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 13:00,2e9ead6c-4743-4e85-b322-618b2f619da8,2026-12-31T13:23:43.801Z
+prizepicks,CS2,CS2,naz,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Headshots,headshots,1-2,18.0,standard,1.0,1.0,2027-01-02 13:00,18728995,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,naz,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 13:00,18728990,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,tom1jed,ShindeN,tao toma,tao toma vs ShindeN,Headshots on Maps 1+2,headshots,1-2,19.5,standard,1.0,1.0,2027-01-02 13:00,a19bebe6-257e-40fd-8aa6-018da7119877,2026-12-31T16:58:11.563Z
+underdog,CS2,CS,tom1jed,ShindeN,tao toma,tao toma vs ShindeN,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 13:00,ddb3a76c-b728-4ef1-b053-f50664574ec4,2027-01-01T20:10:02.069Z
+prizepicks,CS2,CS2,tom1jed,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Headshots,headshots,1-2,20.0,standard,1.0,,2027-01-02 13:00,18728993,2027-01-02T07:03:15.099-05:00
+prizepicks,CS2,CS2,tom1jed,ShindeN,tao toma,ShindeN vs tao toma,MAPS 1-2 Kills,kills,1-2,29.0,standard,1.0,,2027-01-02 13:00,18728988,2027-01-02T03:21:29.173-05:00
+underdog,CS2,CS,AquaRS,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 14:00,7eba8e44-b034-4283-9f0a-02de0077bdbd,2026-12-29T21:15:30.094Z
+prizepicks,CS2,CS2,AquaRS,Virtus.pro,LUNTIKI,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,18.5,standard,1.0,,2027-01-02 14:00,18701229,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,AquaRS,Virtus.pro,LUNTIKI,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 14:00,18701219,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,DAN9ARMATURA,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,13.5,alt,0.91,1.05,2027-01-02 14:00,1f5a5cd0-6b25-4d49-ac0f-b74d6f1bfe39,2026-12-29T17:07:53.145Z
+underdog,CS2,CS,DAN9ARMATURA,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 14:00,2059a96d-bb02-4106-bcdb-b51d0bfd3cbe,2027-01-02T10:37:20.118Z
+prizepicks,CS2,CS2,DAN9ARMATURA,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,14.5,standard,1.0,,2027-01-02 14:00,18701231,2027-01-01T18:19:13.609-05:00
+prizepicks,CS2,CS2,DAN9ARMATURA,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,27.0,standard,1.0,,2027-01-02 14:00,18701221,2027-01-01T16:21:15.516-05:00
+underdog,CS2,CS,SquEzxc,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,29.5,alt,0.91,1.05,2027-01-02 14:00,f90694c4-fbab-49ca-8960-6d1f8e4b9c2b,2027-01-02T01:49:26.983Z
+prizepicks,CS2,CS2,SquEzxc,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,10.5,standard,1.0,1.0,2027-01-02 14:00,18701232,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,SquEzxc,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 14:00,18701222,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,SynyX,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,15.5,standard,1.0,1.0,2027-01-02 14:00,0ac4a17f-1358-4c4f-8be3-59d88158fd58,2026-12-31T16:36:04.204Z
+underdog,CS2,CS,SynyX,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 14:00,3e93c208-993f-4140-8c76-5f70cf440588,2026-12-31T19:45:33.499Z
+prizepicks,CS2,CS2,b1sT,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,MAPS 1-2 Headshots,headshots,1-2,9.5,standard,1.0,1.0,2027-01-02 14:00,18701227,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,b1sT,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,,2027-01-02 14:00,18701217,2027-01-01T16:23:55.665-05:00
+underdog,CS2,CS,b1st,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,9.5,standard,1.0,1.0,2027-01-02 14:00,013ffe62-0835-485b-b727-6f87a1f7fc18,2026-12-29T17:03:50.771Z
+underdog,CS2,CS,b1st,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,32.5,alt,1.04,0.91,2027-01-02 14:00,62fd9e0e-a421-4e1a-9c49-81c966567821,2026-12-31T22:24:20.777Z
+underdog,CS2,CS,mir,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 14:00,9f5f1dfd-c62c-4dcd-a293-8dd287a63145,2027-01-01T14:57:52.217Z
+prizepicks,CS2,CS2,mir,Virtus.pro,LUNTIKI,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,16.0,standard,1.0,,2027-01-02 14:00,18701226,2027-01-01T23:33:17.202-05:00
+prizepicks,CS2,CS2,mir,Virtus.pro,LUNTIKI,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 14:00,18701216,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,patsi,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,14.5,alt,0.87,1.09,2027-01-02 14:00,58da374f-68e1-47b8-b3ab-e5327f5c6a17,2026-12-29T19:00:06.961Z
+underdog,CS2,CS,patsi,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 14:00,9acff18c-dc13-42a2-b103-81106c01cc75,2026-12-29T17:03:50.771Z
+underdog,CS2,CS,pleynnn,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 14:00,91a0c647-e2ba-488d-b600-dd3cf62200e2,2026-12-29T18:34:29.741Z
+underdog,CS2,CS,pleynnn,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 14:00,589d8269-8e7d-46db-bfc2-6012c9f79d78,2027-01-02T03:41:27.179Z
+prizepicks,CS2,CS2,pleynnn,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 14:00,18701230,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,pleynnn,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,,2027-01-02 14:00,18701220,2027-01-01T16:24:08.662-05:00
+prizepicks,CS2,CS2,synyx,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,1.0,2027-01-02 14:00,18701234,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,synyx,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,,2027-01-02 14:00,18701224,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,tO0RO,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,18.5,alt,1.04,0.91,2027-01-02 14:00,03fb7c51-0262-43a8-a9eb-42b9407c8ed6,2026-12-29T22:52:36.070Z
+underdog,CS2,CS,tO0RO,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 14:00,1881ebc1-0312-4bc0-ae88-a306228598f1,2027-01-02T04:30:53.587Z
+prizepicks,CS2,CS2,tO0RO,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,MAPS 1-2 Headshots,headshots,1-2,18.0,standard,1.0,,2027-01-02 14:00,18701228,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,tO0RO,Virtus.Pro,LUNTIKI,LUNTIKI vs Virtus.Pro,MAPS 1-2 Kills,kills,1-2,30.0,standard,1.0,,2027-01-02 14:00,18701218,2027-01-02T03:13:49.529-05:00
+underdog,CS2,CS,tw1sterzaza,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 14:00,efb8af6c-9fc0-41f8-a6d8-3a116ed4081f,2026-12-29T17:19:54.958Z
+underdog,CS2,CS,tw1sterzaza,LUNTIKI,Virtus.Pro,LUNTIKI vs Virtus.Pro,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2027-01-02 14:00,4a100099-9d4c-4219-89bc-b3a71aff5931,2026-12-29T18:34:25.038Z
+prizepicks,CS2,CS2,tw1sterzaza,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Headshots,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 14:00,18701233,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,tw1sterzaza,LUNTIKI,Virtus.pro,LUNTIKI vs Virtus.pro,MAPS 1-2 Kills,kills,1-2,26.5,standard,1.0,1.0,2027-01-02 14:00,18701223,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,VINI,Imperial Esports,DKR,DKR vs Imperial Esports,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 16:00,545430ca-69dd-4f4f-98b4-8c2e7149fa14,2027-01-01T17:01:34.200Z
+prizepicks,CS2,CS2,VINI,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Headshots,headshots,1-2,13.5,standard,1.0,1.0,2027-01-02 16:00,18729003,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,VINI,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 16:00,18728998,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,decenty,Imperial Esports,DKR,DKR vs Imperial Esports,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 16:00,cf675963-74aa-46d7-b563-1cf0ff7266dc,2027-01-02T02:22:21.334Z
+prizepicks,CS2,CS2,decenty,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Headshots,headshots,1-2,17.0,standard,1.0,,2027-01-02 16:00,18729005,2027-01-02T07:02:37.355-05:00
+prizepicks,CS2,CS2,decenty,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Kills,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 16:00,18729000,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,felps,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Headshots,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 16:00,18729006,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,felps,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 16:00,18729001,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,noway,Imperial Esports,DKR,DKR vs Imperial Esports,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 16:00,280b7965-b904-47fa-bd4e-9d7652a08132,2027-01-02T09:55:45.418Z
+underdog,CS2,CS,saadzin,Imperial Esports,DKR,DKR vs Imperial Esports,Kills on Maps 1+2,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 16:00,0d7f3755-63d8-4527-9a81-570a7a102212,2027-01-02T03:47:52.930Z
+prizepicks,CS2,CS2,saadzin,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Headshots,headshots,1-2,11.0,standard,1.0,1.0,2027-01-02 16:00,18729004,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,saadzin,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 16:00,18728999,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,tomate,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Headshots,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 16:00,18729007,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,tomate,Imperial,DKR,DKR vs Imperial,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 16:00,18729002,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,Ceruttera,Telas,paiN Gaming,Telas vs paiN Gaming,Headshots on Maps 1+2,headshots,1-2,14.5,standard,1.0,1.0,2027-01-02 19:00,e08bdacd-1aac-497a-9ff2-17af5c170bad,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,Ceruttera,Telas,paiN Gaming,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2027-01-02 19:00,2a30b8ee-cf59-44be-a17c-2325dca40c59,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,KAISER,Telas,paiN Gaming,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,26.5,alt,0.91,1.05,2027-01-02 19:00,bc41268f-1d98-4132-bbeb-52690db9be5f,2027-01-01T12:16:16.326Z
+prizepicks,CS2,CS2,N1ssim,paiN,Telas,paiN vs Telas,MAPS 1-2 Headshots,headshots,1-2,13.5,standard,1.0,1.0,2027-01-02 19:00,18729013,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,N1ssim,paiN,Telas,paiN vs Telas,MAPS 1-2 Kills,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 19:00,18729008,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,Rkzinho,paiN Gaming,Telas,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 19:00,099d63fc-e46b-4d8f-aa4f-a241278ef0f1,2027-01-01T03:17:29.762Z
+prizepicks,CS2,CS2,Rkzinho,paiN,Telas,paiN vs Telas,MAPS 1-2 Headshots,headshots,1-2,17.5,standard,1.0,1.0,2027-01-02 19:00,18729015,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,Rkzinho,paiN,Telas,paiN vs Telas,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 19:00,18729010,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,Snow,paiN Gaming,Telas,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,29.5,standard,1.0,1.0,2027-01-02 19:00,3793a2b9-b181-4f35-b5f2-1374202c97f0,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,WOOD7,Telas,paiN Gaming,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,25.5,standard,1.0,1.0,2027-01-02 19:00,1725cf2a-5f67-40b7-861e-899639bf5f9a,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,biguzera,paiN Gaming,Telas,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,27.5,standard,1.0,1.0,2027-01-02 19:00,ef733d33-e32f-4149-922e-2a0ae88f5a31,2027-01-01T03:17:29.762Z
+prizepicks,CS2,CS2,biguzera,paiN,Telas,paiN vs Telas,MAPS 1-2 Kills,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 19:00,18729009,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,gtw,paiN Gaming,Telas,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,32.5,standard,1.0,1.0,2027-01-02 19:00,27c97fdc-0e19-4d6a-aae1-f6dc8a71b304,2027-01-01T03:17:29.762Z
+prizepicks,CS2,CS2,gtw,paiN,Telas,paiN vs Telas,MAPS 1-2 Headshots,headshots,1-2,18.5,standard,1.0,1.0,2027-01-02 19:00,18729017,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,gtw,paiN,Telas,paiN vs Telas,MAPS 1-2 Kills,kills,1-2,31.5,standard,1.0,1.0,2027-01-02 19:00,18729012,2027-01-01T16:18:06.320-05:00
+underdog,CS2,CS,n1ssim,paiN Gaming,Telas,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,26.5,standard,1.0,1.0,2027-01-02 19:00,ecf2abb0-84b1-49d4-9359-29d4f707e1a5,2027-01-02T00:34:25.386Z
+underdog,CS2,CS,pepe,Telas,paiN Gaming,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,28.5,standard,1.0,1.0,2027-01-02 19:00,2cc02923-03cd-477d-b83b-0843c9062066,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,r3kt,Telas,paiN Gaming,Telas vs paiN Gaming,Headshots on Maps 1+2,headshots,1-2,15.5,standard,1.0,1.0,2027-01-02 19:00,a83c7098-c4bf-4081-91f7-ee55e02f78ad,2027-01-01T03:17:29.762Z
+underdog,CS2,CS,r3kt,Telas,paiN Gaming,Telas vs paiN Gaming,Kills on Maps 1+2,kills,1-2,29.5,alt,1.05,0.91,2027-01-02 19:00,53becaef-2644-4b72-b2ec-c1c020df0d5b,2027-01-02T06:18:37.893Z
+prizepicks,CS2,CS2,snow,paiN,Telas,paiN vs Telas,MAPS 1-2 Headshots,headshots,1-2,15.5,standard,1.0,1.0,2027-01-02 19:00,18729016,2027-01-01T16:18:06.320-05:00
+prizepicks,CS2,CS2,snow,paiN,Telas,paiN vs Telas,MAPS 1-2 Kills,kills,1-2,30.5,standard,1.0,1.0,2027-01-02 19:00,18729011,2027-01-01T16:18:06.320-05:00

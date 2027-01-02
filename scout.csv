@@ -1,0 +1,142 @@
+book,start_time,player,team,opponent,market,maps,line,odds_type,open_line,prev_line,move,moves,moved_at,first_seen,other_line,higher,lower,stat,line_id
+underdog,2027-01-02 10:00,Gafolo,DENDELE CS,FAKEDOI,headshots,1-2,11.5,alt,11.5,,,0,,2026-12-29 17:07,12.5,0.87,1.09,Headshots on Maps 1+2,daaa3f5c-79cf-4914-9828-d2a9125c43dd
+underdog,2027-01-02 10:00,Gafolo,DENDELE CS,FAKEDOI,kills,1-2,24.5,standard,24.5,,,0,,2026-12-29 17:07,25.5,1.0,1.0,Kills on Maps 1+2,17b4fe71-01a7-4bd9-bd47-157bcd3830a2
+prizepicks,2027-01-02 10:00,doc,DENDELE,FAKEDOI,headshots,1-2,16.5,standard,16.5,,,0,,2027-01-01 21:20,17.5,1.0,1.0,MAPS 1-2 Headshots,18728987
+underdog,2027-01-02 10:00,doc,DENDELE CS,FAKEDOI,headshots,1-2,17.5,standard,16.5,16.5,1.0,1,2026-12-30 14:22,2026-12-29 17:07,16.5,1.0,1.0,Headshots on Maps 1+2,fb17467d-0954-4c08-b12d-c02a4f3d43a0
+prizepicks,2027-01-02 10:00,doc,DENDELE,FAKEDOI,kills,1-2,32.5,standard,32.5,,,0,,2027-01-01 21:20,32.5,1.0,1.0,MAPS 1-2 Kills,18728982
+underdog,2027-01-02 10:00,doc,DENDELE CS,FAKEDOI,kills,1-2,32.5,standard,31.5,31.5,1.0,1,2027-01-02 01:59,2026-12-29 17:07,32.5,1.0,1.0,Kills on Maps 1+2,20e4f9f7-7d04-4008-aefb-9f6a7e955885
+prizepicks,2027-01-02 10:00,gafolo,DENDELE,FAKEDOI,headshots,1-2,12.5,standard,12.5,,,0,,2027-01-01 21:20,11.5,1.0,1.0,MAPS 1-2 Headshots,18728983
+prizepicks,2027-01-02 10:00,gafolo,DENDELE,FAKEDOI,kills,1-2,25.5,standard,25.5,,,0,,2027-01-01 21:20,24.5,1.0,1.0,MAPS 1-2 Kills,18728977
+prizepicks,2027-01-02 10:00,koala,DENDELE,FAKEDOI,headshots,1-2,15.0,standard,14.5,14.5,0.5,1,2027-01-02 09:36,2027-01-01 21:20,14.5,1.0,,MAPS 1-2 Headshots,18728984
+underdog,2027-01-02 10:00,koala,DENDELE CS,FAKEDOI,headshots,1-2,14.5,standard,14.5,15.5,-1.0,2,2026-12-30 03:01,2026-12-29 17:07,15.0,1.0,1.0,Headshots on Maps 1+2,a30d16c8-fb77-40a0-9e4d-75e5bdd2c63e
+prizepicks,2027-01-02 10:00,koala,DENDELE,FAKEDOI,kills,1-2,31.5,standard,31.5,,,0,,2027-01-01 21:20,31.5,1.0,1.0,MAPS 1-2 Kills,18728978
+underdog,2027-01-02 10:00,koala,DENDELE CS,FAKEDOI,kills,1-2,31.5,standard,30.5,30.5,1.0,1,2027-01-02 09:56,2026-12-29 17:07,31.5,1.0,1.0,Kills on Maps 1+2,67f394d7-07ab-4844-b106-890d83fa063c
+prizepicks,2027-01-02 10:00,maxxkor,DENDELE,FAKEDOI,headshots,1-2,9.5,standard,9.5,,,0,,2027-01-01 21:20,9.5,1.0,1.0,MAPS 1-2 Headshots,18728985
+underdog,2027-01-02 10:00,maxxkor,DENDELE CS,FAKEDOI,headshots,1-2,9.5,standard,9.5,,,0,,2026-12-29 17:07,9.5,1.0,1.0,Headshots on Maps 1+2,30bd1fde-c522-47fa-aad8-bf26c3b9235a
+prizepicks,2027-01-02 10:00,maxxkor,DENDELE,FAKEDOI,kills,1-2,28.0,standard,28.5,28.5,-0.5,1,2027-01-02 12:05,2027-01-01 21:20,28.5,1.0,,MAPS 1-2 Kills,18728980
+underdog,2027-01-02 10:00,maxxkor,DENDELE CS,FAKEDOI,kills,1-2,28.5,standard,27.5,27.5,1.0,1,2026-12-31 19:20,2026-12-29 17:07,28.0,1.0,1.0,Kills on Maps 1+2,69c68a20-40a5-4ff2-988b-21350fda3a1d
+prizepicks,2027-01-02 10:00,rdnzao,DENDELE,FAKEDOI,headshots,1-2,17.0,standard,16.5,16.5,0.5,1,2027-01-02 05:49,2027-01-01 21:20,,1.0,,MAPS 1-2 Headshots,18728986
+prizepicks,2027-01-02 10:00,rdnzao,DENDELE,FAKEDOI,kills,1-2,31.0,standard,30.5,30.5,0.5,1,2027-01-02 08:13,2027-01-01 21:20,32.5,1.0,,MAPS 1-2 Kills,18728981
+underdog,2027-01-02 10:00,rdnzao-,DENDELE CS,FAKEDOI,kills,1-2,32.5,standard,29.5,31.5,1.0,3,2027-01-02 08:49,2026-12-29 17:07,31.0,1.0,1.0,Kills on Maps 1+2,38c9b8e4-08b6-4d38-96da-f24bb18cbe2f
+underdog,2027-01-02 11:00,JACKASMO,Fnatic,Johnny Speeds,headshots,1-2,18.5,standard,17.5,17.5,1.0,1,2027-01-02 04:09,2026-12-29 17:07,18.5,1.0,1.0,Headshots on Maps 1+2,a1c887a9-8b96-4b67-9983-c05bd7eb3fce
+underdog,2027-01-02 11:00,JACKASMO,Fnatic,Johnny Speeds,kills,1-2,30.5,standard,29.5,29.5,1.0,1,2026-12-29 17:46,2026-12-29 17:07,30.5,1.0,1.0,Kills on Maps 1+2,973afcc6-e793-42d8-8439-ab7db9e8e511
+underdog,2027-01-02 11:00,Jambo,Fnatic,Johnny Speeds,headshots,1-2,11.5,standard,11.5,,,0,,2026-12-29 17:07,11.5,1.0,1.0,Headshots on Maps 1+2,8fa80d60-3b40-4483-bc29-210b7fc92168
+underdog,2027-01-02 11:00,Jambo,Fnatic,Johnny Speeds,kills,1-2,31.5,standard,30.5,30.5,1.0,1,2026-12-29 17:42,2026-12-29 17:07,31.0,1.0,1.0,Kills on Maps 1+2,d8943046-f082-409a-9389-9c4778ea3755
+prizepicks,2027-01-02 11:00,Svedjehed,Johnny Speeds,fnatic,kills,1-2,23.5,standard,23.5,,,0,,2026-12-31 18:02,24.5,1.0,1.0,MAPS 1-2 Kills,18701203
+underdog,2027-01-02 11:00,Svedjehed,Johnny Speeds,Fnatic,kills,1-2,24.5,standard,22.5,23.5,1.0,2,2027-01-02 08:13,2026-12-29 17:07,23.5,1.0,1.0,Kills on Maps 1+2,63e1493e-e696-41c7-8306-a3a4f86c7cd7
+prizepicks,2027-01-02 11:00,bsover,Johnny Speeds,fnatic,kills,1-2,27.0,standard,26.5,26.5,0.5,1,2027-01-02 04:36,2026-12-31 18:02,27.5,1.0,,MAPS 1-2 Kills,18701204
+underdog,2027-01-02 11:00,bsover,Johnny Speeds,Fnatic,kills,1-2,27.5,standard,26.5,26.5,1.0,1,2027-01-02 05:49,2026-12-29 17:07,27.0,1.0,1.0,Kills on Maps 1+2,79617501-ed9f-4db3-9622-d7a8a04571ce
+prizepicks,2027-01-02 11:00,cairne,fnatic,Johnny Speeds,headshots,1-2,16.5,standard,16.5,,,0,,2026-12-31 18:02,,1.0,1.0,MAPS 1-2 Headshots,18701208
+prizepicks,2027-01-02 11:00,cairne,fnatic,Johnny Speeds,kills,1-2,31.5,standard,31.5,,,0,,2026-12-31 18:02,31.5,1.0,1.0,MAPS 1-2 Kills,18701198
+underdog,2027-01-02 11:00,cairne,Fnatic,Johnny Speeds,kills,1-2,31.5,standard,30.5,30.5,1.0,1,2026-12-30 03:37,2026-12-29 17:07,31.5,1.0,1.0,Kills on Maps 1+2,4230e393-d3a0-4551-9120-ed35009da838
+prizepicks,2027-01-02 11:00,dex,Johnny Speeds,fnatic,kills,1-2,25.0,standard,24.0,24.5,0.5,2,2027-01-02 06:40,2026-12-31 18:02,25.5,1.0,,MAPS 1-2 Kills,18701200
+underdog,2027-01-02 11:00,dex,Johnny Speeds,Fnatic,kills,1-2,25.5,standard,23.5,24.5,1.0,2,2027-01-02 04:55,2026-12-29 17:07,25.0,1.0,1.0,Kills on Maps 1+2,39792d1d-9f03-4020-88d5-f7bac0c00878
+prizepicks,2027-01-02 11:00,draken,Johnny Speeds,fnatic,kills,1-2,28.0,standard,28.0,,,0,,2026-12-31 18:02,29.5,1.0,1.0,MAPS 1-2 Kills,18701202
+underdog,2027-01-02 11:00,draken,Johnny Speeds,Fnatic,kills,1-2,29.5,standard,27.5,28.5,1.0,2,2027-01-02 05:09,2026-12-29 17:07,28.0,1.0,,Kills on Maps 1+2,e89732b6-8c72-46d9-93c0-7fce7e292bcf
+prizepicks,2027-01-02 11:00,fear,fnatic,Johnny Speeds,headshots,1-2,11.5,standard,10.5,10.5,1.0,1,2026-12-31 19:10,2026-12-31 18:02,,1.0,,MAPS 1-2 Headshots,18701205
+prizepicks,2027-01-02 11:00,fear,fnatic,Johnny Speeds,kills,1-2,23.5,standard,23.5,,,0,,2026-12-31 18:02,23.5,1.0,1.0,MAPS 1-2 Kills,18701195
+underdog,2027-01-02 11:00,fear,Fnatic,Johnny Speeds,kills,1-2,23.5,alt,23.5,,,0,,2026-12-29 17:07,23.5,0.91,1.05,Kills on Maps 1+2,ba9fdb45-c167-4923-bd77-b60dddfb97b6
+prizepicks,2027-01-02 11:00,hampus,Johnny Speeds,fnatic,kills,1-2,21.0,standard,21.0,,,0,,2026-12-31 18:02,21.5,1.0,1.0,MAPS 1-2 Kills,18701201
+underdog,2027-01-02 11:00,hampus,Johnny Speeds,Fnatic,kills,1-2,21.5,standard,21.5,,,0,,2026-12-29 17:07,21.0,1.0,1.0,Kills on Maps 1+2,ff3fc2ca-fa3a-4204-942b-c17be83a5fc3
+prizepicks,2027-01-02 11:00,jackasmo,fnatic,Johnny Speeds,headshots,1-2,18.5,standard,17.5,18.0,0.5,2,2027-01-01 08:46,2026-12-31 18:02,18.5,1.0,,MAPS 1-2 Headshots,18701207
+prizepicks,2027-01-02 11:00,jackasmo,fnatic,Johnny Speeds,kills,1-2,30.5,standard,30.5,,,0,,2026-12-31 18:02,30.5,1.0,1.0,MAPS 1-2 Kills,18701197
+prizepicks,2027-01-02 11:00,jambo,fnatic,Johnny Speeds,headshots,1-2,11.5,standard,11.5,,,0,,2026-12-31 18:02,11.5,1.0,1.0,MAPS 1-2 Headshots,18701206
+prizepicks,2027-01-02 11:00,jambo,fnatic,Johnny Speeds,kills,1-2,31.0,standard,31.0,,,0,,2026-12-31 18:02,31.5,1.0,1.0,MAPS 1-2 Kills,18701196
+prizepicks,2027-01-02 11:00,mazay,fnatic,Johnny Speeds,headshots,1-2,17.5,standard,16.5,17.0,0.5,2,2027-01-01 12:10,2026-12-31 18:02,17.5,1.0,,MAPS 1-2 Headshots,18701209
+underdog,2027-01-02 11:00,mazay,Fnatic,Johnny Speeds,headshots,1-2,17.5,standard,16.5,16.5,1.0,1,2026-12-31 19:46,2026-12-29 17:07,17.5,1.0,1.0,Headshots on Maps 1+2,20d34c2d-1745-42f7-8ecd-45fa852a21e7
+prizepicks,2027-01-02 11:00,mazay,fnatic,Johnny Speeds,kills,1-2,30.0,standard,30.0,,,0,,2026-12-31 18:02,30.5,1.0,1.0,MAPS 1-2 Kills,18701199
+underdog,2027-01-02 11:00,mazay,Fnatic,Johnny Speeds,kills,1-2,30.5,standard,29.5,29.5,1.0,1,2026-12-29 17:46,2026-12-29 17:07,30.0,1.0,1.0,Kills on Maps 1+2,aeeeb98a-f08a-4a1e-8716-536b3dae3b85
+underdog,2027-01-02 13:00,CutzMeretz,tao toma,ShindeN,kills,1-2,21.5,standard,21.5,,,0,,2026-12-31 13:26,,1.0,1.0,Kills on Maps 1+2,dec29e66-392b-4679-ada0-96bbda2af529
+underdog,2027-01-02 13:00,Lucaozy,tao toma,ShindeN,kills,1-2,31.5,standard,27.5,30.5,1.0,3,2027-01-02 05:43,2026-12-31 13:26,,1.0,,Kills on Maps 1+2,9317f002-4180-47d7-af23-d19ff4a51d7a
+prizepicks,2027-01-02 13:00,abizz,ShindeN,tao toma,headshots,1-2,17.5,standard,17.5,,,0,,2027-01-01 21:20,16.5,1.0,1.0,MAPS 1-2 Headshots,18728994
+underdog,2027-01-02 13:00,abizz,ShindeN,tao toma,headshots,1-2,16.5,standard,15.5,15.5,1.0,1,2026-12-31 16:43,2026-12-31 13:26,17.5,1.0,1.0,Headshots on Maps 1+2,bb5ec758-d7a0-4e6d-805c-09c6f0bb3608
+prizepicks,2027-01-02 13:00,abizz,ShindeN,tao toma,kills,1-2,31.5,standard,31.5,,,0,,2027-01-01 21:20,30.5,1.0,1.0,MAPS 1-2 Kills,18728989
+underdog,2027-01-02 13:00,abizz,ShindeN,tao toma,kills,1-2,30.5,standard,28.5,28.5,2.0,1,2027-01-01 21:29,2026-12-31 13:26,31.5,1.0,1.0,Kills on Maps 1+2,55bdae19-fa87-431d-834c-d1c37edda2a5
+prizepicks,2027-01-02 13:00,atarax1a,ShindeN,tao toma,headshots,1-2,10.5,standard,10.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18728997
+prizepicks,2027-01-02 13:00,atarax1a,ShindeN,tao toma,kills,1-2,29.5,standard,29.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Kills,18728992
+prizepicks,2027-01-02 13:00,guty,ShindeN,tao toma,headshots,1-2,18.5,standard,18.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18728996
+prizepicks,2027-01-02 13:00,guty,ShindeN,tao toma,kills,1-2,30.5,standard,30.5,,,0,,2027-01-01 21:20,30.5,1.0,1.0,MAPS 1-2 Kills,18728991
+underdog,2027-01-02 13:00,guty,ShindeN,tao toma,kills,1-2,30.5,standard,30.5,,,0,,2026-12-31 13:26,30.5,1.0,1.0,Kills on Maps 1+2,45d4a2ea-ad5d-434a-b032-17dd8bee1d19
+underdog,2027-01-02 13:00,hardzao,tao toma,ShindeN,kills,1-2,26.5,standard,25.5,25.5,1.0,1,2026-12-31 18:16,2026-12-31 13:26,,1.0,1.0,Kills on Maps 1+2,fc73f4fd-9d47-42a1-a6d4-dda8b790d332
+underdog,2027-01-02 13:00,ivz,ShindeN,tao toma,headshots,1-2,11.5,alt,10.5,10.5,1.0,1,2026-12-31 16:47,2026-12-31 13:26,,1.04,0.91,Headshots on Maps 1+2,0725f5fe-caac-4ef8-9539-9a0177a9935e
+underdog,2027-01-02 13:00,ivz,ShindeN,tao toma,kills,1-2,30.5,standard,29.5,29.5,1.0,1,2026-12-31 22:40,2026-12-31 13:26,,1.0,1.0,Kills on Maps 1+2,3e62ebdd-0e56-434e-b7d7-ac3e83195ceb
+underdog,2027-01-02 13:00,machado,tao toma,ShindeN,headshots,1-2,10.5,standard,10.5,,,0,,2026-12-31 13:26,,1.0,1.0,Headshots on Maps 1+2,b4c76302-c93f-43c9-8832-3525f8b602ef
+underdog,2027-01-02 13:00,machado,tao toma,ShindeN,kills,1-2,28.5,standard,28.5,,,0,,2026-12-31 13:26,,1.0,1.0,Kills on Maps 1+2,664194bd-d2e4-46dd-9c19-9dacdb91ce7b
+prizepicks,2027-01-02 13:00,naz,ShindeN,tao toma,headshots,1-2,18.0,standard,18.0,,,0,,2027-01-01 21:20,18.5,1.0,1.0,MAPS 1-2 Headshots,18728995
+underdog,2027-01-02 13:00,naz,ShindeN,tao toma,headshots,1-2,18.5,standard,18.5,,,0,,2026-12-31 13:26,18.0,1.0,1.0,Headshots on Maps 1+2,2aa3f9fb-733e-4f15-a5fd-038ebb03d28f
+prizepicks,2027-01-02 13:00,naz,ShindeN,tao toma,kills,1-2,27.5,standard,27.5,,,0,,2027-01-01 21:20,27.5,1.0,1.0,MAPS 1-2 Kills,18728990
+underdog,2027-01-02 13:00,naz,ShindeN,tao toma,kills,1-2,27.5,standard,27.5,,,0,,2026-12-31 13:26,27.5,1.0,1.0,Kills on Maps 1+2,2e9ead6c-4743-4e85-b322-618b2f619da8
+prizepicks,2027-01-02 13:00,tom1jed,ShindeN,tao toma,headshots,1-2,20.0,standard,17.5,19.5,0.5,2,2027-01-02 12:05,2027-01-01 21:20,19.5,1.0,,MAPS 1-2 Headshots,18728993
+underdog,2027-01-02 13:00,tom1jed,ShindeN,tao toma,headshots,1-2,19.5,standard,18.5,18.5,1.0,1,2026-12-31 16:59,2026-12-31 13:26,20.0,1.0,1.0,Headshots on Maps 1+2,a19bebe6-257e-40fd-8aa6-018da7119877
+prizepicks,2027-01-02 13:00,tom1jed,ShindeN,tao toma,kills,1-2,29.0,standard,27.5,29.5,-0.5,2,2027-01-02 08:22,2027-01-01 21:20,29.5,1.0,,MAPS 1-2 Kills,18728988
+underdog,2027-01-02 13:00,tom1jed,ShindeN,tao toma,kills,1-2,29.5,standard,28.5,28.5,1.0,1,2027-01-01 20:12,2026-12-31 13:26,29.0,1.0,1.0,Kills on Maps 1+2,ddb3a76c-b728-4ef1-b053-f50664574ec4
+prizepicks,2027-01-02 14:00,AquaRS,Virtus.pro,LUNTIKI,headshots,1-2,18.5,standard,17.5,17.5,1.0,1,2027-01-01 08:08,2026-12-31 18:02,,1.0,,MAPS 1-2 Headshots,18701229
+prizepicks,2027-01-02 14:00,AquaRS,Virtus.pro,LUNTIKI,kills,1-2,28.5,standard,28.5,,,0,,2026-12-31 18:02,28.5,1.0,1.0,MAPS 1-2 Kills,18701219
+underdog,2027-01-02 14:00,AquaRS,Virtus.Pro,LUNTIKI,kills,1-2,28.5,standard,27.5,27.5,1.0,1,2026-12-29 21:16,2026-12-29 17:07,28.5,1.0,1.0,Kills on Maps 1+2,7eba8e44-b034-4283-9f0a-02de0077bdbd
+prizepicks,2027-01-02 14:00,DAN9ARMATURA,LUNTIKI,Virtus.pro,headshots,1-2,14.5,standard,13.0,13.5,1.0,2,2027-01-01 23:19,2026-12-31 18:02,13.5,1.0,,MAPS 1-2 Headshots,18701231
+underdog,2027-01-02 14:00,DAN9ARMATURA,LUNTIKI,Virtus.Pro,headshots,1-2,13.5,alt,13.5,,,0,,2026-12-29 17:07,14.5,0.91,1.05,Headshots on Maps 1+2,1f5a5cd0-6b25-4d49-ac0f-b74d6f1bfe39
+prizepicks,2027-01-02 14:00,DAN9ARMATURA,LUNTIKI,Virtus.pro,kills,1-2,27.0,standard,26.5,26.5,0.5,1,2027-01-01 21:23,2026-12-31 18:02,28.5,1.0,,MAPS 1-2 Kills,18701221
+underdog,2027-01-02 14:00,DAN9ARMATURA,LUNTIKI,Virtus.Pro,kills,1-2,28.5,standard,25.5,27.5,1.0,3,2027-01-02 10:40,2026-12-29 17:07,27.0,1.0,1.0,Kills on Maps 1+2,2059a96d-bb02-4106-bcdb-b51d0bfd3cbe
+prizepicks,2027-01-02 14:00,SquEzxc,LUNTIKI,Virtus.pro,headshots,1-2,10.5,standard,10.5,,,0,,2026-12-31 18:02,,1.0,1.0,MAPS 1-2 Headshots,18701232
+prizepicks,2027-01-02 14:00,SquEzxc,LUNTIKI,Virtus.pro,kills,1-2,30.5,standard,30.5,,,0,,2026-12-31 18:02,29.5,1.0,1.0,MAPS 1-2 Kills,18701222
+underdog,2027-01-02 14:00,SquEzxc,LUNTIKI,Virtus.Pro,kills,1-2,29.5,alt,28.5,30.5,-1.0,5,2027-01-02 01:50,2026-12-29 17:07,30.5,0.91,1.05,Kills on Maps 1+2,f90694c4-fbab-49ca-8960-6d1f8e4b9c2b
+underdog,2027-01-02 14:00,SynyX,LUNTIKI,Virtus.Pro,headshots,1-2,15.5,standard,14.5,16.5,-1.0,3,2026-12-31 16:37,2026-12-29 17:07,15.5,1.0,1.0,Headshots on Maps 1+2,0ac4a17f-1358-4c4f-8be3-59d88158fd58
+underdog,2027-01-02 14:00,SynyX,LUNTIKI,Virtus.Pro,kills,1-2,28.5,standard,26.5,27.5,1.0,2,2026-12-31 19:46,2026-12-29 17:07,28.5,1.0,1.0,Kills on Maps 1+2,3e93c208-993f-4140-8c76-5f70cf440588
+prizepicks,2027-01-02 14:00,b1sT,Virtus.Pro,LUNTIKI,headshots,1-2,9.5,standard,9.5,,,0,,2026-12-31 18:02,9.5,1.0,1.0,MAPS 1-2 Headshots,18701227
+prizepicks,2027-01-02 14:00,b1sT,Virtus.Pro,LUNTIKI,kills,1-2,31.5,standard,31.0,31.0,0.5,1,2027-01-01 21:29,2026-12-31 18:02,32.5,1.0,,MAPS 1-2 Kills,18701217
+underdog,2027-01-02 14:00,b1st,Virtus.Pro,LUNTIKI,headshots,1-2,9.5,standard,9.5,,,0,,2026-12-29 17:07,9.5,1.0,1.0,Headshots on Maps 1+2,013ffe62-0835-485b-b727-6f87a1f7fc18
+underdog,2027-01-02 14:00,b1st,Virtus.Pro,LUNTIKI,kills,1-2,32.5,alt,30.5,31.5,1.0,2,2026-12-31 22:26,2026-12-29 17:07,31.5,1.04,0.91,Kills on Maps 1+2,62fd9e0e-a421-4e1a-9c49-81c966567821
+prizepicks,2027-01-02 14:00,mir,Virtus.pro,LUNTIKI,headshots,1-2,16.0,standard,15.5,15.5,0.5,1,2027-01-02 04:36,2026-12-31 18:02,,1.0,,MAPS 1-2 Headshots,18701226
+prizepicks,2027-01-02 14:00,mir,Virtus.pro,LUNTIKI,kills,1-2,29.5,standard,29.5,,,0,,2026-12-31 18:02,29.5,1.0,1.0,MAPS 1-2 Kills,18701216
+underdog,2027-01-02 14:00,mir,Virtus.Pro,LUNTIKI,kills,1-2,29.5,standard,28.5,30.5,-1.0,3,2027-01-01 14:59,2026-12-29 17:07,29.5,1.0,1.0,Kills on Maps 1+2,9f5f1dfd-c62c-4dcd-a293-8dd287a63145
+underdog,2027-01-02 14:00,patsi,Virtus.Pro,LUNTIKI,headshots,1-2,14.5,alt,14.5,,,0,,2026-12-29 17:07,,0.87,1.09,Headshots on Maps 1+2,58da374f-68e1-47b8-b3ab-e5327f5c6a17
+underdog,2027-01-02 14:00,patsi,Virtus.Pro,LUNTIKI,kills,1-2,29.5,standard,29.5,,,0,,2026-12-29 17:07,,1.0,1.0,Kills on Maps 1+2,9acff18c-dc13-42a2-b103-81106c01cc75
+prizepicks,2027-01-02 14:00,pleynnn,LUNTIKI,Virtus.pro,headshots,1-2,17.5,standard,17.5,,,0,,2026-12-31 18:02,17.5,1.0,1.0,MAPS 1-2 Headshots,18701230
+underdog,2027-01-02 14:00,pleynnn,LUNTIKI,Virtus.Pro,headshots,1-2,17.5,standard,16.5,16.5,1.0,1,2026-12-29 18:37,2026-12-29 17:07,17.5,1.0,1.0,Headshots on Maps 1+2,91a0c647-e2ba-488d-b600-dd3cf62200e2
+prizepicks,2027-01-02 14:00,pleynnn,LUNTIKI,Virtus.pro,kills,1-2,31.5,standard,30.5,31.0,0.5,2,2027-01-01 21:29,2026-12-31 18:02,31.5,1.0,,MAPS 1-2 Kills,18701220
+underdog,2027-01-02 14:00,pleynnn,LUNTIKI,Virtus.Pro,kills,1-2,31.5,standard,28.5,30.5,1.0,3,2027-01-02 03:44,2026-12-29 17:07,31.5,1.0,1.0,Kills on Maps 1+2,589d8269-8e7d-46db-bfc2-6012c9f79d78
+prizepicks,2027-01-02 14:00,synyx,LUNTIKI,Virtus.pro,headshots,1-2,15.5,standard,15.5,,,0,,2026-12-31 18:02,15.5,1.0,1.0,MAPS 1-2 Headshots,18701234
+prizepicks,2027-01-02 14:00,synyx,LUNTIKI,Virtus.pro,kills,1-2,28.5,standard,27.0,28.0,0.5,2,2027-01-01 03:13,2026-12-31 18:02,28.5,1.0,,MAPS 1-2 Kills,18701224
+prizepicks,2027-01-02 14:00,tO0RO,Virtus.Pro,LUNTIKI,headshots,1-2,18.0,standard,18.5,18.5,-0.5,1,2026-12-31 21:39,2026-12-31 18:02,18.5,1.0,,MAPS 1-2 Headshots,18701228
+underdog,2027-01-02 14:00,tO0RO,Virtus.Pro,LUNTIKI,headshots,1-2,18.5,alt,16.5,17.5,1.0,2,2026-12-29 22:15,2026-12-29 17:07,18.0,1.04,0.91,Headshots on Maps 1+2,03fb7c51-0262-43a8-a9eb-42b9407c8ed6
+prizepicks,2027-01-02 14:00,tO0RO,Virtus.Pro,LUNTIKI,kills,1-2,30.0,standard,29.0,29.5,0.5,2,2027-01-02 08:18,2026-12-31 18:02,30.5,1.0,,MAPS 1-2 Kills,18701218
+underdog,2027-01-02 14:00,tO0RO,Virtus.Pro,LUNTIKI,kills,1-2,30.5,standard,28.5,29.5,1.0,4,2027-01-02 04:32,2026-12-29 17:07,30.0,1.0,1.0,Kills on Maps 1+2,1881ebc1-0312-4bc0-ae88-a306228598f1
+prizepicks,2027-01-02 14:00,tw1sterzaza,LUNTIKI,Virtus.pro,headshots,1-2,14.5,standard,14.5,,,0,,2026-12-31 18:02,14.5,1.0,1.0,MAPS 1-2 Headshots,18701233
+underdog,2027-01-02 14:00,tw1sterzaza,LUNTIKI,Virtus.Pro,headshots,1-2,14.5,standard,13.5,13.5,1.0,1,2026-12-29 17:20,2026-12-29 17:07,14.5,1.0,1.0,Headshots on Maps 1+2,efb8af6c-9fc0-41f8-a6d8-3a116ed4081f
+prizepicks,2027-01-02 14:00,tw1sterzaza,LUNTIKI,Virtus.pro,kills,1-2,26.5,standard,26.5,,,0,,2026-12-31 18:02,26.5,1.0,1.0,MAPS 1-2 Kills,18701223
+underdog,2027-01-02 14:00,tw1sterzaza,LUNTIKI,Virtus.Pro,kills,1-2,26.5,standard,25.5,25.5,1.0,1,2026-12-29 18:37,2026-12-29 17:07,26.5,1.0,1.0,Kills on Maps 1+2,4a100099-9d4c-4219-89bc-b3a71aff5931
+prizepicks,2027-01-02 16:00,VINI,Imperial,DKR,headshots,1-2,13.5,standard,13.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729003
+prizepicks,2027-01-02 16:00,VINI,Imperial,DKR,kills,1-2,29.5,standard,29.5,,,0,,2027-01-01 21:20,28.5,1.0,1.0,MAPS 1-2 Kills,18728998
+underdog,2027-01-02 16:00,VINI,Imperial Esports,DKR,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 17:02,29.5,1.0,1.0,Kills on Maps 1+2,545430ca-69dd-4f4f-98b4-8c2e7149fa14
+prizepicks,2027-01-02 16:00,decenty,Imperial,DKR,headshots,1-2,17.0,standard,16.5,16.5,0.5,1,2027-01-02 12:05,2027-01-01 21:20,,1.0,,MAPS 1-2 Headshots,18729005
+prizepicks,2027-01-02 16:00,decenty,Imperial,DKR,kills,1-2,29.5,standard,29.5,,,0,,2027-01-01 21:20,29.5,1.0,1.0,MAPS 1-2 Kills,18729000
+underdog,2027-01-02 16:00,decenty,Imperial Esports,DKR,kills,1-2,29.5,standard,30.5,30.5,-1.0,1,2027-01-02 02:23,2027-01-01 17:02,29.5,1.0,1.0,Kills on Maps 1+2,cf675963-74aa-46d7-b563-1cf0ff7266dc
+prizepicks,2027-01-02 16:00,felps,Imperial,DKR,headshots,1-2,14.5,standard,14.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729006
+prizepicks,2027-01-02 16:00,felps,Imperial,DKR,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Kills,18729001
+underdog,2027-01-02 16:00,noway,Imperial Esports,DKR,kills,1-2,27.5,standard,27.5,,,0,,2027-01-01 17:02,,1.0,1.0,Kills on Maps 1+2,280b7965-b904-47fa-bd4e-9d7652a08132
+prizepicks,2027-01-02 16:00,saadzin,Imperial,DKR,headshots,1-2,11.0,standard,11.0,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729004
+prizepicks,2027-01-02 16:00,saadzin,Imperial,DKR,kills,1-2,31.5,standard,31.5,,,0,,2027-01-01 21:20,31.5,1.0,1.0,MAPS 1-2 Kills,18728999
+underdog,2027-01-02 16:00,saadzin,Imperial Esports,DKR,kills,1-2,31.5,standard,30.5,30.5,1.0,1,2027-01-02 03:50,2027-01-01 17:02,31.5,1.0,1.0,Kills on Maps 1+2,0d7f3755-63d8-4527-9a81-570a7a102212
+prizepicks,2027-01-02 16:00,tomate,Imperial,DKR,headshots,1-2,14.5,standard,14.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729007
+prizepicks,2027-01-02 16:00,tomate,Imperial,DKR,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Kills,18729002
+underdog,2027-01-02 19:00,Ceruttera,Telas,paiN Gaming,headshots,1-2,14.5,standard,14.5,,,0,,2027-01-01 03:20,,1.0,1.0,Headshots on Maps 1+2,e08bdacd-1aac-497a-9ff2-17af5c170bad
+underdog,2027-01-02 19:00,Ceruttera,Telas,paiN Gaming,kills,1-2,26.5,standard,26.5,,,0,,2027-01-01 03:20,,1.0,1.0,Kills on Maps 1+2,2a30b8ee-cf59-44be-a17c-2325dca40c59
+underdog,2027-01-02 19:00,KAISER,Telas,paiN Gaming,kills,1-2,26.5,alt,26.5,,,0,,2027-01-01 03:20,,0.91,1.05,Kills on Maps 1+2,bc41268f-1d98-4132-bbeb-52690db9be5f
+prizepicks,2027-01-02 19:00,N1ssim,paiN,Telas,headshots,1-2,13.5,standard,13.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729013
+prizepicks,2027-01-02 19:00,N1ssim,paiN,Telas,kills,1-2,27.5,standard,27.5,,,0,,2027-01-01 21:20,26.5,1.0,1.0,MAPS 1-2 Kills,18729008
+prizepicks,2027-01-02 19:00,Rkzinho,paiN,Telas,headshots,1-2,17.5,standard,17.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729015
+prizepicks,2027-01-02 19:00,Rkzinho,paiN,Telas,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 21:20,29.5,1.0,1.0,MAPS 1-2 Kills,18729010
+underdog,2027-01-02 19:00,Rkzinho,paiN Gaming,Telas,kills,1-2,29.5,standard,29.5,,,0,,2027-01-01 03:20,28.5,1.0,1.0,Kills on Maps 1+2,099d63fc-e46b-4d8f-aa4f-a241278ef0f1
+underdog,2027-01-02 19:00,Snow,paiN Gaming,Telas,kills,1-2,29.5,standard,29.5,,,0,,2027-01-01 03:20,30.5,1.0,1.0,Kills on Maps 1+2,3793a2b9-b181-4f35-b5f2-1374202c97f0
+underdog,2027-01-02 19:00,WOOD7,Telas,paiN Gaming,kills,1-2,25.5,standard,25.5,,,0,,2027-01-01 03:20,,1.0,1.0,Kills on Maps 1+2,1725cf2a-5f67-40b7-861e-899639bf5f9a
+prizepicks,2027-01-02 19:00,biguzera,paiN,Telas,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 21:20,27.5,1.0,1.0,MAPS 1-2 Kills,18729009
+underdog,2027-01-02 19:00,biguzera,paiN Gaming,Telas,kills,1-2,27.5,standard,27.5,,,0,,2027-01-01 03:20,28.5,1.0,1.0,Kills on Maps 1+2,ef733d33-e32f-4149-922e-2a0ae88f5a31
+prizepicks,2027-01-02 19:00,gtw,paiN,Telas,headshots,1-2,18.5,standard,18.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729017
+prizepicks,2027-01-02 19:00,gtw,paiN,Telas,kills,1-2,31.5,standard,31.5,,,0,,2027-01-01 21:20,32.5,1.0,1.0,MAPS 1-2 Kills,18729012
+underdog,2027-01-02 19:00,gtw,paiN Gaming,Telas,kills,1-2,32.5,standard,32.5,,,0,,2027-01-01 03:20,31.5,1.0,1.0,Kills on Maps 1+2,27c97fdc-0e19-4d6a-aae1-f6dc8a71b304
+underdog,2027-01-02 19:00,n1ssim,paiN Gaming,Telas,kills,1-2,26.5,standard,25.5,25.5,1.0,1,2027-01-02 00:36,2027-01-01 03:20,27.5,1.0,1.0,Kills on Maps 1+2,ecf2abb0-84b1-49d4-9359-29d4f707e1a5
+underdog,2027-01-02 19:00,pepe,Telas,paiN Gaming,kills,1-2,28.5,standard,28.5,,,0,,2027-01-01 03:20,,1.0,1.0,Kills on Maps 1+2,2cc02923-03cd-477d-b83b-0843c9062066
+underdog,2027-01-02 19:00,r3kt,Telas,paiN Gaming,headshots,1-2,15.5,standard,15.5,,,0,,2027-01-01 03:20,,1.0,1.0,Headshots on Maps 1+2,a83c7098-c4bf-4081-91f7-ee55e02f78ad
+underdog,2027-01-02 19:00,r3kt,Telas,paiN Gaming,kills,1-2,29.5,alt,29.5,,,0,,2027-01-01 03:20,,1.05,0.91,Kills on Maps 1+2,53becaef-2644-4b72-b2ec-c1c020df0d5b
+prizepicks,2027-01-02 19:00,snow,paiN,Telas,headshots,1-2,15.5,standard,15.5,,,0,,2027-01-01 21:20,,1.0,1.0,MAPS 1-2 Headshots,18729016
+prizepicks,2027-01-02 19:00,snow,paiN,Telas,kills,1-2,30.5,standard,30.5,,,0,,2027-01-01 21:20,29.5,1.0,1.0,MAPS 1-2 Kills,18729011
