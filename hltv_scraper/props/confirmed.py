@@ -8,8 +8,8 @@ listing and the reseeded DraculaN opponents.
 from datetime import datetime, timezone
 
 
-def utc(time):
-    return datetime.fromisoformat("2026-" + time).replace(tzinfo=timezone.utc)
+def utc(time, year=2026):
+    return datetime.fromisoformat(f"{year}-{time}").replace(tzinfo=timezone.utc)
 
 
 # The original HLTV match pages record these kickoffs in .timeAndEvent
@@ -152,7 +152,7 @@ REVIEWED_HS_OFFERS = {
 REVIEWED_DATES = {2401386: utc("12-16 23:35").date(), 2401388: utc("12-18 23:35").date()}
 
 
-# Incomplete pregame offers from December. The player IDs were observed
+# Incomplete pregame offers since December. The player IDs were observed
 # for that team within 21 days and were absent from BOTH complete official
 # scoreboards in this series. Key on the recorded book time, not an inferred
 # time window. At 2400829 and 2401386 the book and HLTV starts differ.
@@ -185,6 +185,10 @@ REVIEWED_ABSENCES = {
     (utc("12-15 10:00"), "groundzero", "exalterego"): (2401329, 8536, 14175, {"sliimey": 20881}),
     (utc("12-15 10:00"), "groundzeroau", "exalterego"): (2401329, 8536, 14175, {"sliimey": 20881}),
     (utc("12-17 00:30"), "withoutaroof", "detonate"): (2401386, 6914, 11336, {"fang": 17372}),
+    # The match page marks Redka and hoolig4n as "Substituting for cool4st, fury5k".
+    # Both absent players had played for the team in 2401368 (12-18).
+    (utc("01-02 05:00", 2027), "chinggiswarriors", "avengers"):
+        (2401432, 12646, 14172, {"cool4st": 19537, "fury5k": 21428}),
 }
 
 

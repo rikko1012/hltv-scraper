@@ -439,11 +439,13 @@ def _team_match(stats: pd.DataFrame, prop, start, teams: pd.DataFrame | None = N
 # Never broaden same_team(): a bare two-digit substring isn't an identity.
 _BOOK_TEAM_IDS = {"betm33": ("33", 13297), "young27": ("y27", 14025)}
 
-# HLTV profiles 25807 (Egor Ershov) and 20700 (Vladislav Vydrin).
+# HLTV profiles 25807 (Egor Ershov), 20700 (Vladislav Vydrin) and 16768, whose
+# name starts with a lowercase L that Underdog lists as a capital I (2401432).
 # Only on their verified team. A nickname by itself isn't a player ID.
 _BOOK_PLAYER_IDS = {
     ("nucleartigeres", "ayukiii"): ("ayuki", 25807, 13027),
     ("magic", "latt1kk"): ("lattykk", 20700, 13592),
+    ("avengers", "ian"): ("lan", 16768, 14172),
 }
 
 
